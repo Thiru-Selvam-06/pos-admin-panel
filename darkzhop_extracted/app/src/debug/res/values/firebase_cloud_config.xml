@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Phase 1B Development Firestore configuration (POS-development / pos-development-7fa10) -->
+    <!-- Scoped strictly to debug builds so release/production remains separate and unconfigured -->
+    <string name="firestore_database_id" translatable="false">(default)</string>
+    <string name="cloud_firestore_region" translatable="false">asia-south1</string>
+</resources>

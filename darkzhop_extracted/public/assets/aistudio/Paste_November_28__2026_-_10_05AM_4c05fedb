@@ -1,0 +1,946 @@
+# MARK OS — Complete Customer Account, Workspace and Cloud Integration Implementation
+
+## 1. Primary objective
+
+Mark OS must become a fully functional, cloud-connected commercial POS application.
+
+The existing application contains extensive business functionality, but the cloud implementation is currently incomplete.
+
+I have observed that the existing Logout option does not appear to work correctly. I also cannot see a complete customer-facing account creation and login experience.
+
+Inspect the actual application and source code to determine what currently exists, what is partially implemented, and what is missing.
+
+Implement all missing functionality described below.
+
+Do not restart the application, replace existing business engines, unnecessarily redesign existing pages or repeat completed Firebase setup.
+
+## 2. Confirmed Firebase configuration
+
+Continue using:
+
+- Firebase project: pos-development-7fa10
+- Firestore database: (default)
+- Edition: Standard
+- Region: asia-south1 (Mumbai)
+- Current plan: Spark
+- Existing Firebase Authentication configuration
+- Existing security rules
+- Existing three enabled composite indexes
+- Existing Room SQLite database
+
+Do not create another Firebase project or database.
+
+Do not invoke Firebase provisioning again.
+
+Do not connect to the automatically created AI Studio Enterprise database.
+
+Do not upgrade billing or enable paid services without my approval.
+
+## 3. Audit and fix the existing logout functionality
+
+Inspect:
+
+- Account screen Logout button.
+- Existing local logout implementation.
+- FirebaseAuth sign-out.
+- Credential Manager session cleanup.
+- CloudConnectionViewModel.
+- Authentication state listeners.
+- Navigation back stack.
+- Local staff session.
+- Active business and outlet context.
+- Room database access.
+- Cached cloud records.
+- Pending synchronization operations.
+
+Identify the actual reason the current Logout option does not work.
+
+Fix it rather than adding a duplicate Logout button.
+
+When the customer selects Logout:
+
+1. Display a simple confirmation dialog.
+2. Identify any unsynchronized changes where applicable.
+3. Handle pending changes safely without silently losing them.
+4. Stop active business listeners and synchronization tasks for that session.
+5. Sign out of Firebase Authentication.
+6. Clear the current credential session appropriately.
+7. Clear active user, business, outlet and role session context.
+8. Clear or securely isolate sensitive cached information.
+9. Navigate to the authentication entry screen.
+10. Clear protected navigation history so Android Back cannot reopen the previous merchant workspace.
+
+Logout must not delete the merchant's cloud data.
+
+Preserve legitimate local merchant records, but do not allow another account to access them.
+
+After logout and application restart, the previous authenticated workspace must not automatically reopen unless authentication legitimately remains valid.
+
+Test actual logout behaviour, not just whether the button invokes a method.
+
+## 4. Complete authentication and registration UI
+
+Inspect whether dedicated authentication pages already exist.
+
+Reuse and improve them where possible.
+
+If missing, implement the following native Jetpack Compose screens.
+
+### 4.1 Welcome screen
+
+Preserve the approved Mark OS brand and startup animation.
+
+Provide clear actions:
+
+- Create Account
+- Log In
+- Continue with Google, where appropriate
+- Existing tutorial or local-only option, if still supported
+
+Do not allow the local-only option to bypass authentication and access previously authenticated merchant records.
+
+Keep authentication separate from tutorial completion.
+
+### 4.2 Phone login screen
+
+Include:
+
+- Mark OS logo.
+- Welcome Back heading.
+- Indian country code +91.
+- Mobile number input.
+- Input validation.
+- Continue button.
+- Alternative Google Sign-In.
+- Navigation to account creation.
+- Appropriate Terms and Privacy Policy access.
+
+Use correct E.164 phone number normalization.
+
+Do not display unnecessary technical Firebase terminology.
+
+### 4.3 Create account screen
+
+Provide a clear first-time registration experience.
+
+Collect only information necessary at that stage:
+
+- Mobile number.
+- Verified identity.
+- User's name.
+
+Collect business information only when creating a business.
+
+Do not require a user invited as a cashier or attendee to register their own business before joining an owner's business.
+
+### 4.4 Verification screen
+
+Implement:
+
+- Six-digit OTP input.
+- Automatic keyboard focus.
+- Paste support.
+- Verify button.
+- Loading state.
+- Invalid verification code error.
+- Expired verification session handling.
+- Resend functionality with appropriate cooldown.
+- Change phone number.
+- Back navigation.
+
+Use genuine Firebase Phone Authentication.
+
+Do not implement verification using client-side PIN comparisons.
+
+### 4.5 Account completion
+
+After successful authentication:
+
+- Retrieve existing Firebase user profile.
+- Retrieve authorized business memberships.
+- Check pending identity-bound invitations.
+- Determine whether the account is new or returning.
+- Route to the appropriate next screen.
+
+Do not create duplicate accounts for returning users.
+
+### 4.6 Session restoration
+
+On application startup:
+
+- Restore valid authentication state.
+- Restore authorized business context.
+- Verify relevant membership permissions.
+- Navigate to the correct workspace.
+- Handle revoked membership and unavailable network safely.
+- Avoid unnecessary login prompts when the existing session remains valid.
+
+## 5. Authentication UI design requirements
+
+Authentication screens must follow the existing Mark OS visual identity.
+
+Use:
+
+- Existing Mark OS logo and vector assets.
+- Primary Indigo #4F46E5.
+- Deep Indigo #3730A3.
+- Existing light canvas #F5F6FA.
+- Primary text #161C2A.
+- Secondary text #566277.
+- Consistent typography and iconography.
+- Existing rounded corners and elevation tokens.
+- Accessible touch targets.
+- Native Android keyboard and system bars.
+- Responsive layouts.
+- Existing six-language localization.
+
+Create a clean, premium and intuitive customer experience.
+
+Avoid excessive animations, oversized decorative graphics, clutter and unnecessary form fields.
+
+Ensure keyboard visibility does not hide verification or submission buttons.
+
+Do not redesign the existing Home, Catalogue, Bill, Reports or Account root layouts unnecessarily.
+
+## 6. Phone authentication without SMS charges
+
+For the current development phase, I will configure fictional phone numbers and six-digit verification codes through Firebase Console → Authentication → Phone → Phone numbers for testing.
+
+Use the two owner-configured test accounts to test independent owner and staff sessions.
+
+Do not hardcode the supplied phone numbers or verification codes in Kotlin, XML, JavaScript, Firestore, GitHub or release configuration.
+
+Use the normal Firebase PhoneAuthProvider authentication workflow so that Firebase itself verifies the test credentials.
+
+The application must receive genuine Firebase authenticated user identities and tokens.
+
+Preserve Google Sign-In.
+
+Support secure credential linking where applicable so that Google and phone authentication can refer to the same existing user account after verified linking.
+
+Do not merge accounts merely because unverified contact information matches.
+
+No real paid SMS delivery is authorized.
+
+Do not introduce a custom OTP provider or upgrade the billing plan.
+
+Clearly distinguish fictional development verification from real SMS-based production verification.
+
+Before commercial launch, test credentials and any debug authentication settings must be removed or isolated from customer access.
+
+## 7. User identity and business workspace architecture
+
+A user account and a business account are different entities.
+
+One verified Firebase UID represents a user identity.
+
+A single user may:
+
+- Own one or more businesses.
+- Be a cashier for another business.
+- Be a manager for another business.
+- Have authorized attendee access.
+- Be an accountant for another business.
+
+Never assume that one phone number can only have one business relationship.
+
+Reuse the existing multi-tenant membership architecture.
+
+Maintain:
+
+- User UID.
+- Verified phone identity.
+- Business ID.
+- Outlet ID.
+- Membership role.
+- Membership status.
+- Permitted outlet scope.
+- Active workspace context.
+
+Do not create duplicate Firebase user identities when a person joins an additional business.
+
+## 8. Owner registration workflow
+
+When a verified user has no existing business membership and wishes to operate their own business:
+
+1. Complete the user profile.
+2. Open business registration.
+3. Collect or reuse existing Store Profile information.
+4. Confirm business details.
+5. Create the business using the existing atomic registration repository.
+6. Assign the initial OWNER membership.
+7. Create or associate the default outlet.
+8. Open that business's workspace.
+
+Preserve the existing four-document atomic registration contract.
+
+Prevent duplicate businesses during retry, application restart or network interruption.
+
+Do not automatically upload existing local merchant records without an explicit controlled import process.
+
+## 9. Cash Share, cashier and attendee access
+
+Integrate shared business access into the existing Staff / Cash Share functionality.
+
+Do not create a separate unrelated employee management system.
+
+The owner should be able to:
+
+- Add a staff member.
+- Enter the intended mobile number.
+- Assign a role.
+- Assign permitted outlets.
+- Review pending invitations.
+- View active members.
+- Edit role permissions where authorized.
+- Suspend access.
+- Revoke access.
+
+Bind invitations to the intended verified phone identity.
+
+Do not allow a user to accept another person's invitation using an unrelated authenticated account.
+
+### Required workspace behaviour
+
+Example:
+
+User A owns Business A.
+
+User B independently owns Business B.
+
+User A adds User B's mobile number as a cashier for Business A.
+
+When User B verifies their mobile number and accepts the invitation:
+
+- Add the authorized membership for Business A.
+- Open Business A's workspace immediately after acceptance.
+- Apply CASHIER permissions.
+- Display Business A's products, bills and other permitted information.
+- Do not display User B's Business B data inside Business A's workspace.
+- Do not overwrite or delete Business B.
+- Do not create another user identity for User B.
+
+Provide a simple workspace switcher when the account has multiple authorized business memberships.
+
+For future logins, restore the last valid workspace or offer an explicit selection when appropriate.
+
+Clearly display the active business and role so the user understands which workspace is currently open.
+
+### Attendee distinction
+
+Preserve the existing attendee functionality used for order attribution.
+
+An attendee assigned to a bill does not automatically receive application login access.
+
+If the owner explicitly grants an attendee authenticated workspace access, assign an appropriately restricted membership and enforce its permissions.
+
+Do not conflate attendee attribution, staff attendance, cashier identity and cloud authorization.
+
+## 10. Tenant-scoped local data isolation
+
+This is mandatory before enabling full cloud synchronization.
+
+Inspect the existing Room database architecture.
+
+Determine whether all existing business entities are properly scoped to the active business.
+
+Implement the simplest safe approach compatible with the current application, such as tenant-scoped records or securely separated local business databases.
+
+The active business switcher must change the actual data context, not merely the displayed business name.
+
+Ensure that:
+
+- Business A cannot see Business B records.
+- Staff cannot access another business's cached data.
+- Local-only records remain appropriately isolated.
+- Pending synchronization operations remain bound to their originating business.
+- Remote listeners stop when switching workspaces.
+- Old account sessions cannot continue writing through another active session.
+- Logout preserves data without exposing it to unauthorized users.
+
+Use non-destructive database migrations.
+
+Do not delete existing local data to simplify implementation.
+
+## 11. Complete cloud synchronization architecture
+
+Implement reliable synchronization between the existing Room database and the approved Firestore database.
+
+The cloud must support the entire existing application, not just cloud profiles, business membership and product creation.
+
+Reuse the existing Room entities, DAOs, repositories, business engines and Firebase cloud foundation.
+
+Do not create competing business calculation systems.
+
+Use a single stable identity for each logical record across devices.
+
+Support:
+
+- Record creation.
+- Record retrieval.
+- Record editing.
+- Authorized deletion.
+- Archival.
+- Reversal.
+- Void operations.
+- Relationship updates.
+- Status changes.
+- Synchronization after reconnecting.
+- Remote updates.
+- Persistent pending operations.
+- Failed-operation recovery.
+- Duplicate prevention.
+- Conflict handling.
+- Server-confirmed synchronization.
+
+Use scoped Firestore listeners and incremental synchronization where appropriate.
+
+Do not download the entire business database every time a screen opens.
+
+Do not mark an operation as server-synchronized before actual confirmation.
+
+Preserve offline functionality, but distinguish locally pending operations from server-confirmed operations.
+
+## 12. Create, edit and delete operations
+
+Audit all existing screens and repositories for supported mutations.
+
+For every existing working Add, Edit, Delete, Cancel, Reverse, Void, Archive and Restore operation, implement the corresponding cloud behaviour.
+
+### Creation
+
+- Create the record with a stable ID.
+- Preserve tenant and outlet ownership.
+- Synchronize associated child records.
+- Prevent duplicate creation on retries.
+
+### Editing
+
+- Update the same logical record.
+- Preserve immutable identifiers.
+- Maintain relationships.
+- Apply appropriate revision and conflict checks.
+- Update related calculations where required.
+- Reflect authorized changes across devices.
+
+### Deletion
+
+Respect the existing entity-specific business rules.
+
+For ordinary master records, allow authorized deletion or archival where safe.
+
+For products referenced by historical bills, prefer deactivation or archival rather than breaking historical records.
+
+Use tombstones or an equivalent reliable mechanism where required so deleted records do not reappear from stale offline devices.
+
+For financial records, preserve historical integrity through authorized voids, corrections or reversals.
+
+Do not permanently delete completed sales, settled payment records or other financial history merely to provide a simple Delete operation.
+
+Never allow a cashier to perform unauthorized financial corrections.
+
+If an existing UI exposes an unsafe deletion operation, correct its behaviour while preserving the legitimate merchant workflow.
+
+### Cross-device update example
+
+Device A creates an expense.
+
+Device B receives the expense.
+
+Device A edits the expense.
+
+Device B receives the corrected record.
+
+An authorized user reverses or removes the expense according to existing business rules.
+
+All affected devices must display the same resulting business state.
+
+The related reports and balances must reconcile correctly.
+
+## 13. Cloud integration coverage — all existing Mark OS modules
+
+Inspect the actual existing application and create an internal module coverage checklist.
+
+For every implemented business module, identify:
+
+- Existing screens.
+- Existing Room entities.
+- Relationships.
+- Supported operations.
+- Required cloud records.
+- Required permissions.
+- Existing calculation dependencies.
+- Synchronization implementation.
+- Tests.
+
+Implement complete cloud coverage incrementally.
+
+### 13.1 Business profile and settings
+
+Synchronize:
+
+- Store information.
+- Business details.
+- Outlets.
+- GST settings.
+- Product settings.
+- Billing settings.
+- Order types.
+- Charges and discounts.
+- Business-level preferences.
+- Loyalty configuration.
+- Supported business customization.
+
+Keep device-specific preferences local where appropriate, including Bluetooth printer selection, device hardware settings and other installation-specific preferences.
+
+Do not unnecessarily upload every local preference.
+
+### 13.2 Product catalogue
+
+Synchronize:
+
+- Products.
+- Categories.
+- Subcategories.
+- Brands.
+- SKU and barcode information.
+- Product activation.
+- Favorite status according to its intended scope.
+- Variants.
+- Units.
+- Selling prices.
+- Cost information.
+- GST and HSN information.
+- Bulk pricing.
+- Customer pricing.
+- Promotions.
+- Expiry and warranty information.
+- Existing product relationships.
+
+Preserve existing product editor functionality.
+
+Product images require an appropriate storage approach. Do not store large binary images in Firestore documents.
+
+Evaluate storage requirements and costs before enabling any paid file-storage service.
+
+### 13.3 Inventory and raw materials
+
+Synchronize:
+
+- Finished product inventory.
+- Variant stock.
+- Raw materials.
+- Recipes.
+- Ingredient relationships.
+- Opening stock.
+- Purchases.
+- Stock movements.
+- Adjustments.
+- Returns.
+- Wastage.
+- Low-stock settings.
+- Existing costing information.
+
+Do not implement stock synchronization through uncontrolled last-write-wins quantity replacement.
+
+Preserve existing weighted-average costing and unit conversions.
+
+Use appropriate atomic transactions and operation IDs to protect shared stock consistency.
+
+### 13.4 Billing and checkout
+
+Synchronize:
+
+- Sales.
+- Invoice records.
+- Bill line items.
+- Bill numbers.
+- Order types.
+- Attendee attribution.
+- Cashier attribution.
+- Customer relationships.
+- Taxes.
+- Discounts.
+- Charges.
+- Payment methods.
+- Credit and partial payments.
+- Bill status.
+- Authorized corrections.
+- Voids.
+- Original invoice snapshots.
+
+Preserve the existing checkout calculations and invoice design.
+
+Prevent duplicate bills during retries or reprinting.
+
+Ensure multi-device operations cannot silently overwrite each other's sales.
+
+### 13.5 Customer and credit management
+
+Synchronize:
+
+- Customer profiles.
+- Customer edits.
+- Customer purchase history relationships.
+- Credit obligations.
+- Payment collections.
+- Payment allocation.
+- Outstanding balances.
+- Authorized payment reversals.
+- Existing loyalty relationships.
+
+A later credit payment is a collection, not a new sale.
+
+Preserve canonical payment and outstanding balance calculations.
+
+### 13.6 Purchases and suppliers
+
+Synchronize:
+
+- Supplier profiles.
+- Purchase invoices.
+- Purchase line items.
+- Inventory receipts.
+- Supplier obligations.
+- Purchase payments.
+- Partial settlements.
+- Purchase returns.
+- Supplier credits.
+
+Preserve existing relationships between procurement, stock and financial records.
+
+Do not double-count purchases as operating expenses and cost of goods sold.
+
+### 13.7 Expenses
+
+Synchronize:
+
+- Expense categories.
+- Expense subcategories.
+- Expense vendors.
+- Expense records.
+- Paid and unpaid amounts.
+- Partial payment records.
+- Payment reversals.
+- Authorized edits.
+- Expense void or deletion operations.
+- Attachment metadata where supported.
+
+Preserve the existing expense calculations and detail pages.
+
+### 13.8 Returns and refunds
+
+Synchronize:
+
+- Original bill relationships.
+- Return records.
+- Returned items.
+- Return quantities.
+- Item conditions.
+- Stock dispositions.
+- Refund records.
+- Pending refunds.
+- Refund settlements.
+- Credit adjustments.
+- Inspection approvals.
+- Financial correction history.
+
+Preserve original invoice values.
+
+Prevent excess returned quantities, duplicate refunds and repeated inventory restoration.
+
+### 13.9 Staff and attendance
+
+Synchronize:
+
+- Staff profiles.
+- Authorized staff edits.
+- Business memberships.
+- Role assignments.
+- Outlet access.
+- Attendance.
+- Shifts.
+- Breaks where supported.
+- Salary records.
+- Staff payments.
+- Advances.
+- Existing staff performance attribution.
+
+Distinguish ordinary employee records from authenticated cloud memberships.
+
+Removing staff access must not erase historical bills or attendance records.
+
+### 13.10 Cash drawer
+
+Synchronize appropriate business-level records:
+
+- Cash sessions.
+- Opening cash.
+- Cash deposits.
+- Withdrawals.
+- Cash sales.
+- Actual cash refunds.
+- Cash reconciliation.
+- Closing cash.
+- Variance records.
+
+Preserve the physical cash drawer and terminal context.
+
+Do not treat separate physical cash drawers as one shared balance unless the approved business model requires it.
+
+Printer and drawer hardware connectivity remains device-specific.
+
+### 13.11 Loyalty
+
+Synchronize:
+
+- Loyalty settings.
+- Customer enrollment.
+- Points earned.
+- Points redeemed.
+- Points reversals.
+- Applicable ledger history.
+
+Prevent duplicate points during synchronization retries.
+
+### 13.12 Reports and accounting
+
+Ensure all existing reports operate using the correct synchronized business records.
+
+Include existing:
+
+- Home dashboard.
+- Sales Report.
+- Product Sales Report.
+- Order Type Report.
+- Profit and Loss.
+- GST Report.
+- Balance Sheet.
+- Credit Report.
+- Customer Data Report.
+- Staff Report.
+- Purchase Expense Report.
+- Product Stock Report.
+- Raw Material Stock Report.
+- Returns and Refunds reports.
+
+Preserve existing formulas, filters, date ranges and drilldowns.
+
+Reports should derive from canonical business records rather than maintaining independent conflicting totals.
+
+Do not fabricate cloud totals.
+
+Do not implement previously deferred features merely because they appear in historical knowledge documents.
+
+## 14. Financial consistency and security
+
+Use existing security rules and extend them only as required by new functionality.
+
+Enforce:
+
+- Tenant isolation.
+- Role-based permissions.
+- Outlet restrictions.
+- Verified identity.
+- Membership revocation.
+- Stable operation IDs.
+- Duplicate transaction prevention.
+- Correct record relationships.
+- Revision checks.
+- Authorized financial corrections.
+- Protected financial history.
+- Concurrent operation handling.
+
+For concurrency-sensitive financial operations, use appropriate atomic cloud transactions and authoritative state validation.
+
+If a critical invariant cannot be safely enforced using Firebase client SDK operations and security rules, identify the minimum trusted backend requirement.
+
+Do not silently substitute unsafe client-side logic merely to avoid paid services.
+
+Report genuine cost or infrastructure blockers and continue independent work.
+
+Do not claim globally consistent offline inventory authorization without implementing a mechanism that actually provides it.
+
+## 15. Existing local merchant data
+
+Preserve all existing customer records in Room.
+
+When an existing offline merchant chooses to connect their business to the cloud, implement a controlled migration or initial import workflow.
+
+Include:
+
+- Explicit owner confirmation.
+- Review of the local business.
+- Matching to the correct cloud business.
+- Stable record identifiers.
+- Relationship preservation.
+- Duplicate prevention.
+- Progress information.
+- Safe retry.
+- Failure recovery.
+- Verification of imported records.
+
+Do not automatically upload all local data during login.
+
+Do not overwrite an existing cloud business with unrelated local records.
+
+## 16. Required end-to-end acceptance scenarios
+
+Test the following scenarios using genuine authentication and isolated test businesses.
+
+Scenario A — Owner:
+
+- Fresh application installation.
+- Register with a configured test phone number.
+- Enter the configured verification code.
+- Complete user profile.
+- Create a business.
+- Enter the business workspace.
+- Create products and business records.
+- Logout.
+- Log in again.
+- Retrieve the same business and records.
+
+Scenario B — Cashier:
+
+- Owner adds the second verified test identity as cashier.
+- Cashier signs in using their own configured test phone number.
+- Cashier accepts the invitation.
+- The owner's workspace opens.
+- Only permitted information and actions are available.
+
+Scenario C — Multiple business memberships:
+
+- Second user also creates an independent business.
+- Owner invites that user to another business.
+- Invitation acceptance opens the inviting owner's workspace.
+- User can switch between authorized workspaces.
+- Both businesses remain completely isolated.
+
+Scenario D — Multi-device synchronization:
+
+- Create a record on Device A.
+- Confirm it appears on Device B.
+- Edit the record on Device B.
+- Confirm the update appears on Device A.
+- Perform an authorized deletion, archival or reversal.
+- Confirm both devices reflect the resulting state.
+- Restart both applications and confirm data remains consistent.
+
+Scenario E — Financial operations:
+
+- Concurrent sales.
+- Stock deduction.
+- Credit sale.
+- Credit settlement.
+- Expense edit.
+- Purchase receipt.
+- Return.
+- Refund.
+- Authorized void.
+
+Verify financial reports and balances after each relevant operation.
+
+Scenario F — Security:
+
+- Unauthorized cross-business access.
+- Cashier attempts unauthorized edits.
+- Staff membership revocation.
+- Logout followed by Android Back.
+- Switching accounts on the same device.
+- Offline device attempting stale operations after revocation.
+
+Never claim that live device tests passed if only unit tests or emulators were executed.
+
+## 17. Implementation sequence
+
+Execute in the following order:
+
+Phase 4A:
+- Inspect and fix logout.
+- Implement missing login and registration screens.
+- Implement Firebase test phone authentication.
+- Complete account lifecycle and session restoration.
+
+Phase 4B:
+- Complete owner and staff workspace access.
+- Implement phone-bound invitations.
+- Complete Cash Share and authorized attendee access.
+- Implement secure workspace switching.
+- Complete tenant-scoped local data isolation.
+
+Phase 5:
+- Establish reliable synchronization.
+- Implement business settings, catalogue and customer synchronization.
+- Implement complete create, read, edit and authorized deletion behaviour.
+- Verify multi-device operation.
+
+Phase 6:
+- Implement billing, payment and inventory synchronization.
+- Enforce financial and concurrency integrity.
+
+Phase 7:
+- Extend synchronization to purchases, expenses, credit, returns, refunds, staff, attendance, cash drawer and loyalty.
+- Ensure all existing reports reconcile using synchronized records.
+
+Phase 8:
+- Complete existing local data import and new-device recovery.
+- Test customer workflows.
+- Fix identified defects.
+- Prepare for commercial readiness.
+
+These phases are one continuous implementation roadmap.
+
+Continue independently testable work without unnecessarily stopping after each minor task.
+
+Do not proceed with dependent financial synchronization if foundational identity, workspace isolation or synchronization correctness remains broken.
+
+## 18. Avoid overengineering
+
+Use the simplest architecture that satisfies actual requirements.
+
+Do not introduce unnecessary:
+
+- Microservices.
+- Custom authentication servers.
+- Separate databases.
+- Complex frameworks.
+- Duplicate business engines.
+- Excessive abstraction layers.
+- Speculative features.
+- Repeated unchanged configuration audits.
+
+Reuse existing implementation wherever possible.
+
+The objective is working customer-facing functionality across the complete existing application.
+
+## 19. Delivery requirements
+
+For each implementation milestone:
+
+- Build the application.
+- Run focused regression tests.
+- Verify existing functionality remains intact.
+- Fix discovered issues.
+- Continue to the next safe milestone.
+
+Maintain a concise feature coverage table showing:
+
+- Application module.
+- Local functionality.
+- Cloud create.
+- Cloud read.
+- Cloud update.
+- Cloud delete, archive or reversal.
+- Multi-device synchronization.
+- Permission enforcement.
+- Test status.
+- Remaining blockers.
+
+Do not mark a module complete merely because a Firestore collection exists.
+
+Do not mark the cloud implementation complete until every supported existing application module has been accounted for and tested appropriately.
+
+Begin immediately with the broken Logout functionality and missing authentication screens, then proceed through the remaining implementation sequence.
+
+Preserve the existing Mark OS application, approved theme, business workflows, financial integrity and Firebase database throughout.

@@ -1,0 +1,568 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user operational profile separated from PII and business ownership.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name (1..80 chars)."
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "enum": ["en", "ta", "hi", "te", "kn", "ml"],
+          "description": "One of the 6 supported Mark OS languages."
+        },
+        "activeBusinessId": {
+          "type": "string",
+          "description": "Optional last selected business ID."
+        },
+        "activeOutletId": {
+          "type": "string",
+          "description": "Optional last selected outlet ID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "displayName", "preferredLanguage", "createdAt", "updatedAt"]
+    },
+    "UserPrivateContact": {
+      "title": "UserPrivateContact",
+      "description": "Owner-only PII document storing user email and phone isolated from public or shared profile reads.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the parent userId."
+        },
+        "email": {
+          "type": "string",
+          "description": "Optional user email address (<= 254 chars)."
+        },
+        "phone": {
+          "type": "string",
+          "description": "Optional user phone number (<= 32 chars)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "updatedAt"]
+    },
+    "UserBusinessMembershipIndex": {
+      "title": "UserBusinessMembershipIndex",
+      "description": "User-scoped index of businesses the user belongs to, avoiding cross-tenant collection scans.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching parent userId."
+        },
+        "businessId": {
+          "type": "string",
+          "description": "Business ID matching document ID."
+        },
+        "businessDisplayName": {
+          "type": "string",
+          "description": "Cached business display name (1..100 chars)."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["OWNER", "MANAGER", "CASHIER", "ACCOUNTANT"],
+          "description": "Mirrors authoritative role in /businesses/{businessId}/members/{userId}."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "INVITED", "REVOKED"],
+          "description": "Mirrors authoritative membership status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "businessId", "businessDisplayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "Business": {
+      "title": "Business",
+      "description": "Merchant business entity separating business identity from individual user identity.",
+      "type": "object",
+      "properties": {
+        "businessId": {
+          "type": "string",
+          "description": "Business ID matching document ID."
+        },
+        "ownerUserId": {
+          "type": "string",
+          "description": "Immutable founding owner UID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Business trade/display name (1..100 chars)."
+        },
+        "legalName": {
+          "type": "string",
+          "description": "Optional registered legal entity name (<= 140 chars)."
+        },
+        "gstin": {
+          "type": "string",
+          "description": "Optional 15-character Indian GSTIN."
+        },
+        "currencyCode": {
+          "type": "string",
+          "description": "ISO currency code (default INR)."
+        },
+        "countryCode": {
+          "type": "string",
+          "description": "ISO country code (default IN)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "SUSPENDED", "ARCHIVED"],
+          "description": "Lifecycle status; SUSPENDED freezes operational writes (reactivation requires trusted admin); ARCHIVED is terminal read-only."
+        },
+        "planTier": {
+          "type": "string",
+          "enum": ["FREE", "PRO", "ENTERPRISE"],
+          "description": "Subscription tier; clients may only initialize FREE and cannot self-upgrade."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["businessId", "ownerUserId", "displayName", "currencyCode", "countryCode", "status", "planTier", "createdAt", "updatedAt"]
+    },
+    "BusinessMember": {
+      "title": "BusinessMember",
+      "description": "Authoritative server-verified role and outlet assignment record for a user within a business.",
+      "type": "object",
+      "properties": {
+        "businessId": {
+          "type": "string",
+          "description": "Parent business ID."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Member Firebase Auth UID matching document ID."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["OWNER", "MANAGER", "CASHIER", "ACCOUNTANT"],
+          "description": "Authoritative RBAC role."
+        },
+        "outletScope": {
+          "type": "string",
+          "enum": ["ALL_OUTLETS", "ASSIGNED_OUTLETS"],
+          "description": "Determines whether member accesses all outlets or only assignedOutletIds."
+        },
+        "assignedOutletIds": {
+          "type": "array",
+          "description": "Bounded list (<= 25) of outlet IDs assigned to this member."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "INVITED", "REVOKED"],
+          "description": "Revoking immediately terminates sub-resource access."
+        },
+        "invitedByUserId": {
+          "type": "string",
+          "description": "UID of the owner who created this membership."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["businessId", "userId", "role", "outletScope", "assignedOutletIds", "status", "invitedByUserId", "createdAt", "updatedAt"]
+    },
+    "Outlet": {
+      "title": "Outlet",
+      "description": "Physical store or branch operating under a business.",
+      "type": "object",
+      "properties": {
+        "businessId": {
+          "type": "string",
+          "description": "Parent business ID."
+        },
+        "outletId": {
+          "type": "string",
+          "description": "Outlet ID matching document ID."
+        },
+        "ownerUserId": {
+          "type": "string",
+          "description": "Business owner UID for fast rule evaluation."
+        },
+        "authorizedMemberUids": {
+          "type": "array",
+          "description": "Bounded list (1..50) of active member UIDs authorized for this outlet."
+        },
+        "name": {
+          "type": "string",
+          "description": "Outlet name (1..100 chars)."
+        },
+        "code": {
+          "type": "string",
+          "description": "Short outlet code (1..24 chars)."
+        },
+        "stateCode": {
+          "type": "string",
+          "description": "Optional GST state code (<= 8 chars)."
+        },
+        "timezone": {
+          "type": "string",
+          "description": "IANA timezone identifier (default Asia/Kolkata)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "INACTIVE", "ARCHIVED"],
+          "description": "Outlet lifecycle status; ARCHIVED is terminal."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["businessId", "outletId", "ownerUserId", "authorizedMemberUids", "name", "code", "timezone", "status", "createdAt", "updatedAt"]
+    },
+    "OutletRecord": {
+      "title": "OutletRecord",
+      "description": "Authorized outlet-scoped business record metadata contract for future Phase 2+ delta synchronization.",
+      "type": "object",
+      "properties": {
+        "businessId": {
+          "type": "string",
+          "description": "Parent business ID."
+        },
+        "outletId": {
+          "type": "string",
+          "description": "Parent outlet ID."
+        },
+        "ownerUserId": {
+          "type": "string",
+          "description": "Business owner UID."
+        },
+        "authorizedMemberUids": {
+          "type": "array",
+          "description": "Bounded list (1..50) of authorized member UIDs for secure list queries."
+        },
+        "entityType": {
+          "type": "string",
+          "enum": [
+            "PRODUCT", "CATEGORY", "PRODUCT_VARIANT", "WHOLESALE_TIER", "PRODUCT_LOT", "PRODUCT_PROMOTION",
+            "SALE", "CUSTOMER", "CUSTOMER_PAYMENT", "SALES_RETURN", "REFUND_RECORD",
+            "EXPENSE", "EXPENSE_PAYMENT", "EXPENSE_VENDOR", "EXPENSE_SUBCATEGORY", "VENDOR_CREDIT",
+            "PURCHASE", "CREDIT_DEBIT_NOTE",
+            "RAW_MATERIAL", "INVENTORY_MOVEMENT",
+            "STAFF", "STAFF_ATTENDANCE", "STAFF_PAYROLL",
+            "CASH_SESSION", "CASH_MOVEMENT",
+            "SETTINGS", "LOYALTY_SETTINGS", "LOYALTY_TRANSACTION"
+          ],
+          "description": "Canonical POS record category."
+        },
+        "localRecordKey": {
+          "type": "string",
+          "description": "Stable local Room record identifier (1..128 chars)."
+        },
+        "schemaVersion": {
+          "type": "integer",
+          "description": "Record contract schema version (>= 1)."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Monotonically increasing sync revision (>= 1)."
+        },
+        "deletedFlag": {
+          "type": "boolean",
+          "description": "Soft-delete tombstone flag for non-financial operational entities only; financial records (SALE, EXPENSE, PURCHASE, payments, returns, ledger) must remain false and are never deleted."
+        },
+        "updatedByUserId": {
+          "type": "string",
+          "description": "Authenticated actor UID who last wrote this record."
+        },
+        "deviceId": {
+          "type": "string",
+          "description": "Originating POS terminal device identifier (1..128 chars)."
+        },
+        "payloadJson": {
+          "type": "string",
+          "description": "Serialized domain record JSON payload (<= 131072 bytes, no inline base64 data:image blobs)."
+        },
+        "payloadHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of payloadJson for deterministic integrity & anti-echo detection."
+        },
+        "clientUpdatedAtMs": {
+          "type": "integer",
+          "description": "Client-side monotonic/epoch update timestamp in milliseconds."
+        },
+        "stockLedgerOperationId": {
+          "type": "string",
+          "description": "Optional atomic /stockLedger/{operationId} link for inventory delta mutations."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["businessId", "outletId", "ownerUserId", "authorizedMemberUids", "entityType", "localRecordKey", "schemaVersion", "revision", "deletedFlag", "updatedByUserId", "deviceId", "createdAt", "updatedAt"]
+    },
+    "StockLedgerEntry": {
+      "title": "StockLedgerEntry",
+      "description": "Append-only atomic inventory delta log for multi-device stock safety and weighted-average costing.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string" },
+        "outletId": { "type": "string" },
+        "ownerUserId": { "type": "string" },
+        "operationId": { "type": "string" },
+        "targetEntityType": {
+          "type": "string",
+          "enum": ["PRODUCT", "PRODUCT_VARIANT", "RAW_MATERIAL", "PRODUCT_LOT"]
+        },
+        "targetRecordId": { "type": "string" },
+        "targetLocalKey": { "type": "string" },
+        "movementType": {
+          "type": "string",
+          "enum": ["SALE", "RETURN", "PURCHASE", "WASTAGE", "MANUAL_ADJUSTMENT", "CORRECTION", "INITIAL_STOCK"]
+        },
+        "delta": { "type": "number" },
+        "unitCost": { "type": "number" },
+        "referenceId": { "type": "string" },
+        "actorUserId": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessId", "outletId", "ownerUserId", "operationId", "targetEntityType", "targetRecordId", "targetLocalKey", "movementType", "delta", "referenceId", "actorUserId", "deviceId", "createdAt"]
+    },
+    "OutletSyncCheckpoint": {
+      "title": "OutletSyncCheckpoint",
+      "description": "Per-device incremental sync cursor minimizing Firestore reads in future sync phases.",
+      "type": "object",
+      "properties": {
+        "businessId": {
+          "type": "string",
+          "description": "Parent business ID."
+        },
+        "outletId": {
+          "type": "string",
+          "description": "Parent outlet ID."
+        },
+        "ownerUserId": {
+          "type": "string",
+          "description": "Business owner UID."
+        },
+        "authorizedMemberUids": {
+          "type": "array",
+          "description": "Bounded list (1..50) of authorized member UIDs."
+        },
+        "deviceId": {
+          "type": "string",
+          "description": "POS terminal device ID matching document ID."
+        },
+        "lastActorUserId": {
+          "type": "string",
+          "description": "Authenticated user UID that advanced this checkpoint."
+        },
+        "lastSyncedRevision": {
+          "type": "integer",
+          "description": "Monotonically non-decreasing revision cursor (>= 0)."
+        },
+        "appVersion": {
+          "type": "string",
+          "description": "Mark OS client version string (1..32 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["businessId", "outletId", "ownerUserId", "authorizedMemberUids", "deviceId", "lastActorUserId", "lastSyncedRevision", "appVersion", "createdAt", "updatedAt"]
+    },
+    "BusinessInvitation": {
+      "title": "BusinessInvitation",
+      "description": "Phone-bound staff invitation document under /businessInvitations/{invitationId}.",
+      "type": "object",
+      "properties": {
+        "invitationId": {
+          "type": "string",
+          "description": "Deterministic invitation ID."
+        },
+        "businessId": {
+          "type": "string",
+          "description": "Target business ID."
+        },
+        "ownerUserId": {
+          "type": "string",
+          "description": "Founding owner UID of the business."
+        },
+        "businessDisplayName": {
+          "type": "string",
+          "description": "Display name of the inviting business."
+        },
+        "invitedPhoneE164": {
+          "type": "string",
+          "description": "Normalized E.164 mobile number of the invited staff member."
+        },
+        "invitedName": {
+          "type": "string",
+          "description": "Display name of the invited staff member."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["MANAGER", "CASHIER", "ACCOUNTANT"],
+          "description": "Assigned non-owner staff role."
+        },
+        "outletScope": {
+          "type": "string",
+          "enum": ["ALL_OUTLETS", "ASSIGNED_OUTLETS"],
+          "description": "Outlet access scope."
+        },
+        "assignedOutletIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Assigned outlet IDs when outletScope is ASSIGNED_OUTLETS."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "ACCEPTED", "REVOKED"],
+          "description": "Invitation lifecycle status."
+        },
+        "invitedByUserId": {
+          "type": "string",
+          "description": "UID of the inviting business owner."
+        },
+        "acceptedByUid": {
+          "type": "string",
+          "description": "Optional UID of the staff member who accepted the invitation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["invitationId", "businessId", "ownerUserId", "businessDisplayName", "invitedPhoneE164", "invitedName", "role", "outletScope", "assignedOutletIds", "status", "invitedByUserId", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Owner-only operational user profile."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": {
+        "$ref": "#/entities/UserPrivateContact"
+      },
+      "description": "Owner-only isolated PII document (docId = 'contact')."
+    },
+    "/users/{userId}/businessMemberships/{businessId}": {
+      "schema": {
+        "$ref": "#/entities/UserBusinessMembershipIndex"
+      },
+      "description": "User-scoped business membership index verified against authoritative business member records."
+    },
+    "/businesses/{businessId}": {
+      "schema": {
+        "$ref": "#/entities/Business"
+      },
+      "description": "Merchant business root documents."
+    },
+    "/businesses/{businessId}/members/{userId}": {
+      "schema": {
+        "$ref": "#/entities/BusinessMember"
+      },
+      "description": "Authoritative business role and outlet membership access control documents."
+    },
+    "/businesses/{businessId}/outlets/{outletId}": {
+      "schema": {
+        "$ref": "#/entities/Outlet"
+      },
+      "description": "Outlets belonging to a merchant business."
+    },
+    "/businesses/{businessId}/outlets/{outletId}/records/{recordId}": {
+      "schema": {
+        "$ref": "#/entities/OutletRecord"
+      },
+      "description": "Outlet-scoped business record contracts enforced by authoritative membership, entity-level RBAC, strict revision progression, and zero permanent deletion."
+    },
+    "/businesses/{businessId}/outlets/{outletId}/stockLedger/{operationId}": {
+      "schema": {
+        "$ref": "#/entities/StockLedgerEntry"
+      },
+      "description": "Append-only atomic stock delta ledger for concurrent inventory safety."
+    },
+    "/businesses/{businessId}/outlets/{outletId}/syncCheckpoints/{deviceId}": {
+      "schema": {
+        "$ref": "#/entities/OutletSyncCheckpoint"
+      },
+      "description": "Per-device incremental sync cursor checkpoints per outlet."
+    },
+    "/businessInvitations/{invitationId}": {
+      "schema": {
+        "$ref": "#/entities/BusinessInvitation"
+      },
+      "description": "Top-level phone-bound staff invitations matched against verified Firebase Auth phone token or ownerUserId."
+    }
+  }
+}

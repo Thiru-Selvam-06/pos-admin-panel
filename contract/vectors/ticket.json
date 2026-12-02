@@ -1,0 +1,253 @@
+{
+  "description": "Test vectors for entitlement ticket signing and verification",
+  "keyPair": {
+    "kid": "2026-12-v1",
+    "algorithm": "ES256",
+    "publicKey": {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "WKn-ZIGevcwGIyyrzFoZNBdaq9_TsqzGl96oc0CWuis",
+      "y": "y77t-RvAHRKTsSGdIYUfweuOvwrvDD-Q3Hv5J0fSKbE",
+      "note": "Example key - generate real keys in production"
+    },
+    "privateKeyJWK": {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "WKn-ZIGevcwGIyyrzFoZNBdaq9_TsqzGl96oc0CWuis",
+      "y": "y77t-RvAHRKTsSGdIYUfweuOvwrvDD-Q3Hv5J0fSKbE",
+      "d": "Kn9tB2BtZ4z5TkBVqRbRYLAh_zRvI8pjYJTgBzpTqMo",
+      "note": "Private key - NEVER commit to repo. This is for test vectors only."
+    }
+  },
+  "vectors": [
+    {
+      "name": "Valid TRIAL ticket",
+      "payload": {
+        "v": 1,
+        "kid": "2026-12-v1",
+        "bid": "biz_test123",
+        "planId": "basic",
+        "planVersion": 1,
+        "state": "TRIAL",
+        "capabilities": {
+          "inventory.enabled": true,
+          "customers.enabled": true,
+          "reports.enabled": false,
+          "api.enabled": false
+        },
+        "limits": {
+          "deviceLimit": 2,
+          "userLimit": 5
+        },
+        "issuedAt": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-04T10:00:00Z",
+        "mustSyncBefore": "2026-12-04T10:00:00Z",
+        "freezeAt": "2026-12-08T10:00:00Z",
+        "nonce": "abc123def456"
+      },
+      "signatureBase64": "PLACEHOLDER_SIGNATURE",
+      "note": "72-hour sync window, trial expires in 7 days"
+    },
+    {
+      "name": "Valid PAID ticket",
+      "payload": {
+        "v": 1,
+        "kid": "2026-12-v1",
+        "bid": "biz_paid456",
+        "planId": "premium",
+        "planVersion": 2,
+        "state": "PAID",
+        "capabilities": {
+          "inventory.enabled": true,
+          "customers.enabled": true,
+          "reports.enabled": true,
+          "api.enabled": true
+        },
+        "limits": {
+          "deviceLimit": 10,
+          "userLimit": 20
+        },
+        "issuedAt": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-04T10:00:00Z",
+        "mustSyncBefore": "2026-12-04T10:00:00Z",
+        "freezeAt": null,
+        "nonce": "xyz789ghi012"
+      },
+      "signatureBase64": "PLACEHOLDER_SIGNATURE",
+      "note": "Paid subscription, no freeze date"
+    },
+    {
+      "name": "FROZEN ticket",
+      "payload": {
+        "v": 1,
+        "kid": "2026-12-v1",
+        "bid": "biz_frozen789",
+        "planId": "basic",
+        "planVersion": 1,
+        "state": "FROZEN",
+        "capabilities": {
+          "inventory.enabled": false,
+          "customers.enabled": false,
+          "reports.enabled": false,
+          "api.enabled": false
+        },
+        "limits": {
+          "deviceLimit": 2,
+          "userLimit": 5
+        },
+        "issuedAt": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-04T10:00:00Z",
+        "mustSyncBefore": "2026-12-04T10:00:00Z",
+        "freezeAt": "2026-11-28T10:00:00Z",
+        "nonce": "mno345pqr678"
+      },
+      "signatureBase64": "PLACEHOLDER_SIGNATURE",
+      "note": "Read-only mode, cannot create new records after freezeAt"
+    },
+    {
+      "name": "EXPIRING ticket",
+      "payload": {
+        "v": 1,
+        "kid": "2026-12-v1",
+        "bid": "biz_expiring012",
+        "planId": "basic",
+        "planVersion": 1,
+        "state": "EXPIRING",
+        "capabilities": {
+          "inventory.enabled": true,
+          "customers.enabled": true,
+          "reports.enabled": false,
+          "api.enabled": false
+        },
+        "limits": {
+          "deviceLimit": 2,
+          "userLimit": 5
+        },
+        "issuedAt": "2026-12-01T10:00:00Z",
+        "validUntil": "2026-12-04T10:00:00Z",
+        "mustSyncBefore": "2026-12-04T10:00:00Z",
+        "freezeAt": "2026-12-07T10:00:00Z",
+        "nonce": "stu901vwx234"
+      },
+      "signatureBase64": "PLACEHOLDER_SIGNATURE",
+      "note": "Full access but show warning banner, expires in 6 days"
+    }
+  ],
+  "clockRollbackTests": [
+    {
+      "name": "Honest reboot detected",
+      "anchor": {
+        "serverTime": "2026-12-01T10:00:00Z",
+        "wallTime": "2026-12-01T10:00:00Z",
+        "elapsedRealtime": 3600000,
+        "bootCount": 42
+      },
+      "current": {
+        "wallTime": "2026-12-01T12:00:00Z",
+        "elapsedRealtime": 1800000,
+        "bootCount": 43
+      },
+      "highWaterMark": "2026-12-01T11:00:00Z",
+      "expected": "ACCEPT",
+      "note": "Boot count changed, skip elapsed time check, wall time advanced"
+    },
+    {
+      "name": "Clock set backward",
+      "anchor": {
+        "serverTime": "2026-12-01T10:00:00Z",
+        "wallTime": "2026-12-01T10:00:00Z",
+        "elapsedRealtime": 3600000,
+        "bootCount": 42
+      },
+      "current": {
+        "wallTime": "2026-12-01T09:00:00Z",
+        "elapsedRealtime": 7200000,
+        "bootCount": 42
+      },
+      "highWaterMark": "2026-12-01T11:00:00Z",
+      "expected": "REJECT",
+      "note": "Wall time more than 2 minutes below high-water mark"
+    },
+    {
+      "name": "Normal operation, same boot",
+      "anchor": {
+        "serverTime": "2026-12-01T10:00:00Z",
+        "wallTime": "2026-12-01T10:00:00Z",
+        "elapsedRealtime": 3600000,
+        "bootCount": 42
+      },
+      "current": {
+        "wallTime": "2026-12-01T12:00:00Z",
+        "elapsedRealtime": 10800000,
+        "bootCount": 42
+      },
+      "highWaterMark": "2026-12-01T12:00:00Z",
+      "expected": "ACCEPT",
+      "note": "Both wall time and elapsed time advanced correctly"
+    },
+    {
+      "name": "Elapsed time mismatch within tolerance",
+      "anchor": {
+        "serverTime": "2026-12-01T10:00:00Z",
+        "wallTime": "2026-12-01T10:00:00Z",
+        "elapsedRealtime": 3600000,
+        "bootCount": 42
+      },
+      "current": {
+        "wallTime": "2026-12-01T12:00:00Z",
+        "elapsedRealtime": 7000000,
+        "bootCount": 42
+      },
+      "highWaterMark": "2026-12-01T12:00:00Z",
+      "expected": "ACCEPT",
+      "note": "Within 10-minute tolerance (wall: 2h, elapsed: 1h56m)"
+    },
+    {
+      "name": "Elapsed time mismatch exceeds tolerance",
+      "anchor": {
+        "serverTime": "2026-12-01T10:00:00Z",
+        "wallTime": "2026-12-01T10:00:00Z",
+        "elapsedRealtime": 3600000,
+        "bootCount": 42
+      },
+      "current": {
+        "wallTime": "2026-12-01T12:00:00Z",
+        "elapsedRealtime": 6000000,
+        "bootCount": 42
+      },
+      "highWaterMark": "2026-12-01T12:00:00Z",
+      "expected": "REJECT",
+      "note": "More than 10-minute difference (wall: 2h, elapsed: 40m)"
+    }
+  ],
+  "offlineTests": [
+    {
+      "name": "Within 72-hour window",
+      "issuedAt": "2026-12-01T10:00:00Z",
+      "mustSyncBefore": "2026-12-04T10:00:00Z",
+      "currentTime": "2026-12-03T10:00:00Z",
+      "expected": "ACCEPT"
+    },
+    {
+      "name": "Exactly at mustSyncBefore",
+      "issuedAt": "2026-12-01T10:00:00Z",
+      "mustSyncBefore": "2026-12-04T10:00:00Z",
+      "currentTime": "2026-12-04T10:00:00Z",
+      "expected": "REJECT"
+    },
+    {
+      "name": "After mustSyncBefore",
+      "issuedAt": "2026-12-01T10:00:00Z",
+      "mustSyncBefore": "2026-12-04T10:00:00Z",
+      "currentTime": "2026-12-05T10:00:00Z",
+      "expected": "REJECT"
+    },
+    {
+      "name": "One second before deadline",
+      "issuedAt": "2026-12-01T10:00:00Z",
+      "mustSyncBefore": "2026-12-04T10:00:00Z",
+      "currentTime": "2026-12-04T09:59:59Z",
+      "expected": "ACCEPT"
+    }
+  ]
+}

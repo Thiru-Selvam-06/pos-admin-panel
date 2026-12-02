@@ -1,0 +1,156 @@
+{
+  "description": "Standard error codes and HTTP status mappings",
+  "errors": [
+    {
+      "code": "UNAUTHENTICATED",
+      "httpStatus": 401,
+      "description": "Missing, invalid, or expired authentication token",
+      "examples": [
+        "Missing Authorization header",
+        "Invalid token signature",
+        "Token expired",
+        "Wrong issuer or audience"
+      ]
+    },
+    {
+      "code": "FORBIDDEN",
+      "httpStatus": 403,
+      "description": "Authenticated but lacks required capability",
+      "examples": [
+        "Missing capability: business.write",
+        "Admin status is DISABLED",
+        "Not a member of this business"
+      ]
+    },
+    {
+      "code": "REAUTH_REQUIRED",
+      "httpStatus": 403,
+      "description": "Action requires recent authentication (within 5 minutes)",
+      "examples": [
+        "Delete admin requires recent auth",
+        "Transfer business requires recent auth",
+        "Delete audit logs requires recent auth"
+      ]
+    },
+    {
+      "code": "NOT_FOUND",
+      "httpStatus": 404,
+      "description": "Requested resource does not exist",
+      "examples": [
+        "Admin not found",
+        "Business not found",
+        "Payment not found"
+      ]
+    },
+    {
+      "code": "CONFLICT",
+      "httpStatus": 409,
+      "description": "Request conflicts with current state",
+      "examples": [
+        "Admin already exists",
+        "Business already exists",
+        "Version conflict (optimistic concurrency)",
+        "Cannot delete last Super Admin",
+        "Account exceeds business limit",
+        "Currency mismatch"
+      ]
+    },
+    {
+      "code": "VALIDATION",
+      "httpStatus": 400,
+      "description": "Request body or parameters failed validation",
+      "examples": [
+        "Invalid email format",
+        "businessId must be alphanumeric",
+        "amount must be positive",
+        "pageSize exceeds maximum of 25",
+        "memberUids exceeds maximum of 20"
+      ]
+    },
+    {
+      "code": "RATE_LIMITED",
+      "httpStatus": 429,
+      "description": "Too many requests from this user",
+      "examples": [
+        "Rate limit: 60 requests per minute exceeded",
+        "Rate limit: 20 writes per minute exceeded"
+      ]
+    },
+    {
+      "code": "QUOTA_EXCEEDED",
+      "httpStatus": 503,
+      "description": "Service quota exhausted (Firestore or Worker)",
+      "examples": [
+        "Firestore daily read quota exceeded",
+        "Firestore daily write quota exceeded",
+        "Worker request quota exceeded"
+      ]
+    }
+  ],
+  "responseFormat": {
+    "description": "All error responses follow this structure",
+    "example": {
+      "error": {
+        "code": "FORBIDDEN",
+        "message": "Missing capability: business.write",
+        "requestId": "req_abc123def456",
+        "details": {
+          "requiredCapability": "business.write",
+          "userCapabilities": ["business.read", "subscription.read"]
+        }
+      }
+    }
+  },
+  "specificErrors": {
+    "CANNOT_DELETE_LAST_SUPER_ADMIN": {
+      "code": "CONFLICT",
+      "httpStatus": 409,
+      "message": "Cannot delete the last Super Admin",
+      "action": "DELETE /admins/:uid",
+      "details": {
+        "superAdminCount": 1
+      }
+    },
+    "ACCOUNT_EXCEEDS_LIMIT": {
+      "code": "CONFLICT",
+      "httpStatus": 409,
+      "message": "Account would exceed business limit",
+      "action": "POST /businesses or POST /businesses/:id/transfer",
+      "details": {
+        "currentCount": 3,
+        "effectiveLimit": 3,
+        "accountId": "acc_xyz789"
+      }
+    },
+    "CURRENCY_MISMATCH": {
+      "code": "CONFLICT",
+      "httpStatus": 409,
+      "message": "Payment currency must match base currency",
+      "action": "POST /payments",
+      "details": {
+        "providedCurrency": "USD",
+        "baseCurrency": "INR"
+      }
+    },
+    "VERSION_CONFLICT": {
+      "code": "CONFLICT",
+      "httpStatus": 409,
+      "message": "Document version conflict (concurrent modification)",
+      "action": "PATCH /businesses/:id or PATCH /admins/:uid",
+      "details": {
+        "providedVersion": 5,
+        "currentVersion": 6
+      }
+    },
+    "NOT_BUSINESS_MEMBER": {
+      "code": "FORBIDDEN",
+      "httpStatus": 403,
+      "message": "User is not owner or member of this business",
+      "action": "POST /pos/ticket",
+      "details": {
+        "businessId": "biz_abc123",
+        "uid": "user_xyz789"
+      }
+    }
+  }
+}

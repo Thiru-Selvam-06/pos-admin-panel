@@ -1,0 +1,16 @@
+name = "pos-admin-worker"
+main = "dist/index.js"
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ENVIRONMENT = "development"
+FIREBASE_PROJECT_ID = "pos-control"
+FIREBASE_AUTH_PROJECT_ID = "pos-development-7fa10"
+
+# These should be set via wrangler secret put
+# FIREBASE_SERVICE_ACCOUNT_KEY = ""
+# ES256_PRIVATE_KEY = ""
+
+[observability]
+enabled = true

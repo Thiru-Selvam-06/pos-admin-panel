@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        Commercial Production Protection:
+        Explicitly clears firestore_database_id in release builds so release APKs never inherit
+        development database resources from main/res/values/firebase_applet_config.xml until a
+        dedicated production Firebase project and database are approved.
+    -->
+    <string name="firestore_database_id" translatable="false"></string>
+</resources>

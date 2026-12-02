@@ -1,0 +1,17 @@
+{
+  "name": "markos-security-tests",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Security tests for Mark OS Firestore rules and Cloud Functions",
+  "scripts": {
+    "test:security": "vitest run security-rules.test.ts",
+    "test:security:watch": "vitest security-rules.test.ts"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1",
+    "@types/node": "^22.15.0",
+    "firebase": "^11.2.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.2.0"
+  }
+}

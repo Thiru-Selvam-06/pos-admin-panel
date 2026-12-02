@@ -1,0 +1,41 @@
+name = "pos-admin-api"
+main = "src/index.ts"
+compatibility_date = "2024-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Worker configuration
+workers_dev = true
+route = ""
+zone_id = ""
+
+# Account details (replace with your Cloudflare account)
+# account_id = "your-account-id"
+
+[env.dev]
+name = "pos-admin-api-dev"
+vars = { ENVIRONMENT = "development" }
+
+[env.production]
+name = "pos-admin-api"
+vars = { ENVIRONMENT = "production" }
+
+# Secrets (set via: wrangler secret put SECRET_NAME)
+# - FIREBASE_SERVICE_ACCOUNT_JSON
+# - TICKET_SIGNING_PRIVATE_KEY_JWK
+# - FIREBASE_PROJECT_ID
+# - FIREBASE_IDENTITY_PROJECT_ID
+
+# KV Namespaces (optional, for caching)
+# [[kv_namespaces]]
+# binding = "CACHE"
+# id = "your-kv-namespace-id"
+
+# Durable Objects (optional, for rate limiting)
+# [[durable_objects.bindings]]
+# name = "RATE_LIMITER"
+# class_name = "RateLimiter"
+# script_name = "pos-admin-api"
+
+# CPU limit: Free tier = 10ms per request
+# Daily request limit: 100,000
+# Monitor with: wrangler tail

@@ -1,0 +1,8 @@
+{
+  "name": "Mark OS",
+  "description": "Comprehensive Point of Sale \u0026 Retail Management app with Dashboard, Checkout POS, Product Inventory, Sales History, Visual Analytics Reports, and Store Settings.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

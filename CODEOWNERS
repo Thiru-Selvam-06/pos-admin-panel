@@ -1,0 +1,18 @@
+# Code Ownership Rules
+# One owner per folder - prevents conflicts
+
+# Orchestrator owns contracts and documentation
+/contract/ @orchestrator
+/packages/shared/ @orchestrator
+/docs/ @orchestrator
+CODEOWNERS @orchestrator
+
+# Agent A owns backend/API
+/apps/api/ @agent-a
+
+# Agent B owns frontend and Android
+/apps/admin-web/ @agent-b
+/apps/android-kit/ @agent-b
+
+# Root level files
+/*.md @orchestrator

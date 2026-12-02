@@ -1,0 +1,72 @@
+{
+  "verdict": "CHANGES_REQUESTED",
+  "findings": [
+    {
+      "severity": "HIGH",
+      "file": "apps/api/src/routes/businesses.ts:91-96",
+      "issue": "Business creation + account.businessCount increment is not atomic. Race condition allows businesses to be created beyond account limit.",
+      "recommendation": "Use Firestore REST API transactions endpoint (/documents:commit) to write business + account atomically, or implement compensating transaction (delete business if account update fails)."
+    },
+    {
+      "severity": "HIGH",
+      "file": "apps/api/src/routes/businesses.ts:191-193",
+      "issue": "Business transfer updates 3 documents (business + 2 accounts) non-atomically. Failure leaves inconsistent state.",
+      "recommendation": "Use Firestore REST transactions to update all 3 documents atomically in a single commit."
+    },
+    {
+      "severity": "HIGH",
+      "file": "apps/api/src/routes/payments.ts:76-85",
+      "issue": "Payment recording writes 4 documents non-atomically (payment + subscription + revenue + subIndex). Payment can be recorded without extending subscription.",
+      "recommendation": "Use Firestore transactions or implement compensating logic with rollback."
+    },
+    {
+      "severity": "HIGH",
+      "file": "apps/api/src/routes/admins.ts:122-134",
+      "issue": "Last-admin protection uses query + conditional delete with race condition. Two concurrent DELETE requests can both pass check and delete last 2 admins, locking out system.",
+      "recommendation": "Use Firestore transaction with query + conditional delete in single atomic operation."
+    },
+    {
+      "severity": "HIGH",
+      "file": "apps/api/src/routes/subscriptions.ts:148-158, apps/api/src/routes/payments.ts:189-199",
+      "issue": "stats/subIndex updates use read-modify-write of entire document instead of field-path updates. Causes write contention and lost updates under concurrent load.",
+      "recommendation": "Use Firestore REST API field mask parameter: PATCH /documents/stats/subIndex?updateMask.fieldPaths=subIndex.{businessId}"
+    },
+    {
+      "severity": "MEDIUM",
+      "file": "apps/api/src/routes/payments.ts:143-155",
+      "issue": "Payment reversal subtracts days from paidUntil without bounds check. Can create invalid subscription state with paidUntil before trial start.",
+      "recommendation": "Add bounds check: paidUntil = max(paidUntil - days, trialEndsAt || now). Or reject reversal if it would create invalid state."
+    },
+    {
+      "severity": "MEDIUM",
+      "file": "apps/api/src/routes/admins.ts:105-120",
+      "issue": "Admin update allows changing status to DISABLED without last-admin protection. Can lock out system by disabling all admins with ADMIN_MANAGE.",
+      "recommendation": "Add same last-admin check as DELETE endpoint when status changes from ACTIVE to DISABLED."
+    },
+    {
+      "severity": "MEDIUM",
+      "file": "apps/api/src/routes/businesses.ts:218-231, admins.ts:148-161, plans.ts:120-133, etc.",
+      "issue": "Audit logs missing IP address field required by OpenAPI schema (AuditLog.ip: string).",
+      "recommendation": "Extract IP from request headers: ip: c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown'"
+    },
+    {
+      "severity": "MEDIUM",
+      "file": "apps/api/src/routes/pos.ts:30",
+      "issue": "POS ticket endpoint has no capability requirement. Any authenticated admin can call it, bypassing RBAC. Ownership check exists but no capability gate.",
+      "recommendation": "Add requireCapability(CAPABILITIES.BUSINESS_READ) middleware, or document that endpoint is intentionally open to all authenticated admins."
+    },
+    {
+      "severity": "LOW",
+      "file": "apps/api/src/middleware/error-handler.ts:17-28",
+      "issue": "Zod validation errors return code 'VALIDATION_ERROR' but OpenAPI spec defines code as 'VALIDATION'. Also incorrectly parses err.message as JSON.",
+      "recommendation": "Change code to 'VALIDATION' and use details: (err as any).errors (Zod errors are already structured)."
+    },
+    {
+      "severity": "LOW",
+      "file": "apps/api/src/middleware/error-handler.ts:31-42",
+      "issue": "Error handler uses err.name instead of ApiError.code property. Returns 'NotFoundError' instead of 'NOT_FOUND'. Also doesn't include details field.",
+      "recommendation": "Change to: code: (err as any).code || err.name, and add details: (err as any).details"
+    }
+  ],
+  "reviewDoc": "c:\\Users\\user\\Desktop\\source\\.agents\\tasks\\pos-admin\\phase1-review.md"
+}

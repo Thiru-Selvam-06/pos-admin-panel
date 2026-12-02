@@ -1,0 +1,2108 @@
+# MASTER IMPLEMENTATION PROMPT — POS PURCHASE EXPENSE REPORT, VENDOR CREDIT, INVENTORY PROCUREMENT & DYNAMIC WEIGHTED-AVERAGE COSTING
+
+**Project:** Existing POS Android Application  
+**Implementation type:** Existing-codebase restructuring and integration  
+**Priority:** Financial correctness, source-of-truth integrity, UI fidelity, regression safety  
+**UI theme:** Professional indigo and white  
+**Reference images:** Attached Images A, B, C, plus existing application screenshots D–H
+
+---
+
+# ROLE AND MISSION
+
+Act as a **Principal Android Software Architect, Senior Kotlin/Jetpack Compose Developer, Financial Systems Architect, Inventory Management Engineer, Database Engineer, UI/UX Engineer, and QA Lead**.
+
+You are modifying my **existing POS application**.
+
+The correct application name is **POS**, not PVOS. Some reference images contain the incorrect name PVOS. Do not copy that name into the application or code.
+
+I have attached UI design references and real application screenshots.
+
+Your task is to implement a professional **Purchase Expense Report** and the necessary underlying integrations with:
+
+- Existing Expenses Management.
+- Existing Purchase Invoice records.
+- Existing vendor/payment records.
+- Existing Product Catalogue.
+- Existing Inventory and Stock Report.
+- Existing Raw Material management.
+- Existing recipe-based product availability.
+- Existing Profit & Loss calculations.
+
+This is an implementation request, not a request to produce another theoretical plan or static mockup.
+
+**Inspect the actual project first. Implement the necessary changes. Verify the active screens and financial calculations.**
+
+Do not invent database structures, navigation routes, APIs or completed test results.
+
+---
+
+# PHASE 0 — IMAGE REFERENCES, IMPLEMENTATION SCOPE AND PRECEDENCE
+
+## 0.1 Attached reference image identification
+
+Identify the images by their content.
+
+### IMAGE A — Purchase Expense UI Flow: Overview & Navigation
+
+This reference covers:
+
+- Reports entry.
+- Purchase Expense Overview.
+- Date filtering.
+- PDF/CSV export.
+- Vendor listing.
+- Vendor account details.
+- Purchase History.
+- Due filtering.
+- Vendor-credit business settings.
+
+### IMAGE B — Purchase Expense UI Flow: Settlement & Payment Allocation
+
+This reference covers:
+
+- Vendor purchase history.
+- Entering selection mode.
+- Selecting outstanding invoices.
+- Selecting multiple invoices.
+- Manual settlement.
+- Automatic allocation.
+- Payment preview.
+- Payment confirmation.
+- Updated payment state.
+- Payment history.
+
+### IMAGE C — Purchase Expense UI Flow: Expense Entry & Vendor Credit
+
+This reference contains two kinds of screens.
+
+**Existing screens that must be preserved:**
+
+- Expenses Overview.
+- Choose Category.
+- Add Expense.
+- Vendor autocomplete.
+
+**Purchase Expense enhancements to implement:**
+
+- Vendor account credit balances.
+- Applying vendor credit.
+- Keeping available credit.
+- Automatic credit application.
+- Refund requests.
+- Recording refunds.
+- Vendor ledger and history.
+
+Do not reproduce the existing Expenses entry screens shown in Image C.
+
+### IMAGE D — Existing Expenses Purchase Invoice Form
+
+This is an actual application screenshot.
+
+Preserve its existing UI, category chooser, inputs, styling, vendor search and payment functionality.
+
+Extend only the necessary Purchase Invoice-specific item/quantity fields.
+
+### IMAGE E — Existing Catalogue / Edit Product
+
+This screenshot shows:
+
+- Product name.
+- Product category.
+- Cost Price.
+- Selling Price.
+- Average Cost Price.
+- Quantity and unit.
+
+Preserve the page layout.
+
+Correct its costing calculations and ensure the cost fields have distinct meanings.
+
+### IMAGE F — Existing Catalogue Stock Update
+
+This screenshot shows the existing green Stock action and the popup containing:
+
+- Purchase Price per Unit.
+- Quantity Change.
+- Update Stock.
+
+Preserve the existing visual structure as far as practical.
+
+Add the necessary distinction between recording an actual purchase and making a manual stock adjustment.
+
+### IMAGE G — Existing Inventory Report
+
+This screenshot shows:
+
+- Product stock quantity.
+- Unit Cost.
+- Unit Price.
+- Total Cost.
+- Total Selling Value.
+- Inventory summary.
+
+Correct the calculations without redesigning the entire Inventory Report.
+
+### IMAGE H — Existing Inventory Transaction History
+
+This screenshot shows individual stock movements and their quantities/prices.
+
+Preserve the existing history experience but ensure it displays accurate, uniquely recorded movements.
+
+## 0.2 Reference-image interpretation
+
+The reference images are visual specifications.
+
+**Implement the Purchase Expense screens with high visual fidelity to Images A and B and the vendor-credit sections of Image C.**
+
+Use the same general component hierarchy, indigo/white palette, rounded cards, status indicators, spacing, and interaction patterns.
+
+However, written business and architectural rules in this prompt take precedence over:
+
+- Incorrect sample calculations in images.
+- Incorrect application names.
+- Duplicate screens.
+- Screens from other modules.
+- Inconsistent navigation.
+- Any financially invalid behavior.
+
+Do not interpret the storyboard as one huge application page.
+
+Each depicted smartphone represents one page or interaction state.
+
+The real application displays one mobile screen at a time.
+
+## 0.3 Critical scope restrictions
+
+**DO NOT redesign or replace these existing interfaces:**
+
+1. Expenses Overview.
+2. Expenses Add Expense entry screen.
+3. Expenses category chooser.
+4. Existing vendor autocomplete interface.
+5. Product Catalogue main page.
+6. Existing Add/Edit Product layout.
+7. Inventory Report layout.
+8. Existing Reports catalog layout.
+9. Existing Raw Material screens.
+10. Billing and checkout UI.
+11. Other business reports.
+
+Permitted targeted modifications:
+
+- Conditional purchase-item fields inside Purchase Invoice entry.
+- Minimal status information about applied vendor credit.
+- Stock action behavior to distinguish purchases and adjustments.
+- Cost/valuation fields where their existing displayed calculations are incorrect.
+- Existing raw-material calculations and their integration points.
+- Correct purchase/payment/stock relationships.
+- Shared repository, ViewModel and data-layer functionality necessary for correctness.
+
+**The Purchase Expense Report itself is the new/restructured UI.**
+
+## 0.4 Reports navigation
+
+My existing Reports catalog already contains an entry for Purchase Expense.
+
+Find its actual navigation route and existing implementation.
+
+Keep the existing Reports catalog design.
+
+Position **Purchase Expense as the last entry in the Reports catalog**.
+
+Do not recreate the Reports Home page from Image A1.
+
+Do not duplicate the report under a second route.
+
+The current Purchase Expense entry must open the redesigned report.
+
+## 0.5 UI theme
+
+The new Purchase Expense UI must follow the attached indigo-and-white references.
+
+Visual characteristics:
+
+- White and soft neutral surfaces.
+- Indigo primary buttons and selected controls.
+- Clean, readable financial typography.
+- Rounded cards.
+- Subtle elevation.
+- Strong numerical alignment.
+- Green for valid paid states and available vendor credit.
+- Red/orange for positive unpaid amounts.
+- Consistent icon family.
+- Professional merchant-accounting design.
+
+Avoid yellow/orange dominance from older screenshots.
+
+If the existing application still uses different global colors, implement the Purchase Expense design without unintentionally altering unrelated screens.
+
+---
+
+# PHASE 1 — INSPECT THE ACTUAL APPLICATION ARCHITECTURE
+
+Before editing code, examine the real project.
+
+## 1.1 Navigation inspection
+
+Trace:
+
+MainActivity → actual navigation container → Reports → Purchase Expense.
+
+Identify:
+
+- Active navigation destination.
+- Current report implementation.
+- Actual Composable function.
+- Actual ViewModel.
+- Repository dependencies.
+- Back-navigation behavior.
+- Shared financial data.
+
+Also identify the existing Expenses entry and Purchase Invoice flow.
+
+Do not create an unused replacement screen.
+
+## 1.2 Existing Expenses implementation
+
+Previous implementation reports claim the Expenses module was restructured with:
+
+- PosDatabase version 14.
+- PurchaseEntity expense extensions.
+- ExpensePaymentEntity.
+- ExpenseVendorEntity.
+- ExpenseSubcategoryEntity.
+- ExpensesFlowContainer.
+- ExpensesCalculationEngine.
+- ExpensesExporter.
+- Payment settlement and reversal operations.
+
+Treat these as **reported implementation details requiring source verification**, not assumptions.
+
+Inspect the actual files and confirm their present structure.
+
+Do not create duplicate expense/vendor/payment tables when suitable canonical data already exists.
+
+## 1.3 Existing stock and catalogue implementation
+
+Inspect:
+
+- ProductEntity and related models.
+- Product catalogue repository.
+- Product creation/update functions.
+- Current stock update functions.
+- Stock movement/history structures.
+- Stock Report calculation logic.
+- Cost Price handling.
+- Average Cost Price handling.
+- Product quantity handling.
+- Units of measurement.
+- Raw-material models.
+- Recipe/product-material relationships.
+- Raw-material consumption on sale.
+- P&L COGS calculations.
+
+Determine whether a correct weighted-average costing engine already exists.
+
+Identify why current screenshots display an incorrect total stock cost after purchasing more stock at a different price.
+
+## 1.4 Architecture audit output
+
+Internally establish:
+
+| Area | Existing source | Financial responsibility | Required modification |
+|---|---|---|---|
+| Purchase Invoice | Verify | Purchase obligation | Extend item/stock linkage |
+| Expense payments | Verify | Settlement history | Reuse |
+| Vendors | Verify | Vendor identity | Reuse |
+| Product Catalogue | Verify | Product master | Targeted integration |
+| Inventory Report | Verify | Stock valuation | Correct calculations |
+| Raw Materials | Verify | Ingredient quantities | Integrate with purchases |
+| Recipes | Verify | Derived sellable availability | Preserve and correct |
+| P&L | Verify | Revenue, COGS, expenses | Reconcile |
+| Purchase Expense | Verify | Vendor purchasing report | Redesign |
+
+Implement based on actual source evidence.
+
+---
+
+# PHASE 2 — DEFINE THE CANONICAL BUSINESS ARCHITECTURE
+
+The application has two related reports with different responsibilities.
+
+## 2.1 Expenses Report
+
+The existing Expenses module is the canonical entry and editing workflow for business expenses.
+
+It supports primary categories such as:
+
+- Shop Expense.
+- Purchase Invoice.
+- Staff Payment.
+- Other Expense.
+
+Only Purchase Invoice records belong to the specialized Purchase Expense report.
+
+## 2.2 Purchase Expense Report
+
+The new Purchase Expense Report is a **read, analyze, settle and vendor-credit management module**.
+
+It may:
+
+- View Purchase Invoice records.
+- Group purchases by vendor.
+- Display purchase financial totals.
+- Display paid and due invoices.
+- Record supplier payments.
+- Settle one or multiple invoices.
+- Allocate payments.
+- View available vendor credit.
+- Apply vendor credit.
+- Keep credit for future purchases.
+- Request refunds.
+- Record actual refunds received.
+- Display vendor ledger and payment history.
+- Export reports.
+
+It must **not** provide an independent Add Expense or Edit Purchase Invoice form.
+
+Creation and normal expense editing remain in the existing Expenses module.
+
+## 2.3 One canonical record
+
+A Purchase Invoice entered in Expenses must become visible in Purchase Expense through its actual persisted identifier.
+
+Both reports must read from the same underlying purchase and settlement records.
+
+Do not copy a Purchase Invoice into a second independent Purchase Expense table merely to display it.
+
+A payment recorded through Purchase Expense must immediately reconcile with the matching purchase in Expenses.
+
+## 2.4 Purchase versus payment
+
+A purchase obligation and a settlement are different events.
+
+Example:
+
+- Purchase created: ₹1,000.
+- Initial cash payment: ₹500.
+- Remaining payable: ₹500.
+- Later payment: ₹200.
+- Remaining payable: ₹300.
+
+The later ₹200 is a settlement, not another purchase.
+
+Stock increases when the purchase is recorded and accepted into inventory, not every time the vendor receives another payment.
+
+---
+
+# PHASE 3 — VENDOR CREDIT AND EXCESS PAYMENT DOMAIN RULES
+
+This phase is financially critical.
+
+## 3.1 Distinguish credit from a negative payable
+
+Suppose:
+
+- Purchase amount: ₹10.
+- Actual vendor payment: ₹200.
+
+Then:
+
+- ₹10 settles the purchase.
+- ₹190 becomes available vendor credit.
+
+Correct representation:
+
+**Purchase Due: ₹0**
+
+**Vendor Credit Available: ₹190**
+
+Never show this as a normal negative Due such as `₹-190`.
+
+Never display the invoice as 2,000% paid.
+
+## 3.2 Separate financial concepts
+
+The system must distinguish:
+
+1. Purchase obligation value.
+2. Actual cash/UPI/card/bank payments.
+3. Payments allocated to invoices.
+4. Unapplied vendor advances.
+5. Applied vendor credit.
+6. Outstanding purchase balances.
+7. Refund requests.
+8. Refunds actually received.
+9. Reversed settlements.
+10. Net vendor position.
+
+## 3.3 Example — Lulu
+
+Transaction 1:
+
+```text
+Purchase amount: ₹10
+Cash paid:       ₹200
+Invoice settled: ₹10
+Credit created:  ₹190
+```
+
+Transaction 2:
+
+```text
+New purchase:            ₹1,000
+New cash payment:          ₹500
+Unpaid before old credit:  ₹500
+Existing vendor credit:    ₹190
+```
+
+With automatic credit application enabled:
+
+```text
+Credit applied:           ₹190
+Invoice remaining due:    ₹310
+Available credit after:     ₹0
+```
+
+The ₹190 credit allocation must not create a new ₹190 cash outflow.
+
+## 3.4 Vendor balances
+
+Calculate separately:
+
+- Gross Outstanding Payables.
+- Available Vendor Credit.
+- Net Payable.
+- Net Credit/Receivable.
+
+Conceptually:
+
+```text
+Net Payable = max(Outstanding Payables - Available Credit, 0)
+
+Net Vendor Credit Position =
+max(Available Credit - Outstanding Payables, 0)
+```
+
+However, the system must distinguish credit that is merely available from credit actually applied to invoices.
+
+Never silently record an application unless the global automatic policy authorizes it or the merchant explicitly confirms it.
+
+## 3.5 Global automatic credit setting — APPROVED
+
+Create or reuse one **business-level setting**:
+
+`Automatically Apply Vendor Credit`
+
+This setting is GLOBAL across vendors.
+
+It must be accessible from the new Purchase Expense report through an appropriate Settings action.
+
+Do not redesign the entire existing Business Settings module merely to add this setting.
+
+### When enabled
+
+Automatically apply available credit belonging to the same vendor:
+
+- When a new eligible Purchase Invoice is saved from the existing Expenses module.
+- During eligible supplier settlement operations.
+
+Apply only up to the valid outstanding amount.
+
+Use the approved **oldest outstanding invoice first** allocation order when allocating across multiple eligible invoices.
+
+### When disabled
+
+Leave credit available until manually applied or refunded.
+
+### Manual override
+
+Even with automatic application enabled, allow an explicit, authorized exception such as:
+
+`Keep Credit Available`
+
+The override must be shown clearly and honored for that operation.
+
+### Settings history
+
+Changing the setting must not rewrite previous ledger entries or retroactively reallocate historical payments.
+
+The setting should control future eligible operations.
+
+## 3.6 Refund flow
+
+Support:
+
+- Request Refund.
+- Record Refund Received.
+- Relevant refund reference/notes.
+- Refund date.
+- Refund amount.
+- Payment/refund method.
+- Refund status.
+
+Requesting a refund does not mean the money has been received.
+
+A received refund reduces the available vendor credit.
+
+A refund must not create a purchase or alter inventory quantities.
+
+## 3.7 Vendor isolation
+
+Credit from Vendor A cannot be applied to Vendor B.
+
+Use canonical vendor IDs.
+
+Do not rely on textual vendor names for financial allocation.
+
+---
+
+# PHASE 4 — PURCHASE EXPENSE DESIGN SYSTEM
+
+Implement the attached report UI with professional mobile fidelity.
+
+## 4.1 High-fidelity requirements
+
+Use:
+
+- Clean white page surfaces.
+- Indigo section headers.
+- Indigo active tabs.
+- Indigo action buttons.
+- Consistent rounded cards.
+- Realistic mobile spacing.
+- Readable monetary figures.
+- Compact, aligned financial metrics.
+- Legible vendor badges.
+- Clear status labels.
+- Consistent bottom navigation behavior.
+
+Follow the attached images visually, but make the real mobile experience more polished where image details are cramped.
+
+## 4.2 Financial statuses
+
+Use appropriate labels:
+
+- Paid.
+- Partially Paid.
+- Due.
+- Credit Available.
+- Credit Applied.
+- Refund Requested.
+- Refunded.
+- Reversed / Voided where appropriate.
+
+Do not classify a vendor as Due solely because its net balance is negative.
+
+## 4.3 Currency
+
+Use the existing application's approved monetary precision and formatting conventions consistently.
+
+Do not mix a three-decimal database representation with arbitrary formatting that changes financial amounts.
+
+Financial calculations must avoid floating-point accumulation errors.
+
+## 4.4 Screen hierarchy
+
+One actual Android screen at a time.
+
+Each referenced bottom sheet, selection state or popup must be implemented as a genuine interaction state.
+
+Maintain readable sizing on normal Android devices.
+
+Avoid nested scrolling problems, hidden buttons, clipped numbers and keyboard overlap.
+
+---
+
+# PHASE 5 — IMAGE A: PURCHASE EXPENSE OVERVIEW AND VENDOR FLOW
+
+## A1 — Reports catalog integration
+
+Image A1 illustrates the Reports entry, but the existing catalog must not be redesigned.
+
+Find the current Purchase Expense tile.
+
+Move it to the bottom of the catalog.
+
+Make sure its click event opens the new report.
+
+Preserve other report cards and their navigation.
+
+## A2 — Purchase Expense Overview
+
+Implement the report landing screen matching Image A2.
+
+Header:
+
+`Purchase Expense`
+
+Subtitle:
+
+`Vendor purchases and payments`
+
+Provide:
+
+- Back.
+- Date range.
+- Search/filter.
+- Export.
+- Settings access.
+
+Period financial metrics:
+
+- Total Purchases.
+- Invoice Amount Settled.
+- Outstanding Purchase Payables.
+- Available Vendor Credit.
+
+Do not treat vendor credit as a negative outstanding balance.
+
+Below the metrics, show vendor summaries.
+
+## A3 — Date Filter
+
+Implement the existing report-style date filtering pattern.
+
+Presets:
+
+- Today.
+- Last 7 Days.
+- Last 30 Days.
+- This Month.
+- Custom.
+
+Custom fields:
+
+- From Date.
+- To Date.
+- Optional From Time.
+- Optional To Time.
+
+Apply refreshes the correct report dataset.
+
+Use the established shop-local timezone and robust date boundaries.
+
+## A4 — Export
+
+Display:
+
+- Export PDF.
+- Export CSV.
+- Share Report.
+
+Include vendor and financial information appropriate to the applied date range.
+
+Ensure the export uses canonical calculations, not duplicated exporter arithmetic.
+
+## A5 — Vendor List
+
+Show vendors with relevant Purchase Invoice records.
+
+Each vendor card includes:
+
+- Vendor name.
+- Purchase count.
+- Total purchases.
+- Invoice payments applied.
+- Outstanding amount.
+- Available credit if applicable.
+- Payment progress capped at 100%.
+- Correct status.
+
+Allow searching vendors.
+
+## A6 — Vendor Detail
+
+The merchant taps Lulu or another vendor.
+
+Show:
+
+- Vendor name.
+- Number of purchases.
+- Vendor account summary.
+- Total purchase amount.
+- Settled invoice amount.
+- Outstanding payable.
+- Available vendor credit.
+- Net vendor position.
+- Purchase History.
+- Settlement actions.
+- Vendor-credit actions.
+
+Use the same underlying records as Expenses.
+
+## A7 — All / Paid / Due
+
+Show tabs:
+
+`All | Paid | Due`
+
+Paid shows fully settled purchases.
+
+Due shows unpaid and partially paid purchases.
+
+A partially paid purchase displays:
+
+- Purchase amount.
+- Amount settled.
+- Remaining.
+- Progress percentage.
+
+Fully paid invoices must never appear as having more than 100% progress.
+
+## A8 — Vendor Credit Settings
+
+Make this a Purchase Expense-specific settings entry.
+
+Provide:
+
+`Automatically Apply Vendor Credit`
+
+Use a global business preference.
+
+Explain the behavior in simple language:
+
+`When enabled, available vendor credit is automatically used against eligible outstanding purchases.`
+
+Display the allocation policy:
+
+`Oldest Outstanding Invoice First`
+
+This policy is approved and should not be silently changed to recent-first.
+
+---
+
+# PHASE 6 — IMAGE B: PURCHASE SELECTION AND PAYMENT SETTLEMENT
+
+## B1 — Vendor Purchase History
+
+Show all eligible purchases for the selected vendor.
+
+Each row includes:
+
+- Date.
+- Purchase reference.
+- Amount.
+- Paid amount.
+- Due amount.
+- Payment status.
+- Progress indicator.
+- Open-details action.
+
+Show one vendor account summary at the top.
+
+## B2 — Selection Mode
+
+Tapping Select enters selection mode.
+
+Show checkboxes for eligible outstanding invoices.
+
+Do not allow already-fully-paid invoices to be selected for ordinary payment settlement.
+
+Allow cancellation without changing data.
+
+## B3 — Manual / Select All Due
+
+Support:
+
+- Select individual outstanding invoices.
+- Select All Due.
+- Clear Selection.
+- Done.
+
+`Select All Due` must select only outstanding invoices in the intended scope.
+
+Show:
+
+- Selected invoice count.
+- Total selected outstanding.
+
+Do not calculate the selected payable using original invoice totals when some amounts are already paid.
+
+## B4 — Selected Payment Summary
+
+Before recording payment, show:
+
+- Selected invoices.
+- Total selected due.
+- Available vendor credit.
+- Credit to be applied.
+- Remaining cash/bank payment required.
+
+If automatic credit application is enabled, show the resulting allocation.
+
+Allow authorized Keep Credit override.
+
+## B5 — Allocate Payment
+
+Merchant may either:
+
+1. Settle selected invoices.
+2. Enter an amount for vendor-level allocation.
+
+Required inputs:
+
+- Payment amount.
+- Payment method.
+- Payment date.
+- Optional notes/reference.
+
+Methods:
+
+- Cash.
+- UPI.
+- Card.
+- Bank.
+
+Use existing canonical method identifiers.
+
+Do not generate a completed payment when no actual payment occurred.
+
+## B6 — Allocation Preview
+
+Before applying, display the actual distribution.
+
+Example:
+
+```text
+Outstanding Invoice A: ₹500
+Outstanding Invoice B: ₹300
+
+Entered Payment: ₹600
+
+Oldest Invoice A: ₹500 allocated
+Next Invoice B:   ₹100 allocated
+
+Remaining A: ₹0
+Remaining B: ₹200
+```
+
+If vendor credit exists, show its allocation separately from new cash payment.
+
+The preview must include:
+
+- Total entered.
+- Existing credit applied.
+- Amount allocated.
+- Unallocated amount, if allowed.
+- Balances after application.
+- Payment method.
+- Settlement date.
+
+## B7 — Confirm Settlement
+
+A confirmation must not merely flip a database status field.
+
+It must persist a valid settlement event.
+
+On confirmation:
+
+1. Validate current outstanding amounts again.
+2. Check the current vendor credit balance.
+3. Resolve actual invoice IDs.
+4. Apply the approved allocation order.
+5. Record payment and credit-allocation events.
+6. Commit consistently.
+7. Refresh vendor and report state.
+8. Show success or failure feedback.
+
+Disable repeated submission during processing.
+
+## B8 — Updated Ledger / Settlement History
+
+After settlement, display:
+
+- Updated invoice status.
+- Updated outstanding amount.
+- Updated credit balance.
+- Actual new payment.
+- Date/time.
+- Payment method.
+- Invoice allocations.
+- Operator where supported.
+
+Provide access to payment history and settlement details.
+
+Both Expenses and Purchase Expense must reflect the same settlement.
+
+---
+
+# PHASE 7 — IMAGE C: VENDOR CREDIT AND LEDGER
+
+Image C must be interpreted carefully.
+
+## C1–C4 — Preserve Existing Expenses Screens
+
+The first four reference screens show existing Expenses interactions.
+
+Do not recreate those screens.
+
+They exist to demonstrate where Purchase Invoice data originates.
+
+The only permitted addition is the targeted Purchase Invoice item/quantity capability described later.
+
+## C5 — Purchase Review / Credit Awareness
+
+If the current Expenses flow can support a compact review or confirmation step without disrupting existing UX, show:
+
+- Purchase amount.
+- Newly paid amount.
+- Available existing vendor credit.
+- Credit automatically applied.
+- Remaining payable.
+- Vendor credit retained after settlement.
+
+Do not introduce an entirely new mandatory navigation flow solely because Image C illustrates one.
+
+Preserve the current Save behavior.
+
+## C6 — Vendor Account and Credit Position
+
+Inside Purchase Expense, provide a clear vendor credit summary.
+
+Show:
+
+- Gross outstanding invoices.
+- Available vendor credit.
+- Net payable or net credit.
+- Related purchases.
+- Credit history entry point.
+
+Never use one signed amount without labeling who owes whom.
+
+## C7 — Vendor Credit Actions
+
+Support:
+
+- Apply Credit to Purchase.
+- Keep Credit Available.
+- Request Refund.
+- Record Refund Received.
+- View Credit History.
+- Access global auto-apply setting.
+
+Each action must result in an appropriate financial event.
+
+## C8 — Vendor Ledger
+
+Implement a detailed vendor ledger.
+
+Include event types:
+
+- Purchase recorded.
+- Payment recorded.
+- Advance/extra payment created.
+- Credit applied.
+- Payment reversed.
+- Refund requested.
+- Refund received.
+- Authorized purchase adjustment.
+
+Show:
+
+- Date/time.
+- Event type.
+- Related invoice.
+- Amount.
+- Balance effect.
+- Operator/notes as applicable.
+
+Keep transaction history stable and auditable.
+
+---
+
+# PHASE 8 — EXTEND PURCHASE INVOICE WITH ITEM QUANTITY AND COST
+
+This phase connects vendor procurement to real inventory.
+
+**Do not redesign the general Expenses UI.**
+
+Only extend the existing Purchase Invoice form conditionally.
+
+## 8.1 Purchase classifications
+
+When Purchase Invoice is selected, inspect the existing subcategories.
+
+Important classifications:
+
+- Inventory.
+- Raw Material.
+
+Use existing configured categories/IDs where applicable.
+
+Do not create duplicate subcategories unnecessarily.
+
+## 8.2 Inventory purchase
+
+If Inventory is selected, support:
+
+- Existing product search.
+- Select existing product.
+- Add new product when necessary.
+- Quantity purchased.
+- Unit of measurement.
+- Actual unit purchase cost.
+- Line total.
+- Vendor.
+- Purchase date.
+- Payment details.
+
+## 8.3 Existing product
+
+Example:
+
+```text
+Product: T-shirt
+Current stock: 5 pieces
+Purchased quantity: 10 pieces
+New stock after purchase: 15 pieces
+```
+
+The purchase must reference the existing product ID.
+
+Do not create a duplicate T-shirt entry.
+
+## 8.4 New product
+
+If the merchant purchases a product not yet in Catalogue:
+
+1. Reuse the existing Add Product flow.
+2. Collect product name, category, selling price and unit.
+3. Create the canonical product identity.
+4. Associate the purchase line with that product.
+5. Record the actual purchased quantity once.
+6. Update stock once.
+
+Avoid creating opening stock and then adding the identical purchased quantity again.
+
+## 8.5 Raw Material purchase
+
+Support:
+
+- Existing raw-material search.
+- New material creation through existing logic.
+- Material quantity.
+- Unit.
+- Unit conversion.
+- Actual purchase unit cost.
+- Vendor.
+- Payment information.
+
+Update the existing raw-material stock model.
+
+## 8.6 Purchase line items
+
+Prefer multiple line items within one Purchase Invoice when the existing architecture can be safely extended.
+
+Each line should identify:
+
+- Canonical item ID.
+- Item type.
+- Quantity.
+- Unit.
+- Unit purchase cost.
+- Line amount.
+
+The invoice total derives from its line items and any applicable documented adjustments/taxes.
+
+Do not create an unrelated expense for every line.
+
+## 8.7 Quantity validation
+
+Prevent:
+
+- Negative purchase quantity.
+- Zero quantity where a physical purchase is required.
+- Invalid unit conversions.
+- Invalid cost values.
+- Unknown item references.
+- Duplicate processing.
+
+Support fractional quantity where appropriate for weight/volume.
+
+---
+
+# PHASE 9 — CANONICAL PURCHASE → STOCK INTEGRATION
+
+A recorded inventory purchase must produce the appropriate stock movement.
+
+## 9.1 Save operation
+
+On successfully saving an eligible Purchase Invoice:
+
+1. Validate purchase data.
+2. Resolve canonical item IDs.
+3. Persist the purchase and line items.
+4. Record the initial vendor payment.
+5. Apply eligible vendor credit according to the global setting.
+6. Record stock receipt movements.
+7. Update canonical stock quantities/valuation.
+8. Refresh Catalogue.
+9. Refresh Inventory/Raw Material reports.
+10. Refresh Purchase Expense.
+11. Refresh relevant P&L dependencies.
+
+These changes must be transactionally consistent according to the actual persistence architecture.
+
+## 9.2 Critical invariant
+
+**Saving one Purchase Invoice must increase stock only once.**
+
+Do not add stock again when:
+
+- Opening the purchase.
+- Editing an unrelated expense field.
+- Recording a later supplier payment.
+- Applying credit.
+- Exporting a report.
+- Refreshing the app.
+- Retrying an already-completed save.
+
+## 9.3 Financial independence
+
+A stock receipt changes inventory valuation.
+
+A later supplier payment changes the payable/settlement balance.
+
+The later payment must not alter purchased quantities or historical purchase costs.
+
+## 9.4 Purchase corrections
+
+If a purchase quantity is edited, reversed or cancelled, reconcile the corresponding stock movements.
+
+Do not blindly subtract the original quantity if some stock has already been sold or consumed.
+
+Handle such cases according to a documented correction/return policy and actual stock availability.
+
+---
+
+# PHASE 10 — CORRECT DYNAMIC WEIGHTED-AVERAGE INVENTORY COSTING
+
+This phase fixes the logical bug demonstrated in my Egg screenshots.
+
+The costing method is approved:
+
+**Moving Weighted Average Cost.**
+
+## 10.1 Reproduction of the existing bug
+
+Initial inventory:
+
+```text
+Egg quantity: 10
+Purchase cost per egg: ₹10
+
+Carrying value: ₹100
+```
+
+New purchase:
+
+```text
+Purchased quantity: 10
+New cost per egg: ₹20
+
+New purchase value: ₹200
+```
+
+Correct result:
+
+```text
+Total available quantity: 20
+Total carrying value: ₹300
+Weighted-average unit cost: ₹15
+```
+
+Incorrect result:
+
+```text
+20 × latest purchase cost ₹20 = ₹400
+```
+
+**The current logic must be corrected wherever it revalues all old stock at the latest purchase price.**
+
+## 10.2 Required calculation
+
+For a stock receipt:
+
+```text
+New Quantity =
+Previous Remaining Quantity + Quantity Received
+
+New Inventory Carrying Value =
+Previous Remaining Carrying Value + New Receipt Cost
+
+New Average Unit Cost =
+New Inventory Carrying Value / New Quantity
+```
+
+For the Egg example:
+
+```text
+(₹100 + ₹200) / (10 + 10)
+= ₹300 / 20
+= ₹15 average cost per egg
+```
+
+## 10.3 Historical inventory matters
+
+Use the cost value of **remaining stock**, not merely the total value of everything ever purchased.
+
+If five eggs were previously sold, their cost must already have left inventory through COGS.
+
+Then the next weighted-average calculation must use the remaining five eggs and their carrying value.
+
+## 10.4 Required cost concepts
+
+Preserve these as distinct business values:
+
+- Latest Purchase Cost.
+- Moving Average Inventory Cost.
+- Selling Price.
+- Quantity On Hand.
+- Total Inventory Carrying Value.
+- Total Selling Value.
+
+Do not silently use Latest Purchase Cost as Average Cost.
+
+Do not use Selling Price to value inventory at cost.
+
+## 10.5 Inventory Report
+
+For the current on-hand stock:
+
+```text
+Inventory Cost Value =
+Quantity On Hand × Moving Average Unit Cost
+```
+
+Apply the app's approved rounding and monetary precision policy.
+
+For Egg:
+
+```text
+Quantity: 20
+Average Cost: ₹15
+Inventory Cost Value: ₹300
+
+Selling Price: ₹15
+Total Selling Value: ₹300
+```
+
+## 10.6 Catalogue screen
+
+Preserve the existing layout.
+
+Where a cost field currently represents the latest purchase cost, do not silently relabel it as the average.
+
+Use correct data-field semantics.
+
+Show the average cost in the existing appropriate field.
+
+If additional labeling is necessary, use a minimal adjustment rather than a full UI redesign.
+
+## 10.7 Below-cost selling warning
+
+If selling price is below current average cost or latest purchase cost, display an appropriate warning at the relevant editing point.
+
+Do not automatically change the merchant's selling price.
+
+Do not introduce a new mandatory selling restriction without existing business approval.
+
+## 10.8 Purchase history
+
+Each purchase must preserve its actual historical:
+
+- Quantity.
+- Unit purchase cost.
+- Line cost.
+- Date.
+- Vendor.
+- Related invoice ID.
+
+Do not retroactively change the original purchase cost when later prices change.
+
+## 10.9 Cost on sale
+
+When inventory is sold, record COGS according to the valid moving-average cost at the time of sale.
+
+Deduct stock quantity and carrying value consistently.
+
+Do not recalculate historical sold-unit COGS using a later supplier price.
+
+## 10.10 Cost edge cases
+
+Handle:
+
+- Zero opening stock.
+- Existing positive stock.
+- Fractional unit quantities.
+- Purchase returns.
+- Sale returns.
+- Stock adjustments.
+- Quantity corrections.
+- Negative stock, if current policy permits it.
+- Legacy records with inconsistent costs.
+- Unit conversion.
+- Transaction ordering.
+
+Do not fabricate historical costs when required source data is missing.
+
+Flag records requiring reconciliation.
+
+---
+
+# PHASE 11 — EXISTING STOCK BUTTON: PURCHASE OR ADJUSTMENT
+
+My current Catalogue has a green Stock button.
+
+Do not replace the Catalogue screen.
+
+Enhance the button's workflow appropriately.
+
+## 11.1 Record Purchase
+
+When the merchant is actually purchasing new stock from a vendor, the Stock button should allow:
+
+`Record Purchase`
+
+This opens/reuses the canonical Purchase Invoice flow with the selected item prefilled.
+
+The user enters:
+
+- Purchased quantity.
+- Actual purchase cost.
+- Vendor.
+- Payment details.
+- Date.
+
+Saving creates a Purchase Invoice, updates stock once, and makes the record visible in Purchase Expense.
+
+## 11.2 Adjust Stock
+
+Also support:
+
+`Adjust Stock`
+
+Use this for:
+
+- Physical stocktake corrections.
+- Damaged goods.
+- Opening stock corrections.
+- Other justified stock adjustments.
+
+This creates an appropriate stock adjustment record.
+
+It must not create a vendor payable merely because the physical quantity changed.
+
+## 11.3 Prevent double recording
+
+The same purchase must not be recorded once from Catalogue and again from Expenses.
+
+Both entry paths must converge on one canonical purchase operation and stable transaction identity.
+
+## 11.4 Existing stock popup preservation
+
+Preserve the visual pattern of the current popup as much as practical.
+
+Introduce the purchase/adjustment distinction with minimal, clear UI.
+
+Do not redesign the entire Catalogue.
+
+---
+
+# PHASE 12 — RAW MATERIAL PROCUREMENT AND RECIPE-BASED AVAILABILITY
+
+This phase implements the approved Tea behavior.
+
+**Tea is prepared on demand.**
+
+The application must calculate how many Tea servings can be made using the available ingredient quantities.
+
+## 12.1 Recipe relationship
+
+Tea may require:
+
+- Milk.
+- Sugar.
+- Tea Powder.
+
+These quantities must come from the existing product-to-raw-material recipe/configuration, not hardcoded values.
+
+## 12.2 Example
+
+Assume the recipe for one Tea is:
+
+```text
+Milk:       100 ml
+Sugar:       10 g
+Tea Powder:   3 g
+```
+
+If there are:
+
+```text
+Milk:       10 litres
+Sugar:       2 kilograms
+Tea Powder: 250 grams
+```
+
+Then:
+
+```text
+Milk supports:       100 Teas
+Sugar supports:      200 Teas
+Tea Powder supports:  83 Teas
+
+Available Tea capacity = 83 servings
+```
+
+The limiting material determines available capacity.
+
+## 12.3 Required formula
+
+For each recipe ingredient:
+
+```text
+Ingredient Capacity =
+floor(Available Ingredient Quantity / Required Quantity Per Serving)
+```
+
+The finished-product sellable availability is the minimum supported capacity across the required ingredients.
+
+Apply correct compatible units before division.
+
+## 12.4 Purchase raw material
+
+If a merchant buys another 10 litres of Milk:
+
+1. Create/save the raw-material purchase.
+2. Increase Milk stock.
+3. Update Milk inventory valuation.
+4. Recalculate every recipe-based product that depends on Milk.
+5. Refresh Tea availability where appropriate.
+6. Refresh stock/ingredient reports.
+7. Preserve payment and vendor-credit relationships.
+
+Do not create fictional physical Tea stock merely because Milk increased.
+
+## 12.5 Sale consumption
+
+When a Tea is sold:
+
+- Deduct the configured Milk quantity.
+- Deduct the configured Sugar quantity.
+- Deduct the configured Tea Powder quantity.
+- Record the correct raw-material stock movements.
+- Apply ingredient COGS according to the actual cost model.
+- Recalculate available Tea servings.
+
+The sale and ingredient deductions must remain consistent.
+
+## 12.6 Do not double-consume
+
+If the checkout flow retries, ingredient stock must not be deducted twice for one completed sale.
+
+If a sale is voided or returned, follow the established inventory recovery/return policy.
+
+## 12.7 Existing raw-material engine
+
+Inspect the existing raw-material and recipe implementation.
+
+Reuse and repair it as necessary.
+
+Do not build a second independent recipe engine that contradicts the current product data.
+
+---
+
+# PHASE 13 — PROFIT & LOSS AND ACCOUNTING INTEGRITY
+
+This is mandatory.
+
+## 13.1 Inventory purchase is not automatically operating expense
+
+A purchase of resale inventory creates inventory assets/cost and possibly a vendor payable.
+
+Do not also deduct the same purchase as a generic operating expense if COGS recognizes that inventory cost when sold.
+
+## 13.2 COGS recognition
+
+For stocked resale products:
+
+- Purchase changes inventory carrying value.
+- Sale removes appropriate inventory carrying value and recognizes COGS.
+
+For recipe products:
+
+- Raw-material purchases change ingredient inventory value.
+- Sale consumes ingredient quantities and recognizes corresponding material COGS.
+
+## 13.3 Payment date versus purchase date
+
+Separate:
+
+- Date the purchase obligation was created.
+- Date stock was received, if distinct and supported.
+- Date money was paid.
+- Date credit was applied.
+- Date a refund was received.
+
+A later supplier payment must not create another purchase expense or inventory receipt.
+
+## 13.4 Vendor credit
+
+An excess payment creates an advance/credit position.
+
+It does not become sales revenue.
+
+It does not become an additional inventory purchase.
+
+Applying that credit is a settlement allocation, not another cash payment.
+
+## 13.5 GST and tax
+
+Preserve existing Purchase Invoice tax treatment.
+
+When relevant, distinguish inventory acquisition cost and recoverable tax according to the application's approved accounting policy.
+
+Do not invent GST/ITC rules or silently mix recoverable GST with weighted-average inventory cost.
+
+## 13.6 Reconciliation
+
+Financial data must reconcile across:
+
+- Expenses.
+- Purchase Expense.
+- Vendor ledger.
+- Catalogue.
+- Inventory Report.
+- Raw Material Report.
+- P&L.
+- Exports.
+
+---
+
+# PHASE 14 — DATE FILTERS AND VENDOR BALANCE SEMANTICS
+
+This is another critical reporting rule.
+
+## 14.1 Purchase period
+
+The Purchase Expense date filter should control the selected purchase/invoice reporting period.
+
+Display purchase totals according to that definition.
+
+## 14.2 Vendor balances
+
+Vendor credit and current outstanding payables can originate outside the selected purchase period.
+
+For example:
+
+- Vendor credit created last month.
+- New purchase made today.
+- Credit applied today.
+
+Do not hide the old credit merely because the selected purchase date range is Today.
+
+## 14.3 Explicit labeling
+
+Use clear labels such as:
+
+- `Purchases in Selected Period`
+- `Payments Applied to Selected Purchases`
+- `Current Vendor Credit`
+- `Current Outstanding`
+- `Net Vendor Position`
+
+Do not combine current and period-specific values without labeling their scope.
+
+## 14.4 Reporting consistency
+
+Invoice totals, allocated payments, outstanding amounts and credit balances must use consistent definitions.
+
+If actual cash paid to the vendor exceeds the total purchase amount, that does not mean paid invoice progress exceeds 100%.
+
+Separate cash paid from invoice-allocated settlement.
+
+---
+
+# PHASE 15 — DATA MODEL, MIGRATION AND LEDGER INTEGRITY
+
+## 15.1 Inspect before changing
+
+Do not assume particular entity fields exist unless present in the actual source.
+
+Review reported `PosDatabase v14` structures and current inventory tables.
+
+Reuse the correct existing models.
+
+## 15.2 Logical data relationships
+
+The system needs to represent these concepts, through existing or minimally extended structures:
+
+```text
+Vendor
+  ├── Purchase Invoice
+  │    ├── Purchase Line Items
+  │    │    ├── Product / Raw Material
+  │    │    ├── Quantity
+  │    │    ├── Unit
+  │    │    └── Purchase Cost
+  │    ├── Payment Allocations
+  │    └── Stock Receipt References
+  │
+  ├── Supplier Payments
+  ├── Vendor Credit Transactions
+  ├── Credit Applications
+  └── Refund Transactions
+
+Product / Raw Material
+  ├── Stock Movements
+  ├── Quantity On Hand
+  ├── Inventory Carrying Value
+  └── Moving Average Cost
+```
+
+This is a logical relationship diagram, not permission to invent duplicate entities or arbitrary table names.
+
+## 15.3 Idempotency
+
+Assign stable operation identities for purchases, settlement submissions and stock movements according to the current architecture.
+
+Ensure retries do not duplicate records.
+
+## 15.4 Transaction safety
+
+Protect the integrity of:
+
+- Purchase creation.
+- Stock receipt.
+- Initial payment.
+- Vendor credit application.
+- Settlement allocation.
+- Refund posting.
+- Purchase reversal.
+- Inventory valuation.
+
+Use Room/database transactions where appropriate.
+
+If remote synchronization exists, design safe conflict and retry behavior.
+
+## 15.5 Migration
+
+If schema changes are required:
+
+- Increment schema version correctly.
+- Provide a non-destructive migration.
+- Preserve historical purchases.
+- Preserve vendor IDs.
+- Preserve payment history.
+- Preserve product quantities.
+- Avoid recalculating historical values using only the latest purchase cost.
+- Provide legacy-data verification and reconciliation.
+
+Do not reset or wipe user data to make tests pass.
+
+## 15.6 Audit trail
+
+Record appropriately:
+
+- Actor.
+- Timestamp.
+- Business action.
+- Related IDs.
+- Financial amount.
+- Previous and new state.
+- Reason, where relevant.
+
+Use the existing permission and audit architecture.
+
+---
+
+# PHASE 16 — SECURITY AND OPERATOR PERMISSIONS
+
+Inspect actual owner/admin/cashier roles.
+
+Do not invent permissions.
+
+Sensitive operations include:
+
+- Recording supplier payment.
+- Settling selected invoices.
+- Applying vendor credit.
+- Keeping or overriding automatic credit.
+- Recording refund received.
+- Editing historical purchase amounts.
+- Reversing financial events.
+- Adjusting stock quantities.
+- Changing global vendor-credit settings.
+
+These operations must respect the application's established permissions.
+
+UI visibility alone is not sufficient authorization.
+
+Prevent unauthorized data writes at the relevant trusted layer.
+
+---
+
+# PHASE 17 — UNIT TESTS AND FINANCIAL REGRESSION TESTS
+
+Implement or extend tests using the actual project framework.
+
+At minimum test the following.
+
+## 17.1 Purchase Expense navigation
+
+1. Existing Purchase Expense route opens the new report.
+2. Purchase Expense is the last report entry.
+3. Existing Reports UI remains unchanged.
+4. Existing Expenses route still works.
+5. Other reports remain accessible.
+
+## 17.2 Purchase classification
+
+6. Only eligible Purchase Invoice records appear.
+7. Shop Expenses do not appear.
+8. Staff Payments do not appear.
+9. Other Expenses do not appear.
+10. Purchase creation does not duplicate records.
+
+## 17.3 Vendor balances
+
+11. ₹10 purchase with ₹200 payment creates ₹190 credit.
+12. Purchase Due displays ₹0.
+13. Vendor Credit displays ₹190.
+14. No negative Due display.
+15. Payment progress never exceeds 100%.
+16. Vendor credit is isolated to the correct vendor.
+
+## 17.4 Credit application
+
+17. Global auto-apply ON.
+18. Global auto-apply OFF.
+19. Auto-apply on eligible new Purchase Invoice.
+20. Auto-apply during eligible settlements.
+21. Keep Credit override.
+22. Partial credit application.
+23. Full credit application.
+24. Credit cannot be applied twice.
+25. Oldest outstanding invoice allocated first.
+26. No cross-vendor credit application.
+
+## 17.5 Settlement
+
+27. Manual invoice selection.
+28. Select All Due.
+29. Fully paid records excluded from settlement selection.
+30. Partial payment.
+31. Full payment.
+32. Multi-invoice allocation.
+33. Selected total uses outstanding balances.
+34. Settlement method/date recorded.
+35. Duplicate submission prevented.
+36. Payment reversal correctly reconciles balances.
+37. Settlement does not change inventory quantity.
+
+## 17.6 Refund
+
+38. Refund Requested does not reduce available credit as if money was received, unless existing reservation rules are explicitly implemented.
+39. Refund Received reduces available credit correctly.
+40. Duplicate refund receipt is prevented.
+41. Refund does not create inventory movement.
+42. Refund history remains auditable.
+
+## 17.7 Inventory purchase
+
+43. Existing product purchased.
+44. New product purchased.
+45. Stock increases once.
+46. Catalogue reflects new quantity.
+47. Inventory Report reflects new quantity.
+48. Purchase Expense reflects canonical invoice.
+49. Saving unrelated edits does not increase stock again.
+50. A later payment does not increase stock again.
+
+## 17.8 Weighted-average cost
+
+Test exact Egg scenario:
+
+```text
+Old quantity: 10
+Old unit cost: ₹10
+Old carrying value: ₹100
+
+New quantity: 10
+New unit cost: ₹20
+New purchase cost: ₹200
+
+Expected:
+Stock quantity: 20
+Average unit cost: ₹15
+Total carrying value: ₹300
+```
+
+Additional tests:
+
+51. Previous stock partially sold before new purchase.
+52. Zero starting quantity.
+53. Fractional units.
+54. Historical batch costs unchanged.
+55. Sale deducts valid moving-average COGS.
+56. Existing Stock Report uses average cost, not latest purchase cost.
+57. Manual adjustment does not create fake Purchase Invoice.
+58. Repeated purchase save does not double stock.
+
+## 17.9 Raw materials and recipes
+
+59. Milk stock increases after actual purchase.
+60. Unit conversion between litres and millilitres works.
+61. Recipe-based Tea availability recalculates.
+62. Availability is limited by the least sufficient ingredient.
+63. Tea sale deducts Milk, Sugar and Tea Powder.
+64. No duplicate ingredient deduction on checkout retry.
+65. Purchase of Milk does not create fictitious physical Tea inventory.
+
+## 17.10 Financial reconciliation
+
+66. Purchase Expense and Expenses agree.
+67. Vendor ledger agrees with invoice and payment allocations.
+68. Inventory purchase is not double-counted in P&L.
+69. Cash payments are separate from vendor-credit application.
+70. PDF and CSV totals agree with report calculations.
+71. Report date filtering does not incorrectly hide current vendor credit.
+72. Current balances and selected-period totals are clearly distinguished.
+
+---
+
+# PHASE 18 — ACTUAL RUNTIME AND UI VERIFICATION
+
+Do not stop at compiling code.
+
+## 18.1 Verify real navigation
+
+Open the running application.
+
+Navigate to:
+
+Reports → Purchase Expense.
+
+Confirm the actual newly implemented report is visible.
+
+Do not verify only an isolated Composable preview.
+
+## 18.2 Compare against attached images
+
+Visually inspect:
+
+- Purchase Expense overview.
+- Date filter.
+- Vendor list.
+- Vendor details.
+- Paid and Due lists.
+- Selection mode.
+- Allocation sheet.
+- Payment preview.
+- Settlement confirmation.
+- Vendor credit.
+- Global setting.
+- Refund flow.
+- Vendor ledger.
+
+Compare actual runtime screenshots with Images A and B and the permitted Purchase Expense portions of Image C.
+
+## 18.3 Verify preserved screens
+
+Check actual running:
+
+- Expenses Overview.
+- Add Expense.
+- Catalogue.
+- Edit Product.
+- Stock popup.
+- Inventory Report.
+- Billing.
+
+Ensure their existing UI has not been replaced.
+
+## 18.4 Test real user journeys
+
+### Journey 1 — Purchase from Expenses
+
+Expenses → Add Expense → Purchase Invoice → Inventory → Existing Product → Quantity and Cost → Save → Updated Stock → Purchase Expense.
+
+### Journey 2 — New product
+
+Expenses → Purchase Invoice → Add New Product using existing flow → Purchase Quantity → Save → Catalogue and Stock Report.
+
+### Journey 3 — Raw-material purchase
+
+Expenses → Purchase Invoice → Raw Material → Milk → Quantity in Litres → Save → Updated Milk Stock → Updated Tea Capacity.
+
+### Journey 4 — Vendor settlement
+
+Purchase Expense → Vendor → Due Invoice → Select → Payment Amount → Allocation Preview → Confirm → Updated Invoice and Ledger.
+
+### Journey 5 — Vendor credit
+
+Vendor with ₹190 Credit → New Eligible Purchase → Automatic Credit Application ON → Invoice Payable Reduced → Credit Ledger Updated.
+
+### Journey 6 — Refund
+
+Vendor Credit → Request Refund → Record Refund Received → Updated Credit Balance → Ledger.
+
+### Journey 7 — Dynamic costing
+
+Catalogue Egg 10 units at ₹10 → Purchase 10 units at ₹20 → Inventory shows 20 units, average ₹15 and carrying value ₹300.
+
+### Journey 8 — Recipe sale
+
+Raw materials available → Tea capacity calculated → One Tea sold → Ingredients deducted → Tea capacity recalculated.
+
+## 18.5 Build and tests
+
+Run the available build and relevant test suites.
+
+Report actual results.
+
+A Gradle task showing `UP-TO-DATE` is not proof that the redesigned route behaves correctly at runtime.
+
+If device/runtime verification cannot be performed, state that explicitly.
+
+---
+
+# PHASE 19 — REQUIRED FINAL IMPLEMENTATION REPORT
+
+Provide a precise engineering report.
+
+## 19.1 Current architecture
+
+State what actually existed before modifications:
+
+- Navigation.
+- Database version.
+- Entities.
+- Vendor/payment storage.
+- Product inventory model.
+- Raw-material model.
+- Costing logic.
+- Existing defects.
+
+## 19.2 Files modified
+
+List each created or modified file.
+
+State the reason for each change.
+
+Do not invent filenames.
+
+## 19.3 Screen mapping
+
+Report status for each reference state:
+
+- Image A: A1–A8.
+- Image B: B1–B8.
+- Image C: C1–C8.
+
+Explicitly identify C1–C4 as existing Expenses references, not new Purchase Expense screens.
+
+## 19.4 Financial calculations
+
+Explain:
+
+- Vendor payable derivation.
+- Vendor credit derivation.
+- Settlement allocation.
+- Weighted-average cost.
+- Stock valuation.
+- Raw-material consumption.
+- P&L integration.
+
+## 19.5 Reconciliation evidence
+
+Provide test scenarios for:
+
+- Egg ₹100 + ₹200 = ₹300 inventory valuation.
+- Lulu ₹10 purchase, ₹200 payment, ₹190 vendor credit.
+- Automatic vendor-credit application.
+- Vegetable ₹200 purchase and partial payments.
+- Tea ingredient availability and consumption.
+- No duplicate purchase, payment or stock movement.
+
+## 19.6 Build and verification
+
+Provide:
+
+- Build result.
+- Tests executed.
+- Passed and failed checks.
+- Runtime route verification.
+- Visual screen verification.
+- Remaining blockers.
+- Unverified assumptions.
+
+Do not claim production verification without evidence.
+
+---
+
+# PHASE 20 — FINAL ACCEPTANCE CRITERIA
+
+I will accept the implementation when all of the following are satisfied:
+
+1. Existing POS Reports catalog is preserved.
+2. Purchase Expense is accessible from its existing report entry at the bottom of the catalog.
+3. The Purchase Expense UI closely matches the attached indigo/white references.
+4. Existing Expenses UI remains unchanged except authorized conditional Purchase Invoice inputs.
+5. Purchase Expense does not offer duplicate expense creation or general editing.
+6. Purchase Invoice records created in Expenses appear in Purchase Expense.
+7. Vendor records are shared canonically.
+8. Partial/full settlements update both modules.
+9. Vendor credit is separate from outstanding payable.
+10. Excess vendor payments never appear as misleading negative Due amounts.
+11. Invoice payment progress does not exceed 100%.
+12. The approved global auto-apply setting works.
+13. Automatic credit applies on eligible new purchases and settlements.
+14. Manual Keep Credit override works.
+15. Payment allocation uses oldest outstanding invoice first.
+16. Refund request and actual refund receipt are distinguished.
+17. Every financial allocation is traceable.
+18. Existing product purchases increase stock once.
+19. New product purchases reuse the existing Catalogue product-creation flow.
+20. Raw-material purchases increase the correct material quantity.
+21. Recipe-based Tea availability recalculates correctly.
+22. Tea sales deduct actual recipe ingredient quantities.
+23. Moving weighted-average inventory costing is correct.
+24. The Egg test returns 20 units, ₹15 average cost and ₹300 total inventory cost.
+25. Latest purchase price does not overwrite historical stock cost.
+26. Inventory Report, Catalogue, Stock History and P&L reconcile.
+27. Stock adjustments are distinguished from vendor purchases.
+28. No existing unrelated screen or business feature is broken.
+29. Required tests and real navigation are verified.
+30. The final implementation report identifies actual code changes and verification results.
+
+---
+
+# FINAL EXECUTION INSTRUCTION
+
+**Implement this phase-wise specification in the existing POS Android application.**
+
+I have attached three Purchase Expense UI design boards and existing application screenshots.
+
+Follow Images A and B with high visual fidelity. Follow the vendor-credit sections of Image C. Preserve the existing Expenses screens and existing Catalogue/Inventory layouts shown in the real application screenshots.
+
+The written specifications override any incorrect image labels, inconsistent sample amounts or contradictory navigation.
+
+Prioritize:
+
+1. Correct canonical data ownership.
+2. Financial integrity and transactional consistency.
+3. Correct inventory and weighted-average costing.
+4. Accurate raw-material recipe availability.
+5. A professional Purchase Expense interface.
+6. Preservation of existing application functionality.
+7. Actual build, tests and runtime verification.
+
+**Do not stop after generating new screen code. Verify that the active Purchase Expense report in the actual running POS application is changed, operational and financially correct.**
+
+Work through the phases continuously, using the inspected codebase as the source of implementation truth. If an existing schema or permission rule requires a decision not established here, record the specific blocker instead of inventing a final business policy.
+
+The final result must be one integrated, dependable POS purchase-management workflow—not several visually similar but financially disconnected modules.

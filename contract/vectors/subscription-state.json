@@ -1,0 +1,117 @@
+{
+  "description": "Test vectors for subscription state computation",
+  "function": "state(now, trialEndsAt, paidUntil, adminOverride) -> SubscriptionState",
+  "config": {
+    "EXPIRING_DAYS": 7
+  },
+  "vectors": [
+    {
+      "name": "Trial active",
+      "now": "2026-12-01T10:00:00Z",
+      "trialEndsAt": "2026-12-08T10:00:00Z",
+      "paidUntil": null,
+      "adminOverride": null,
+      "expected": "TRIAL"
+    },
+    {
+      "name": "Trial expired, no payment",
+      "now": "2026-12-09T10:00:00Z",
+      "trialEndsAt": "2026-12-08T10:00:00Z",
+      "paidUntil": null,
+      "adminOverride": null,
+      "expected": "FROZEN"
+    },
+    {
+      "name": "Paid, well before expiry",
+      "now": "2026-12-01T10:00:00Z",
+      "trialEndsAt": "2026-11-24T10:00:00Z",
+      "paidUntil": "2026-12-31T10:00:00Z",
+      "adminOverride": null,
+      "expected": "PAID"
+    },
+    {
+      "name": "Paid, within expiring window (6 days left)",
+      "now": "2026-12-25T10:00:00Z",
+      "trialEndsAt": "2026-11-24T10:00:00Z",
+      "paidUntil": "2026-12-31T10:00:00Z",
+      "adminOverride": null,
+      "expected": "EXPIRING"
+    },
+    {
+      "name": "Paid, exactly at expiring boundary (7 days left)",
+      "now": "2026-12-24T10:00:00Z",
+      "trialEndsAt": "2026-11-24T10:00:00Z",
+      "paidUntil": "2026-12-31T10:00:00Z",
+      "adminOverride": null,
+      "expected": "EXPIRING"
+    },
+    {
+      "name": "Paid expired",
+      "now": "2027-01-01T10:00:00Z",
+      "trialEndsAt": "2026-11-24T10:00:00Z",
+      "paidUntil": "2026-12-31T10:00:00Z",
+      "adminOverride": null,
+      "expected": "FROZEN"
+    },
+    {
+      "name": "Admin suspended, trial active",
+      "now": "2026-12-01T10:00:00Z",
+      "trialEndsAt": "2026-12-08T10:00:00Z",
+      "paidUntil": null,
+      "adminOverride": "SUSPENDED",
+      "expected": "FROZEN"
+    },
+    {
+      "name": "Admin suspended, paid active",
+      "now": "2026-12-01T10:00:00Z",
+      "trialEndsAt": "2026-11-24T10:00:00Z",
+      "paidUntil": "2026-12-31T10:00:00Z",
+      "adminOverride": "SUSPENDED",
+      "expected": "FROZEN"
+    },
+    {
+      "name": "Payment on last day of trial",
+      "now": "2026-12-08T09:00:00Z",
+      "trialEndsAt": "2026-12-08T10:00:00Z",
+      "paidUntil": "2027-01-07T10:00:00Z",
+      "adminOverride": null,
+      "expected": "PAID",
+      "note": "Payment extends before trial expires"
+    },
+    {
+      "name": "Payment after trial expired",
+      "now": "2026-12-10T10:00:00Z",
+      "trialEndsAt": "2026-12-08T10:00:00Z",
+      "paidUntil": "2027-01-10T10:00:00Z",
+      "adminOverride": null,
+      "expected": "PAID",
+      "note": "Payment brings back from FROZEN"
+    },
+    {
+      "name": "Exactly at paidUntil",
+      "now": "2026-12-31T10:00:00Z",
+      "trialEndsAt": "2026-11-24T10:00:00Z",
+      "paidUntil": "2026-12-31T10:00:00Z",
+      "adminOverride": null,
+      "expected": "FROZEN",
+      "note": "At exact expiry, state is FROZEN"
+    },
+    {
+      "name": "One second before expiry",
+      "now": "2026-12-31T09:59:59Z",
+      "trialEndsAt": "2026-11-24T10:00:00Z",
+      "paidUntil": "2026-12-31T10:00:00Z",
+      "adminOverride": null,
+      "expected": "EXPIRING"
+    },
+    {
+      "name": "Resume from suspension",
+      "now": "2026-12-01T10:00:00Z",
+      "trialEndsAt": "2026-11-24T10:00:00Z",
+      "paidUntil": "2026-12-31T10:00:00Z",
+      "adminOverride": null,
+      "expected": "PAID",
+      "note": "After adminOverride removed, normal state applies"
+    }
+  ]
+}

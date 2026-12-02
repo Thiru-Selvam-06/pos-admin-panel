@@ -1,0 +1,111 @@
+rules_version = '2';
+
+// Zero-trust Cloud Storage Security Rules for Mark OS (Phase 1 Foundation).
+// Note: Before deploying Storage Rules in Firebase Console, replace `(default)` below if your
+// provisioned Firestore database uses a custom named database ID, and ensure Cloud Storage is
+// initialized in your chosen India-serving region (recommended: asia-south1 / Mumbai).
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Global deny-by-default safety net: zero public merchant access.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidSegment(segment) {
+      return segment is string && segment.size() >= 1 && segment.size() <= 128 && segment.matches('^[a-zA-Z0-9_\\.\\-]+$');
+    }
+
+    function memberDoc(businessId) {
+      return firestore.get(/databases/(default)/documents/businesses/$(businessId)/members/$(request.auth.uid));
+    }
+
+    function isActiveMember(businessId) {
+      return isSignedIn() &&
+        firestore.exists(/databases/(default)/documents/businesses/$(businessId)/members/$(request.auth.uid)) &&
+        memberDoc(businessId).data.status == 'ACTIVE';
+    }
+
+    function hasRole(businessId, roles) {
+      return isActiveMember(businessId) && memberDoc(businessId).data.role in roles;
+    }
+
+    function hasOutletAccess(businessId, outletId) {
+      return isActiveMember(businessId) && (
+        memberDoc(businessId).data.outletScope == 'ALL_OUTLETS' ||
+        outletId in memberDoc(businessId).data.assignedOutletIds
+      );
+    }
+
+    function isAllowedImage() {
+      return request.resource != null &&
+        request.resource.contentType != null &&
+        request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    // Business branding assets (logo): active members read; OWNER writes (<= 2 MB image)
+    match /businesses/{businessId}/branding/{fileName} {
+      allow read: if isValidSegment(businessId) && isValidSegment(fileName) && isActiveMember(businessId);
+      allow write: if isValidSegment(businessId) &&
+        isValidSegment(fileName) &&
+        hasRole(businessId, ['OWNER']) &&
+        isAllowedImage() &&
+        request.resource.size <= 2 * 1024 * 1024;
+    }
+
+    // Outlet product images: authorized outlet members read; OWNER/MANAGER write (<= 5 MB image)
+    match /businesses/{businessId}/outlets/{outletId}/products/{productId}/{fileName} {
+      allow read: if isValidSegment(businessId) &&
+        isValidSegment(outletId) &&
+        isValidSegment(productId) &&
+        isValidSegment(fileName) &&
+        hasOutletAccess(businessId, outletId);
+      allow write: if isValidSegment(businessId) &&
+        isValidSegment(outletId) &&
+        isValidSegment(productId) &&
+        isValidSegment(fileName) &&
+        hasRole(businessId, ['OWNER', 'MANAGER']) &&
+        hasOutletAccess(businessId, outletId) &&
+        isAllowedImage() &&
+        request.resource.size <= 5 * 1024 * 1024;
+    }
+
+    // Outlet receipt exports/PDFs: authorized outlet members read; OWNER/MANAGER/CASHIER write (<= 2 MB)
+    match /businesses/{businessId}/outlets/{outletId}/receipts/{saleId}/{fileName} {
+      allow read: if isValidSegment(businessId) &&
+        isValidSegment(outletId) &&
+        isValidSegment(saleId) &&
+        isValidSegment(fileName) &&
+        hasOutletAccess(businessId, outletId);
+      allow write: if isValidSegment(businessId) &&
+        isValidSegment(outletId) &&
+        isValidSegment(saleId) &&
+        isValidSegment(fileName) &&
+        hasRole(businessId, ['OWNER', 'MANAGER', 'CASHIER']) &&
+        hasOutletAccess(businessId, outletId) &&
+        request.resource != null &&
+        request.resource.size <= 2 * 1024 * 1024 &&
+        request.resource.contentType in ['application/pdf', 'image/png', 'image/jpeg'];
+    }
+
+    // Encrypted merchant backups (.enc): OWNER only, strictly private, <= 25 MB
+    match /businesses/{businessId}/outlets/{outletId}/backups/{backupFile} {
+      allow read: if isValidSegment(businessId) &&
+        isValidSegment(outletId) &&
+        isValidSegment(backupFile) &&
+        hasRole(businessId, ['OWNER']);
+      allow write: if isValidSegment(businessId) &&
+        isValidSegment(outletId) &&
+        isValidSegment(backupFile) &&
+        backupFile.matches('^.+\\.enc$') &&
+        hasRole(businessId, ['OWNER']) &&
+        request.resource != null &&
+        request.resource.size <= 25 * 1024 * 1024 &&
+        request.resource.contentType in ['application/octet-stream', 'application/json'];
+    }
+  }
+}

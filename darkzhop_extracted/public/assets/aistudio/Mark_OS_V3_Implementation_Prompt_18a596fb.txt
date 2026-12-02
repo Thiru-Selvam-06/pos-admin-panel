@@ -1,0 +1,33 @@
+MARK OS — CONFIDENCE REVEAL V3 | ANDROID IMPLEMENTATION
+
+Objective
+Implement the approved Mark OS application branding and premium launch transition in the existing native Android POS project. Use the attached V3 storyboard, MP4/HTML motion reference and original SVG/Android resources. V3 supersedes all earlier animation references and the old tagline. The preview Home screen is illustrative; do not rebuild it. Make the smallest reliable changes and implement the actual code, not a proposal.
+
+Phase 1 — Focused audit and scope
+Inspect the launcher activity, manifest, application label resources, existing icon/splash themes, Compose root, startup readiness and navigation. Reuse the current architecture and compatible dependencies. Do not change application ID, package name, signing, Room schema, Firebase identity, authentication/session semantics, stored business data or any POS screens. Preserve merchant store names/logos separately from the app brand. No unrelated account, billing or product changes.
+
+Phase 2 — Brand and launcher
+App display name: Mark OS. Exact tagline: Clarity. Control. Confidence. Use the supplied geometric M without redrawing or distorting it. Launcher background #4F46E5; splash background #3730A3; mark and wordmark white; tagline #E1E0FA. Use the supplied vector paths as the source of truth, not a screenshot or phone frame. Merge only relevant Android resource files into the actual app module after checking for resource conflicts. Set the real launcher and round icon references; retain legacy icon fallbacks, adaptive mask safety and themed monochrome icon where supported. Keep the existing application identity and localized resources. No external image or animation service.
+
+Phase 3 — Native signature motion
+Use the compatible AndroidX SplashScreen API, installing it before super.onCreate as appropriate. Configure a matching splash theme and the existing post-splash theme. The supplied markos_splash_icon is a static vector starter asset, not a complete animated drawable. Implement any required custom brand motion natively with Compose Canvas/PathMeasure and lightweight animation APIs or equivalent compatible native techniques. Do not use an HTML/WebView splash or play the MP4 at runtime.
+
+Reproduce the approved Confidence Reveal reference as one visually continuous launch, not two successive splash screens. Keep the logo position, size and background aligned across the system-to-Compose handoff, adjusting for the platform's icon mask and device insets. Match reference proportions: compact centered M, a thin rounded-square trace surrounding it, Mark OS below, and the tagline below the wordmark. Use existing professional sans-serif typography with readable scaling. Do not add waves, repeated rings, spinning, bright flashes, heavy glow, audio or decorative effects.
+
+Reference timeline (milliseconds from custom motion start; platform launch may vary):
+0–600: mark settles from scale 0.93 to 1.0; white fill reveals from 100–530; subtle mark outline fades out by 520.
+100–970: single thin rounded-square trace draws around the mark, briefly reaches moderate opacity, expands subtly, then disappears. Reference color #C8C6FF; no persistent border.
+430–710: Mark OS fades/slides up gently.
+580–860: Clarity. Control. Confidence. fades/slides up gently.
+860–1370: clean settled brand state in the reference.
+1370–1600: 230ms smooth fade into the actual destination.
+
+These are full-preview timing targets, NOT a mandatory 1600ms sleep. Actual startup must be readiness-driven. If content is ready early, compress or skip remaining decoration and exit smoothly. If loading takes longer, show a stable static brand state or existing meaningful loading/error state; do not loop the motion or hold indefinitely. Keep readiness checks lightweight and use existing initialization signals; avoid blocking the main thread. Use the system splash only as long as required to reach a drawable first frame. If extra Compose motion is necessary, hand off seamlessly without showing the icon twice or briefly exposing a blank screen. Remove the platform splash view on animation completion/cancellation. Maintain correct status/navigation bar contrast. Respect system animation duration/reduced-motion settings and avoid replaying full branding on warm resume or regular navigation. Android launcher transitions vary by OS/device; do not promise pixel-identical system motion.
+
+Phase 4 — Startup integrity
+Route to the existing actual destination based on current auth/store/onboarding/session state, not hardcoded Home. Ensure offline launch remains possible wherever it already is. Preserve existing session restoration and error handling. Do not add network calls for branding. Avoid duplicate initialization, navigation events, white flashes, layout jumps and unintended activity recreation. Scope any changes to startup/branding only.
+
+Phase 5 — Targeted testing and delivery
+Build the real Android APK. Verify label, launcher mask/circle, monochrome fallback, cold launch, warm launch/resume, logged-in/logged-out and offline flows, startup error handling, reduced motion, and no duplicate splash. Test representative supported Android versions where available. Capture a screen recording or screenshots of the actual animation if an emulator/device is accessible; do not claim physical verification without testing. Compare with the attached storyboard and motion reference, including early exit when ready. Report modified files, dependency/resource changes, build and test commands/results, actual startup behavior, unverified items and remaining blockers. Do not perform unrelated project-wide redevelopment or unnecessary database migrations.
+
+Final instruction: implement this scoped release in the existing Android repository. The exact approved tagline, original logo and V3 motion supersede all previous branding instructions. Preserve all working business functionality.

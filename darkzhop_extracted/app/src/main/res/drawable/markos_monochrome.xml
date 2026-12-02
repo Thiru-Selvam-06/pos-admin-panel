@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:name="mark_group"
+        android:scaleX="0.52"
+        android:scaleY="0.52"
+        android:translateX="28"
+        android:translateY="33">
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M 0,14 C 0,3 11,-3 21,3 L 48,20 Q 50,22 52,20 L 79,3 C 89,-3 100,3 100,14 L 100,56 Q 100,65 93,70 L 80,80 Q 77,82 77,77 L 77,37 Q 77,33 73,36 L 53,49 Q 50,51 47,49 L 27,36 Q 23,33 23,37 L 23,77 Q 23,82 20,80 L 7,70 Q 0,65 0,56 Z" />
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M 50,60 Q 50,56 54,58 L 66,67 Q 69,70 66,73 L 54,81 Q 50,84 50,79 Z" />
+    </group>
+</vector>

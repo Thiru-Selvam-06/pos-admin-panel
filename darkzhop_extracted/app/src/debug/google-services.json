@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "512795073997",
+    "project_id": "pos-development-7fa10",
+    "storage_bucket": "pos-development-7fa10.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:512795073997:android:bb049a0109b72d08a47884",
+        "android_client_info": {
+          "package_name": "com.aistudio.posterminal.fomkcu"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "512795073997-ct03kldlilbi1jlvkv45ila306jcfe14.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.posterminal.fomkcu",
+            "certificate_hash": "a330abff3998a7047cff9b7908a13caa240abbd2"
+          }
+        },
+        {
+          "client_id": "512795073997-jr6h6r107aulmgich3rrrq6kvjm7ohki.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD1QjUR1kKEid4tFsLuu0NEJuk8bSa1S_U"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "512795073997-jr6h6r107aulmgich3rrrq6kvjm7ohki.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

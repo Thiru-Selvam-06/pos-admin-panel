@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">Mark OS</string>
+    <string name="welcome_title">Mark OS ಗೆ\nಸ್ವಾಗತ</string>
+    <string name="welcome_subtitle">ಕೆಲವು ಸರಳ ಹಂತಗಳಲ್ಲಿ ನಿಮ್ಮ ಸ್ಟೋರ್ ಹೊಂದಿಸಿ ಪ್ರಾರಂಭಿಸೋಣ.</string>
+    <string name="label_language">ಭಾಷೆ</string>
+    <string name="btn_start_tutorial">ಟ್ಯುಟೋರಿಯಲ್ ಪ್ರಾರಂಭಿಸಿ</string>
+    <string name="btn_skip_add_product">ಬಿಟ್ಟುಬಿಡಿ ಮತ್ತು ಮೊದಲ ಉತ್ಪನ್ನ ಸೇರಿಸಿ</string>
+    <string name="nav_home">ಮುಖಪುಟ</string>
+    <string name="nav_billing">ಬಿಲ್ಲಿಂಗ್</string>
+    <string name="nav_products">ಉತ್ಪನ್ನಗಳು</string>
+    <string name="nav_reports">ವರದಿಗಳು</string>
+    <string name="nav_account">ಖಾತೆ</string>
+    <string name="action_add_product">ಉತ್ಪನ್ನ ಸೇರಿಸಿ</string>
+    <string name="action_save_product">ಉತ್ಪನ್ನ ಉಳಿಸಿ</string>
+    <string name="action_take_photo">ಫೋಟೋ ತೆಗೆಯಿರಿ (ಕ್ಯಾಮೆರಾ)</string>
+    <string name="action_choose_gallery">ಗ್ಯಾಲರಿಯಿಂದ ಆಯ್ಕೆಮಾಡಿ</string>
+    <string name="action_cancel">ರದ್ದುಮಾಡಿ</string>
+    <string name="printer_hub_title">ಥರ್ಮಲ್ ಪ್ರಿಂಟರ್ ಹಬ್</string>
+    <string name="cash_drawer_title">ಕ್ಯಾಶ್ ಡ್ರಾಯರ್</string>
+    <string name="help_support_title">ಸಹಾಯ ಮತ್ತು ಟ್ಯುಟೋರಿಯಲ್‌ಗಳು</string>
+</resources>

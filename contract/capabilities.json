@@ -1,0 +1,199 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "version": "1.0.0",
+  "description": "Complete catalog of admin capabilities and plan features",
+  "capabilities": {
+    "admin": [
+      {
+        "key": "business.read",
+        "label": "View businesses",
+        "description": "Read business information",
+        "group": "business"
+      },
+      {
+        "key": "business.write",
+        "label": "Manage businesses",
+        "description": "Create and update businesses",
+        "group": "business"
+      },
+      {
+        "key": "business.transfer",
+        "label": "Transfer ownership",
+        "description": "Transfer business ownership between accounts",
+        "group": "business"
+      },
+      {
+        "key": "subscription.read",
+        "label": "View subscriptions",
+        "description": "Read subscription information",
+        "group": "subscription"
+      },
+      {
+        "key": "subscription.assign",
+        "label": "Assign plans",
+        "description": "Assign and modify subscription plans",
+        "group": "subscription"
+      },
+      {
+        "key": "plan.read",
+        "label": "View plans",
+        "description": "Read plan definitions",
+        "group": "plan"
+      },
+      {
+        "key": "plan.write",
+        "label": "Manage plans",
+        "description": "Create and edit plan versions",
+        "group": "plan"
+      },
+      {
+        "key": "payment.read",
+        "label": "View payments",
+        "description": "Read payment history",
+        "group": "payment"
+      },
+      {
+        "key": "payment.record",
+        "label": "Record payments",
+        "description": "Record and reverse payments",
+        "group": "payment"
+      },
+      {
+        "key": "admin.read",
+        "label": "View admins",
+        "description": "Read admin user information",
+        "group": "admin"
+      },
+      {
+        "key": "admin.manage",
+        "label": "Manage admins",
+        "description": "Create, update, and delete admin users",
+        "group": "admin"
+      },
+      {
+        "key": "audit.read",
+        "label": "View audit logs",
+        "description": "Read audit log entries",
+        "group": "audit"
+      },
+      {
+        "key": "audit.delete",
+        "label": "Delete audit logs",
+        "description": "Delete old audit entries (archival)",
+        "group": "audit"
+      },
+      {
+        "key": "export.run",
+        "label": "Export data",
+        "description": "Export collections as JSON",
+        "group": "export"
+      }
+    ],
+    "roles": {
+      "SUPER_ADMIN": {
+        "label": "Super Admin",
+        "description": "Full system access",
+        "capabilities": [
+          "business.read",
+          "business.write",
+          "business.transfer",
+          "subscription.read",
+          "subscription.assign",
+          "plan.read",
+          "plan.write",
+          "payment.read",
+          "payment.record",
+          "admin.read",
+          "admin.manage",
+          "audit.read",
+          "audit.delete",
+          "export.run"
+        ]
+      },
+      "SUB_ADMIN": {
+        "label": "Sub Admin",
+        "description": "Manage businesses and subscriptions",
+        "capabilities": [
+          "business.read",
+          "business.write",
+          "subscription.read",
+          "subscription.assign",
+          "payment.read",
+          "payment.record",
+          "audit.read"
+        ]
+      },
+      "WORKER": {
+        "label": "Worker",
+        "description": "Read-only access with support notes",
+        "capabilities": [
+          "business.read",
+          "subscription.read",
+          "payment.read",
+          "audit.read"
+        ]
+      }
+    }
+  },
+  "planCapabilities": {
+    "features": {
+      "inventory.enabled": {
+        "type": "boolean",
+        "label": "Inventory Management",
+        "default": true,
+        "group": "features"
+      },
+      "customers.enabled": {
+        "type": "boolean",
+        "label": "Customer Management",
+        "default": true,
+        "group": "features"
+      },
+      "reports.enabled": {
+        "type": "boolean",
+        "label": "Advanced Reports",
+        "default": false,
+        "group": "features"
+      },
+      "api.enabled": {
+        "type": "boolean",
+        "label": "API Access",
+        "default": false,
+        "group": "features"
+      }
+    },
+    "limits": {
+      "businessLimit": {
+        "type": "number",
+        "label": "Max Businesses",
+        "default": 1,
+        "min": 1,
+        "max": 100,
+        "group": "limits"
+      },
+      "deviceLimit": {
+        "type": "number",
+        "label": "Max Devices per Business",
+        "default": 2,
+        "min": 1,
+        "max": 50,
+        "group": "limits"
+      },
+      "userLimit": {
+        "type": "number",
+        "label": "Max Staff Users",
+        "default": 5,
+        "min": 1,
+        "max": 100,
+        "group": "limits"
+      }
+    }
+  },
+  "config": {
+    "baseCurrency": "INR",
+    "expiringDays": 7,
+    "trialDays": 7,
+    "maxOfflineHours": 72,
+    "maxMembers": 20
+  }
+}

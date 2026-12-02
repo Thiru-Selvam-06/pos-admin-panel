@@ -1,0 +1,65 @@
+/**
+ * Authentication Middleware
+ * Verifies Firebase ID tokens and loads admin context
+ */
+
+import { createMiddleware } from 'hono/factory';
+import type { Env } from '../index';
+import { verifyIdToken } from '../services/token-verifier';
+import { getFirestoreDoc } from '../services/firestore';
+import type { Admin } from '@pos-admin/shared';
+
+export interface AuthContext {
+  uid: string;
+  admin: Admin;
+}
+
+class AuthError extends Error {
+  status: number;
+  constructor(message: string, status: number = 401) {
+    super(message);
+    this.name = 'AuthError';
+    this.status = status;
+  }
+}
+
+export const authMiddleware = createMiddleware<{
+  Bindings: Env;
+  Variables: { auth: AuthContext; requestId: string };
+}>(async (c, next) => {
+  const authHeader = c.req.header('Authorization');
+  
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    throw new AuthError('Missing or invalid authorization header', 401);
+  }
+
+  const token = authHeader.substring(7);
+  
+  // Verify Firebase ID token
+  const decodedToken = await verifyIdToken(token, c.env);
+  if (!decodedToken) {
+    throw new AuthError('Invalid or expired token', 401);
+  }
+
+  // Load admin from Firestore
+  const admin = await getFirestoreDoc<Admin>(
+    c.env,
+    `admins/${decodedToken.uid}`
+  );
+
+  if (!admin) {
+    throw new AuthError('Admin not found', 404);
+  }
+
+  if (admin.status !== 'ACTIVE') {
+    throw new AuthError('Admin account is inactive', 403);
+  }
+
+  // Set auth context
+  c.set('auth', {
+    uid: decodedToken.uid,
+    admin,
+  });
+
+  await next();
+});

@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">Mark OS</string>
+    <string name="brand_name">Mark OS</string>
+    <string name="brand_tagline">Clarity. Control. Confidence.</string>
+    <string name="brand_logo_content_description">Mark OS logo</string>
+    <string name="welcome_title">Welcome to\nMark OS</string>
+    <string name="welcome_subtitle">Let\'s set up your store and get started in a few simple steps.</string>
+    <string name="label_language">Language</string>
+    <string name="btn_start_tutorial">Start Tutorial</string>
+    <string name="btn_skip_add_product">Skip &amp; Add First Product</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_billing">Billing</string>
+    <string name="nav_products">Catalogue</string>
+    <string name="nav_reports">Reports</string>
+    <string name="nav_account">Account</string>
+    <string name="action_add_product">Add Product</string>
+    <string name="action_save_product">Save Product</string>
+    <string name="action_take_photo">Take Photo (Camera)</string>
+    <string name="action_choose_gallery">Choose from Gallery</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="printer_hub_title">Thermal Printer Hub</string>
+    <string name="cash_drawer_title">Cash Drawer &amp; Session</string>
+    <string name="help_support_title">Help, Tutorials &amp; Support</string>
+</resources>

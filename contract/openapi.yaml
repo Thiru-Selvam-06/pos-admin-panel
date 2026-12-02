@@ -1,0 +1,1052 @@
+openapi: 3.0.3
+info:
+  title: POS Admin Panel API
+  version: 1.0.0
+  description: |
+    Admin control panel API for POS system management.
+    All endpoints require Firebase ID token authentication.
+
+servers:
+  - url: https://api.pos-admin.example.com/api/v1
+    description: Production
+  - url: http://localhost:8787/api/v1
+    description: Development
+
+security:
+  - BearerAuth: []
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Firebase ID token
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, requestId]
+          properties:
+            code:
+              type: string
+              enum:
+                - UNAUTHENTICATED
+                - FORBIDDEN
+                - REAUTH_REQUIRED
+                - NOT_FOUND
+                - CONFLICT
+                - VALIDATION
+                - RATE_LIMITED
+                - QUOTA_EXCEEDED
+            message:
+              type: string
+            requestId:
+              type: string
+            details:
+              type: object
+
+    AdminRole:
+      type: string
+      enum: [SUPER_ADMIN, SUB_ADMIN, WORKER]
+
+    AdminStatus:
+      type: string
+      enum: [ACTIVE, DISABLED]
+
+    SubscriptionState:
+      type: string
+      enum: [TRIAL, PAID, EXPIRING, FROZEN]
+
+    BusinessStatus:
+      type: string
+      enum: [ACTIVE, SUSPENDED]
+
+    Admin:
+      type: object
+      required: [uid, email, role, capabilities, status, createdAt, version]
+      properties:
+        uid:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/AdminRole'
+        capabilities:
+          type: array
+          items:
+            type: string
+        status:
+          $ref: '#/components/schemas/AdminStatus'
+        parentAdminId:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: string
+          format: date-time
+          nullable: true
+        version:
+          type: integer
+
+    Account:
+      type: object
+      required: [accountId, ownerUid, businessCount, createdAt]
+      properties:
+        accountId:
+          type: string
+        ownerUid:
+          type: string
+        businessCount:
+          type: integer
+        businessLimitOverride:
+          type: integer
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+
+    Business:
+      type: object
+      required: [businessId, accountId, name, ownerUid, ownerEmail, status, trialUsed, version]
+      properties:
+        businessId:
+          type: string
+        accountId:
+          type: string
+        name:
+          type: string
+        ownerUid:
+          type: string
+        ownerEmail:
+          type: string
+          format: email
+        memberUids:
+          type: array
+          items:
+            type: string
+          maxItems: 20
+        status:
+          $ref: '#/components/schemas/BusinessStatus'
+        trialUsed:
+          type: boolean
+        ownerMismatch:
+          type: boolean
+        lastSeenAt:
+          type: string
+          format: date-time
+          nullable: true
+        version:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+
+    Subscription:
+      type: object
+      required: [businessId, planId, planVersion]
+      properties:
+        businessId:
+          type: string
+        planId:
+          type: string
+        planVersion:
+          type: integer
+        trialEndsAt:
+          type: string
+          format: date-time
+          nullable: true
+        paidUntil:
+          type: string
+          format: date-time
+          nullable: true
+        adminOverride:
+          type: string
+          enum: [SUSPENDED]
+          nullable: true
+        state:
+          $ref: '#/components/schemas/SubscriptionState'
+        stateComputedAt:
+          type: string
+          format: date-time
+
+    Plan:
+      type: object
+      required: [planId, name, description, currentVersion, createdAt]
+      properties:
+        planId:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        currentVersion:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+
+    PlanVersion:
+      type: object
+      required: [version, capabilities, limits, priceDisplay, createdAt]
+      properties:
+        version:
+          type: integer
+        capabilities:
+          type: object
+          additionalProperties: true
+        limits:
+          type: object
+          required: [businessLimit, deviceLimit, userLimit]
+          properties:
+            businessLimit:
+              type: integer
+              minimum: 1
+            deviceLimit:
+              type: integer
+              minimum: 1
+            userLimit:
+              type: integer
+              minimum: 1
+        priceDisplay:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    Payment:
+      type: object
+      required: [paymentId, businessId, amount, currency, days, method, recordedBy, createdAt]
+      properties:
+        paymentId:
+          type: string
+        businessId:
+          type: string
+        amount:
+          type: number
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        days:
+          type: integer
+        method:
+          type: string
+        reference:
+          type: string
+        recordedBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        reversedAt:
+          type: string
+          format: date-time
+          nullable: true
+        reversedBy:
+          type: string
+          nullable: true
+
+    AuditLog:
+      type: object
+      required: [logId, actor, action, target, createdAt, requestId]
+      properties:
+        logId:
+          type: string
+        actor:
+          type: string
+        action:
+          type: string
+        target:
+          type: string
+        before:
+          type: object
+          nullable: true
+        after:
+          type: object
+          nullable: true
+        ip:
+          type: string
+        requestId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    Stats:
+      type: object
+      required: [subscriptionCounts, revenue, computedAt]
+      properties:
+        subscriptionCounts:
+          type: object
+          required: [TRIAL, PAID, EXPIRING, FROZEN, total]
+          properties:
+            TRIAL:
+              type: integer
+            PAID:
+              type: integer
+            EXPIRING:
+              type: integer
+            FROZEN:
+              type: integer
+            total:
+              type: integer
+        revenue:
+          type: object
+          additionalProperties:
+            type: number
+        computedAt:
+          type: string
+          format: date-time
+
+    Ticket:
+      type: object
+      required: [v, kid, bid, planId, planVersion, state, capabilities, limits, issuedAt, validUntil, mustSyncBefore, nonce, signature]
+      properties:
+        v:
+          type: integer
+          const: 1
+        kid:
+          type: string
+        bid:
+          type: string
+        planId:
+          type: string
+        planVersion:
+          type: integer
+        state:
+          $ref: '#/components/schemas/SubscriptionState'
+        capabilities:
+          type: object
+        limits:
+          type: object
+        issuedAt:
+          type: string
+          format: date-time
+        validUntil:
+          type: string
+          format: date-time
+        mustSyncBefore:
+          type: string
+          format: date-time
+        freezeAt:
+          type: string
+          format: date-time
+          nullable: true
+        nonce:
+          type: string
+        signature:
+          type: string
+
+paths:
+  /me:
+    get:
+      summary: Get current admin info
+      tags: [Session]
+      responses:
+        '200':
+          description: Current admin information
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Admin'
+        '401':
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /admins:
+    get:
+      summary: List admins
+      tags: [Admins]
+      parameters:
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            maximum: 25
+            default: 25
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of admins
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [admins]
+                properties:
+                  admins:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Admin'
+                  nextCursor:
+                    type: string
+                    nullable: true
+
+    post:
+      summary: Create admin
+      tags: [Admins]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uid, email, role, capabilities]
+              properties:
+                uid:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                role:
+                  $ref: '#/components/schemas/AdminRole'
+                capabilities:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '201':
+          description: Admin created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Admin'
+        '409':
+          description: Admin already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /admins/{uid}:
+    parameters:
+      - name: uid
+        in: path
+        required: true
+        schema:
+          type: string
+
+    patch:
+      summary: Update admin
+      tags: [Admins]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version:
+                  type: integer
+                role:
+                  $ref: '#/components/schemas/AdminRole'
+                capabilities:
+                  type: array
+                  items:
+                    type: string
+                status:
+                  $ref: '#/components/schemas/AdminStatus'
+      responses:
+        '200':
+          description: Admin updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Admin'
+        '409':
+          description: Version conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    delete:
+      summary: Delete admin
+      tags: [Admins]
+      responses:
+        '204':
+          description: Admin deleted
+        '409':
+          description: Cannot delete last Super Admin
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /businesses:
+    get:
+      summary: List businesses
+      tags: [Businesses]
+      parameters:
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            maximum: 25
+            default: 25
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/BusinessStatus'
+      responses:
+        '200':
+          description: List of businesses
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [businesses]
+                properties:
+                  businesses:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Business'
+                  nextCursor:
+                    type: string
+                    nullable: true
+
+    post:
+      summary: Create business
+      tags: [Businesses]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [businessId, accountId, name, ownerUid, ownerEmail]
+              properties:
+                businessId:
+                  type: string
+                accountId:
+                  type: string
+                name:
+                  type: string
+                ownerUid:
+                  type: string
+                ownerEmail:
+                  type: string
+                  format: email
+      responses:
+        '201':
+          description: Business created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Business'
+        '409':
+          description: Business already exists or account limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /businesses/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+
+    get:
+      summary: Get business
+      tags: [Businesses]
+      responses:
+        '200':
+          description: Business details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Business'
+
+    patch:
+      summary: Update business
+      tags: [Businesses]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version:
+                  type: integer
+                name:
+                  type: string
+                memberUids:
+                  type: array
+                  items:
+                    type: string
+                  maxItems: 20
+                status:
+                  $ref: '#/components/schemas/BusinessStatus'
+      responses:
+        '200':
+          description: Business updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Business'
+
+  /businesses/{id}/transfer:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+
+    post:
+      summary: Transfer business ownership
+      tags: [Businesses]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [newAccountId, newOwnerUid, reason]
+              properties:
+                newAccountId:
+                  type: string
+                newOwnerUid:
+                  type: string
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: Business transferred
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Business'
+        '409':
+          description: New account exceeds limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /subscriptions/{businessId}:
+    parameters:
+      - name: businessId
+        in: path
+        required: true
+        schema:
+          type: string
+
+    get:
+      summary: Get subscription
+      tags: [Subscriptions]
+      responses:
+        '200':
+          description: Subscription details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+
+  /subscriptions/{businessId}/assign:
+    parameters:
+      - name: businessId
+        in: path
+        required: true
+        schema:
+          type: string
+
+    post:
+      summary: Assign plan to business
+      tags: [Subscriptions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [planId, planVersion]
+              properties:
+                planId:
+                  type: string
+                planVersion:
+                  type: integer
+      responses:
+        '200':
+          description: Plan assigned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+
+  /subscriptions/{businessId}/suspend:
+    parameters:
+      - name: businessId
+        in: path
+        required: true
+        schema:
+          type: string
+
+    post:
+      summary: Suspend subscription
+      tags: [Subscriptions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: Subscription suspended
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+
+  /subscriptions/{businessId}/resume:
+    parameters:
+      - name: businessId
+        in: path
+        required: true
+        schema:
+          type: string
+
+    post:
+      summary: Resume subscription
+      tags: [Subscriptions]
+      responses:
+        '200':
+          description: Subscription resumed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+
+  /plans:
+    get:
+      summary: List plans
+      tags: [Plans]
+      responses:
+        '200':
+          description: List of plans
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plans]
+                properties:
+                  plans:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Plan'
+
+    post:
+      summary: Create plan
+      tags: [Plans]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [planId, name, description, version]
+              properties:
+                planId:
+                  type: string
+                name:
+                  type: string
+                description:
+                  type: string
+                version:
+                  $ref: '#/components/schemas/PlanVersion'
+      responses:
+        '201':
+          description: Plan created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plan'
+
+  /plans/{planId}/versions:
+    parameters:
+      - name: planId
+        in: path
+        required: true
+        schema:
+          type: string
+
+    post:
+      summary: Create new plan version
+      tags: [Plans]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanVersion'
+      responses:
+        '201':
+          description: Plan version created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanVersion'
+
+  /payments:
+    get:
+      summary: List payments
+      tags: [Payments]
+      parameters:
+        - name: businessId
+          in: query
+          schema:
+            type: string
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            maximum: 25
+            default: 25
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of payments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [payments]
+                properties:
+                  payments:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Payment'
+                  nextCursor:
+                    type: string
+                    nullable: true
+
+    post:
+      summary: Record payment
+      tags: [Payments]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paymentId, businessId, amount, currency, days, method]
+              properties:
+                paymentId:
+                  type: string
+                businessId:
+                  type: string
+                amount:
+                  type: number
+                currency:
+                  type: string
+                  pattern: '^[A-Z]{3}$'
+                days:
+                  type: integer
+                  minimum: 1
+                method:
+                  type: string
+                reference:
+                  type: string
+      responses:
+        '201':
+          description: Payment recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '409':
+          description: Payment already exists or currency mismatch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /payments/{paymentId}/reverse:
+    parameters:
+      - name: paymentId
+        in: path
+        required: true
+        schema:
+          type: string
+
+    post:
+      summary: Reverse payment
+      tags: [Payments]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: Payment reversed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+
+  /stats:
+    get:
+      summary: Get dashboard statistics
+      tags: [Dashboard]
+      responses:
+        '200':
+          description: Dashboard stats
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Stats'
+
+  /audit:
+    get:
+      summary: List audit logs
+      tags: [Audit]
+      parameters:
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            maximum: 25
+            default: 25
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: actor
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of audit logs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [logs]
+                properties:
+                  logs:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuditLog'
+                  nextCursor:
+                    type: string
+                    nullable: true
+
+    delete:
+      summary: Delete old audit logs
+      tags: [Audit]
+      parameters:
+        - name: before
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          required: true
+          schema:
+            type: integer
+            maximum: 500
+      responses:
+        '200':
+          description: Audit logs deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted, hasMore]
+                properties:
+                  deleted:
+                    type: integer
+                  hasMore:
+                    type: boolean
+
+  /pos/ticket:
+    post:
+      summary: Issue entitlement ticket
+      tags: [POS]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [businessId]
+              properties:
+                businessId:
+                  type: string
+      responses:
+        '200':
+          description: Ticket issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ticket'
+        '403':
+          description: Not authorized for this business
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+tags:
+  - name: Session
+    description: Current user session
+  - name: Admins
+    description: Admin user management
+  - name: Businesses
+    description: Business management
+  - name: Subscriptions
+    description: Subscription management
+  - name: Plans
+    description: Plan management
+  - name: Payments
+    description: Payment management
+  - name: Dashboard
+    description: Dashboard statistics
+  - name: Audit
+    description: Audit logs
+  - name: POS
+    description: POS device endpoints
