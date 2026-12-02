@@ -88,10 +88,10 @@ describe('Business Routes - Transfer Atomicity', () => {
 
       // Perform transfer
       const updatedBusiness: Business = {
-        ...fetchedBusiness!,
+        ...(fetchedBusiness! as any),
         accountId: 'account-b',
         ownerUid: 'user-b',
-        version: fetchedBusiness!.version + 1,
+        version: (fetchedBusiness! as any).version + 1,
       };
 
       const updatedOldAccount: Account = {

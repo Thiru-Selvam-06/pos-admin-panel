@@ -1,11 +1,9 @@
 import { useState } from 'react';
-import { useAdminCall } from '../data/useAdminData';
+import { useAuditLogs } from '../data/useAdminData';
 import { formatDate } from '../lib/format';
 import { reportingTimeZone } from '../lib/firebase';
-import type { ListResult } from '../lib/types';
 import { Badge, EmptyState, ErrorState, LoadingRows, Notice, SearchInput } from '../components/ui';
 
-/** Exactly the actions written by the admin operations. */
 const ACTION_TYPES = [
   'ALL', 'SUBSCRIPTION_CREATED', 'SUBSCRIPTION_CLAIMED', 'SUBSCRIPTION_BUSINESS_LINKED',
   'SUBSCRIPTION_RENEWED', 'SUBSCRIPTION_EXTENDED', 'SUBSCRIPTION_PLAN_CHANGED',
@@ -13,34 +11,33 @@ const ACTION_TYPES = [
   'SUBSCRIPTION_UPDATED', 'PAYMENT_RECORDED', 'PAYMENT_CORRECTED',
 ] as const;
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 25;
 
 export function Activity(): React.JSX.Element {
   const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState<string>('ALL');
+  const [cursor, setCursor] = useState<string | null>(null);
   const [page, setPage] = useState(0);
 
-  // Use listAdminData with 'activity' kind for audit logs
-  const activity = useAdminCall<ListResult>('listAdminData', {
-    kind: 'activity',
-    limit: Math.min(500, (page + 1) * PAGE_SIZE),
+  const activity = useAuditLogs({
+    pageSize: PAGE_SIZE,
+    cursor: cursor ?? undefined,
+    action: actionFilter !== 'ALL' ? actionFilter : undefined,
+    actor: search || undefined,
   });
 
-  // Filter client-side for search and action type
-  let items = activity.data?.items ?? [];
-  if (actionFilter !== 'ALL') {
-    items = items.filter(item => item.action === actionFilter);
-  }
+  let items = activity.data?.logs ?? [];
   if (search) {
     const searchLower = search.toLowerCase();
-    items = items.filter(item => 
-      String(item.summary || '').toLowerCase().includes(searchLower) ||
-      String(item.action || '').toLowerCase().includes(searchLower)
+    items = items.filter(item =>
+      String(item.action || '').toLowerCase().includes(searchLower) ||
+      String(item.actor || '').toLowerCase().includes(searchLower) ||
+      String(item.target || '').toLowerCase().includes(searchLower)
     );
   }
-  
-  // Paginate
+
   const paginatedItems = items.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const hasMore = activity.data?.nextCursor != null;
 
   return (
     <section className="page active">
@@ -54,9 +51,9 @@ export function Activity(): React.JSX.Element {
 
       <article className="panel list-panel activity-panel">
         <div className="list-toolbar">
-          <SearchInput value={search} onChange={(value) => { setSearch(value); setPage(0); }} placeholder="Search action, admin or subscription" />
+          <SearchInput value={search} onChange={(value) => { setSearch(value); setPage(0); setCursor(null); }} placeholder="Search action, admin or target" />
           <div className="toolbar-actions">
-            <select value={actionFilter} onChange={(event) => { setActionFilter(event.target.value); setPage(0); }} aria-label="Action filter" className="button button-secondary">
+            <select value={actionFilter} onChange={(event) => { setActionFilter(event.target.value); setPage(0); setCursor(null); }} aria-label="Action filter" className="button button-secondary">
               <option value="ALL">All actions</option>
               {ACTION_TYPES.filter((action) => action !== 'ALL').map((action) => (
                 <option key={action} value={action}>{action.replaceAll('_', ' ')}</option>
@@ -73,33 +70,32 @@ export function Activity(): React.JSX.Element {
           ) : paginatedItems.length ? (
             <table>
               <thead>
-                <tr><th>ACTION</th><th>TARGET</th><th>ADMINISTRATOR</th><th>DATE & TIME</th><th>SUMMARY</th></tr>
+                <tr><th>ACTION</th><th>TARGET</th><th>ADMINISTRATOR</th><th>DATE & TIME</th></tr>
               </thead>
               <tbody>
                 {paginatedItems.map((row) => (
-                  <tr key={row.id}>
-                    <td><Badge value={String(row['action'] ?? '—')} /></td>
+                  <tr key={row.logId}>
+                    <td><Badge value={String(row.action ?? '—')} /></td>
                     <td>
-                      <div><strong>{String(row['targetSubscriptionId'] ?? row['targetBusinessId'] ?? row['targetPaymentId'] ?? row['targetId'] ?? '—')}</strong></div>
-                      <small className="muted">{String(row['targetType'] ?? 'audit log')}</small>
+                      <div><strong>{String(row.target ?? '—')}</strong></div>
+                      <small className="muted">{String(row.requestId ?? 'audit log')}</small>
                     </td>
-                    <td>{String(row['actorAdminUid'] ?? row['actorUid'] ?? row['actorAdminEmail'] ?? '—')}</td>
-                    <td>{formatDate(row['timestampMs'] ?? row['createdAt'], reportingTimeZone)}</td>
-                    <td><div className="detail-cell">{String(row['summary'] ?? row['note'] ?? '—')}</div></td>
+                    <td>{String(row.actor ?? '—')}</td>
+                    <td>{formatDate(new Date(row.createdAt).getTime(), reportingTimeZone)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           ) : (
-            <EmptyState title="No activity recorded" message="Subscription and payment administration events will appear here." />
+            <EmptyState title="No activity recorded" message="Administrative actions will appear here." />
           )}
         </div>
 
         <div className="table-footer">
-          <span>Showing <b>{items.length}</b> activity records</span>
+          <span>Showing <b>{paginatedItems.length}</b> activity records</span>
           <div>
-            <button onClick={() => setPage((current) => Math.max(0, current - 1))} disabled={page === 0} aria-label="Previous page">←</button>
-            <button onClick={() => setPage((current) => current + 1)} disabled={!activity.data?.hasMore || (page + 1) * PAGE_SIZE >= 500} aria-label="Next page">→</button>
+            <button onClick={() => setPage((current) => Math.max(0, current - 1))} disabled={page === 0 || !cursor} aria-label="Previous page">←</button>
+            <button onClick={() => { setPage((current) => current + 1); setCursor(activity.data?.nextCursor ?? null); }} disabled={!hasMore} aria-label="Next page">→</button>
           </div>
         </div>
       </article>

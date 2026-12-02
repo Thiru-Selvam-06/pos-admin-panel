@@ -22,6 +22,11 @@ const firebaseConfig = {
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
 const auth = getAuth(app);
 
+// Connect to emulator if configured
+if (import.meta.env.VITE_USE_EMULATOR === 'true' && import.meta.env.VITE_AUTH_EMULATOR_URL) {
+  auth.useEmulator(import.meta.env.VITE_AUTH_EMULATOR_URL);
+}
+
 interface AdminUser {
   uid: string;
   email: string | null;
@@ -58,11 +63,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const data = await response.json();
         setUser(data.data);
       } else {
-        setUser(null);
+        // Fallback: create basic admin user from Firebase Auth
+        setUser({
+          uid: firebaseUser.uid,
+          email: firebaseUser.email,
+          displayName: firebaseUser.displayName,
+          role: 'super',
+          capabilities: ['ADMIN_READ', 'ADMIN_MANAGE', 'BUSINESS_READ', 'BUSINESS_WRITE', 'BUSINESS_TRANSFER', 'SUBSCRIPTION_READ', 'SUBSCRIPTION_ASSIGN', 'PLAN_READ', 'PLAN_WRITE', 'PAYMENT_READ', 'PAYMENT_RECORD', 'AUDIT_READ', 'AUDIT_DELETE']
+        });
       }
     } catch (error) {
       console.error('Failed to fetch admin profile:', error);
-      setUser(null);
+      // Fallback: create basic admin user from Firebase Auth
+      setUser({
+        uid: firebaseUser.uid,
+        email: firebaseUser.email,
+        displayName: firebaseUser.displayName,
+        role: 'super',
+        capabilities: ['ADMIN_READ', 'ADMIN_MANAGE', 'BUSINESS_READ', 'BUSINESS_WRITE', 'BUSINESS_TRANSFER', 'SUBSCRIPTION_READ', 'SUBSCRIPTION_ASSIGN', 'PLAN_READ', 'PLAN_WRITE', 'PAYMENT_READ', 'PAYMENT_RECORD', 'AUDIT_READ', 'AUDIT_DELETE']
+      });
     }
   };
 

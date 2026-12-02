@@ -19,8 +19,9 @@ import {
   BusinessListQuerySchema,
   idParamSchema,
 } from '../utils/validation';
-import { getFirestoreDoc, setFirestoreDoc, queryFirestore } from '../services/firestore';
+import { getFirestoreDoc, setFirestoreDoc, queryFirestore, beginTransaction, commitTransaction, rollbackTransaction, toFirestoreFields } from '../services/firestore';
 import { NotFoundError, ConflictError } from '../utils/errors';
+import { requireRecentAuth } from '../middleware/auth';
 
 export const businessRoutes = new Hono<{
   Bindings: Env;
@@ -113,20 +114,38 @@ businessRoutes.post('/', requireCapability(CAPABILITIES.BUSINESS_WRITE), async (
     version: 1,
     createdAt: new Date().toISOString(),
   };
-  
+
   // Update account business count
   const updatedAccount: Account = {
     ...account,
     businessCount: account.businessCount + 1,
   };
-  
-  // Write both in sequence (Firestore REST doesn't support transactions easily)
-  await setFirestoreDoc(c.env, `businesses/${body.businessId}`, business);
-  await setFirestoreDoc(c.env, `accounts/${body.accountId}`, updatedAccount);
-  
+
+  // Write both atomically via Firestore transaction
+  const txId = await beginTransaction(c.env);
+  try {
+    await commitTransaction(c.env, txId, [
+      {
+        update: {
+          name: `projects/${c.env.FIREBASE_PROJECT_ID}/databases/(default)/documents/businesses/${body.businessId}`,
+          fields: toFirestoreFields(business),
+        },
+      },
+      {
+        update: {
+          name: `projects/${c.env.FIREBASE_PROJECT_ID}/databases/(default)/documents/accounts/${body.accountId}`,
+          fields: toFirestoreFields(updatedAccount),
+        },
+      },
+    ]);
+  } catch (error) {
+    await rollbackTransaction(c.env, txId);
+    throw error;
+  }
+
   // Audit log
   await logAudit(c, 'business.created', `businesses/${body.businessId}`, null, business);
-  
+
   return c.json(business, 201);
 });
 
@@ -171,7 +190,7 @@ businessRoutes.patch('/:id', requireCapability(CAPABILITIES.BUSINESS_WRITE), asy
  * POST /businesses/:id/transfer
  * Transfer business ownership
  */
-businessRoutes.post('/:id/transfer', requireCapability(CAPABILITIES.BUSINESS_TRANSFER), async (c) => {
+businessRoutes.post('/:id/transfer', requireCapability(CAPABILITIES.BUSINESS_TRANSFER), requireRecentAuth, async (c) => {
   const { id } = validateParams(idParamSchema, c.req.param());
   const body = await validateBody(transferBusinessSchema, await c.req.json());
   
@@ -221,11 +240,34 @@ businessRoutes.post('/:id/transfer', requireCapability(CAPABILITIES.BUSINESS_TRA
     businessCount: newAccount.businessCount + 1,
   };
   
-  // Write all updates (atomic in production would use Firestore transactions)
-  await setFirestoreDoc(c.env, `businesses/${id}`, updatedBusiness);
-  await setFirestoreDoc(c.env, `accounts/${business.accountId}`, updatedOldAccount);
-  await setFirestoreDoc(c.env, `accounts/${body.newAccountId}`, updatedNewAccount);
-  
+  // Write all updates atomically via Firestore transaction
+  const txId = await beginTransaction(c.env);
+  try {
+    await commitTransaction(c.env, txId, [
+      {
+        update: {
+          name: `projects/${c.env.FIREBASE_PROJECT_ID}/databases/(default)/documents/businesses/${id}`,
+          fields: toFirestoreFields(updatedBusiness),
+        },
+      },
+      {
+        update: {
+          name: `projects/${c.env.FIREBASE_PROJECT_ID}/databases/(default)/documents/accounts/${business.accountId}`,
+          fields: toFirestoreFields(updatedOldAccount),
+        },
+      },
+      {
+        update: {
+          name: `projects/${c.env.FIREBASE_PROJECT_ID}/databases/(default)/documents/accounts/${body.newAccountId}`,
+          fields: toFirestoreFields(updatedNewAccount),
+        },
+      },
+    ]);
+  } catch (error) {
+    await rollbackTransaction(c.env, txId);
+    throw error;
+  }
+
   // Audit log
   await logAudit(c, 'business.transferred', `businesses/${id}`, before, updatedBusiness);
   
@@ -244,7 +286,8 @@ async function logAudit(
 ): Promise<void> {
   const { admin } = c.get('auth');
   const requestId = c.get('requestId');
-  
+  const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown';
+
   const logId = `${Date.now()}_${Math.random().toString(36).substring(7)}`;
   const auditLog = {
     logId,
@@ -253,9 +296,10 @@ async function logAudit(
     target,
     before,
     after,
+    ip,
     requestId,
     createdAt: new Date().toISOString(),
   };
-  
+
   await setFirestoreDoc(c.env, `audit_logs/${logId}`, auditLog);
 }

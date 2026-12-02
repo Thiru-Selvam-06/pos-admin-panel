@@ -3,7 +3,9 @@
  */
 
 import { test as base, Page } from '@playwright/test';
-import { TEST_USERS } from './data';
+import { TEST_ADMIN_USERS as TEST_USERS } from './data';
+
+export { TEST_USERS };
 
 export interface AuthFixture {
   authenticatedPage: Page;

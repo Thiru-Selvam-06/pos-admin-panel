@@ -15,6 +15,7 @@ import {
   AuditDeleteQuerySchema,
 } from '../utils/validation';
 import { queryFirestore, deleteFirestoreDoc } from '../services/firestore';
+import { requireRecentAuth } from '../middleware/auth';
 
 export const auditRoutes = new Hono<{
   Bindings: Env;
@@ -67,7 +68,7 @@ auditRoutes.get('/', requireCapability(CAPABILITIES.AUDIT_READ), async (c) => {
  * DELETE /audit
  * Batch delete old audit logs
  */
-auditRoutes.delete('/', requireCapability(CAPABILITIES.AUDIT_DELETE), async (c) => {
+auditRoutes.delete('/', requireCapability(CAPABILITIES.AUDIT_DELETE), requireRecentAuth, async (c) => {
   const query = validateQuery(AuditDeleteQuerySchema, c.req.query());
   
   // Query logs before the specified date

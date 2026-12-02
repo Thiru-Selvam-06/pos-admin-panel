@@ -9,7 +9,42 @@ interface DecodedToken {
   uid: string;
   email?: string;
   email_verified?: boolean;
+  auth_time?: number;
   [key: string]: any;
+}
+
+// In-memory cache for Google's public keys (persists within a Worker isolate)
+const keyCache = {
+  keys: null as Record<string, string> | null,
+  fetchedAt: 0 as number,
+  ttlMs: 3600 * 1000, // 1 hour
+};
+
+/**
+ * Fetch Google's public keys with in-memory caching.
+ * Reduces HTTP requests and CPU usage on token verification.
+ */
+async function getGooglePublicKeys(): Promise<Record<string, string> | null> {
+  const now = Date.now();
+  if (keyCache.keys && now - keyCache.fetchedAt < keyCache.ttlMs) {
+    return keyCache.keys;
+  }
+
+  try {
+    const response = await fetch(
+      'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com',
+      { cf: { cacheTtl: 3600 } }
+    );
+
+    if (!response.ok) return null;
+
+    const keys: Record<string, string> = await response.json();
+    keyCache.keys = keys;
+    keyCache.fetchedAt = now;
+    return keys;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -30,17 +65,11 @@ export async function verifyIdToken(
 
     if (!kid) return null;
 
-    // Fetch Google's public keys
-    const keysResponse = await fetch(
-      'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com',
-      { cf: { cacheTtl: 3600 } }
-    );
+    // Get cached public keys
+    const keys = await getGooglePublicKeys();
+    if (!keys) return null;
 
-    if (!keysResponse.ok) return null;
-
-    const keys: Record<string, string> = await keysResponse.json();
     const publicKeyPem = keys[kid];
-
     if (!publicKeyPem) return null;
 
     // Import public key
@@ -53,9 +82,9 @@ export async function verifyIdToken(
     );
 
     // Verify signature
-    const [headerAndPayloadB64, signatureB64] = token.split('.').slice(0, 2);
-    const signature = base64UrlDecode(token.split('.')[2]);
-    const data = new TextEncoder().encode(`${headerB64}.${headerAndPayloadB64.split('.')[1]}`);
+    const parts = token.split('.');
+    const signature = base64UrlDecode(parts[2]);
+    const data = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
 
     const isValid = await crypto.subtle.verify(
       'RSASSA-PKCS1-v1_5',
@@ -67,7 +96,7 @@ export async function verifyIdToken(
     if (!isValid) return null;
 
     // Decode and validate payload
-    const payload: DecodedToken = JSON.parse(atob(headerAndPayloadB64.split('.')[1]));
+    const payload: DecodedToken = JSON.parse(atob(parts[1]));
 
     // Verify claims
     const now = Math.floor(Date.now() / 1000);
@@ -91,7 +120,7 @@ function pemToArrayBuffer(pem: string): ArrayBuffer {
     .replace(/-----BEGIN CERTIFICATE-----/, '')
     .replace(/-----END CERTIFICATE-----/, '')
     .replace(/\s/g, '');
-  
+
   const binary = atob(b64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {

@@ -34,6 +34,7 @@ statsRoutes.get('/', requireCapability(CAPABILITIES.BUSINESS_READ), async (c) =>
     PAID: 0,
     EXPIRING: 0,
     FROZEN: 0,
+    FREE: 0,
     total: 0,
   };
   

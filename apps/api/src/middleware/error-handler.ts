@@ -18,9 +18,9 @@ export const errorHandler = (err: Error, c: Context<{ Bindings: Env; Variables: 
     return c.json(
       {
         error: {
-          code: 'VALIDATION_ERROR',
+          code: 'VALIDATION',
           message: 'Invalid request data',
-          details: JSON.parse(err.message),
+          details: (err as any).errors,
           requestId: c.get('requestId'),
         },
       },
@@ -33,8 +33,9 @@ export const errorHandler = (err: Error, c: Context<{ Bindings: Env; Variables: 
     return c.json(
       {
         error: {
-          code: err.name,
+          code: (err as any).code || err.name,
           message: err.message,
+          details: (err as any).details,
           requestId: c.get('requestId') as string,
         },
       },

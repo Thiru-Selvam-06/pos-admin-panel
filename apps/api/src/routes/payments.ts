@@ -18,7 +18,16 @@ import {
   PaymentListQuerySchema,
   idParamSchema,
 } from '../utils/validation';
-import { getFirestoreDoc, setFirestoreDoc, queryFirestore } from '../services/firestore';
+import {
+  getFirestoreDoc,
+  setFirestoreDoc,
+  queryFirestore,
+  beginTransaction,
+  commitTransaction,
+  rollbackTransaction,
+  patchFirestoreDoc,
+  toFirestoreFields,
+} from '../services/firestore';
 import { NotFoundError, ConflictError } from '../utils/errors';
 
 export const paymentRoutes = new Hono<{
@@ -90,13 +99,11 @@ paymentRoutes.post('/', requireCapability(CAPABILITIES.PAYMENT_RECORD), async (c
     recordedBy: admin.uid,
     createdAt: new Date().toISOString(),
   };
-  
-  await setFirestoreDoc(c.env, `payments/${body.paymentId}`, payment);
-  
+
   // Update subscription paidUntil
   const now = new Date();
   let newPaidUntil: Date;
-  
+
   if (subscription.paidUntil) {
     const currentPaidUntil = new Date(subscription.paidUntil);
     // Extend from whichever is later: now or current paidUntil
@@ -104,25 +111,85 @@ paymentRoutes.post('/', requireCapability(CAPABILITIES.PAYMENT_RECORD), async (c
   } else {
     newPaidUntil = now;
   }
-  
+
   newPaidUntil.setDate(newPaidUntil.getDate() + body.days);
-  
+
   const updatedSubscription: Subscription = {
     ...subscription,
     paidUntil: newPaidUntil.toISOString(),
   };
-  
-  await setFirestoreDoc(c.env, `subscriptions/${body.businessId}`, updatedSubscription);
-  
-  // Update stats/revenue with increment
-  await updateRevenue(c.env, body.currency, body.amount);
-  
-  // Update stats/subIndex
-  await updateSubIndex(c.env, body.businessId, updatedSubscription);
-  
-  // Audit log
-  await logAudit(c, 'payment.recorded', `payments/${body.paymentId}`, null, payment);
-  
+
+  // Read revenue first to compute increment within transaction scope
+  const currentRevenue = await getFirestoreDoc<Record<string, number>>(c.env, 'stats/revenue') || {};
+
+  // Write payment + subscription + revenue + audit atomically via Firestore transaction
+  // subIndex is updated separately via field-path PATCH (avoids read-modify-write contention)
+  const txId = await beginTransaction(c.env);
+  try {
+    // Generate audit log ID and include it in the transaction
+    const auditLogId = `${Date.now()}_${Math.random().toString(36).substring(7)}`;
+    const auditLog = {
+      logId: auditLogId,
+      actor: admin.uid,
+      action: 'payment.recorded',
+      target: `payments/${body.paymentId}`,
+      before: null,
+      after: payment,
+      ip: c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown',
+      requestId: c.get('requestId'),
+      createdAt: now.toISOString(),
+    };
+    
+    await commitTransaction(c.env, txId, [
+      {
+        update: {
+          name: `projects/${c.env.FIREBASE_PROJECT_ID}/databases/(default)/documents/payments/${body.paymentId}`,
+          fields: toFirestoreFields(payment),
+        },
+      },
+      {
+        update: {
+          name: `projects/${c.env.FIREBASE_PROJECT_ID}/databases/(default)/documents/subscriptions/${body.businessId}`,
+          fields: toFirestoreFields(updatedSubscription),
+        },
+      },
+      {
+        update: {
+          name: `projects/${c.env.FIREBASE_PROJECT_ID}/databases/(default)/documents/stats/revenue`,
+          fields: toFirestoreFields({
+            ...currentRevenue,
+            [body.currency]: (currentRevenue[body.currency] || 0) + body.amount,
+          }),
+        },
+      },
+      {
+        update: {
+          name: `projects/${c.env.FIREBASE_PROJECT_ID}/databases/(default)/documents/audit_logs/${auditLogId}`,
+          fields: toFirestoreFields(auditLog),
+        },
+      },
+    ]);
+  } catch (error) {
+    await rollbackTransaction(c.env, txId);
+    throw error;
+  }
+
+  // Update stats/subIndex via field-path PATCH (only this business's entry)
+  await patchFirestoreDoc(
+    c.env,
+    'stats/subIndex',
+    {
+      [body.businessId]: {
+        planId: updatedSubscription.planId,
+        planVersion: updatedSubscription.planVersion,
+        trialEndsAt: updatedSubscription.trialEndsAt,
+        paidUntil: updatedSubscription.paidUntil,
+        adminOverride: updatedSubscription.adminOverride,
+      },
+    },
+    [`subIndex.${body.businessId}`]
+  );
+
   return c.json(payment, 201);
 });
 
@@ -149,14 +216,20 @@ paymentRoutes.post('/:paymentId/reverse', requireCapability(CAPABILITIES.PAYMENT
     throw new ConflictError('Payment is already reversed');
   }
   
+  // Get subscription for bounds check
+  const subscription = await getFirestoreDoc<Subscription>(c.env, `subscriptions/${payment.businessId}`);
+  
+  // Read revenue for increment within transaction scope
+  const currentRevenue = await getFirestoreDoc<Record<string, number>>(c.env, 'stats/revenue') || {};
+  
+  const now = new Date();
+  
   // Mark payment as reversed
   const reversedPayment: Payment = {
     ...payment,
-    reversedAt: new Date().toISOString(),
+    reversedAt: now.toISOString(),
     reversedBy: admin.uid,
   };
-  
-  await setFirestoreDoc(c.env, `payments/${paymentId}`, reversedPayment);
   
   // Create negative payment entry
   const reversalPayment: Payment = {
@@ -168,64 +241,101 @@ paymentRoutes.post('/:paymentId/reverse', requireCapability(CAPABILITIES.PAYMENT
     method: `Reversal: ${body.reason}`,
     reference: paymentId,
     recordedBy: admin.uid,
-    createdAt: new Date().toISOString(),
+    createdAt: now.toISOString(),
   };
   
-  await setFirestoreDoc(c.env, `payments/${reversalPayment.paymentId}`, reversalPayment);
-  
-  // Adjust subscription paidUntil backward
-  const subscription = await getFirestoreDoc<Subscription>(c.env, `subscriptions/${payment.businessId}`);
+  // Build subscription update with bounds check
+  let updatedSubscription: Subscription | null = null;
   if (subscription && subscription.paidUntil) {
     const paidUntil = new Date(subscription.paidUntil);
-    paidUntil.setDate(paidUntil.getDate() - payment.days);
+    const reversedUntil = new Date(paidUntil.getTime() - payment.days * 24 * 60 * 60 * 1000);
+    // Bounds check: never push paidUntil before trial end or now
+    const floor = subscription.trialEndsAt ? new Date(subscription.trialEndsAt) : now;
+    const boundedUntil = reversedUntil > floor ? reversedUntil : floor;
     
-    const updatedSubscription: Subscription = {
+    updatedSubscription = {
       ...subscription,
-      paidUntil: paidUntil.toISOString(),
+      paidUntil: boundedUntil.toISOString(),
     };
-    
-    await setFirestoreDoc(c.env, `subscriptions/${payment.businessId}`, updatedSubscription);
-    
-    // Update stats/subIndex
-    await updateSubIndex(c.env, payment.businessId, updatedSubscription);
   }
   
-  // Update stats/revenue with negative amount
-  await updateRevenue(c.env, payment.currency, -payment.amount);
+  // Build all core documents atomically via Firestore transaction
+  const txId = await beginTransaction(c.env);
+  try {
+    // Generate audit log ID and include it in the transaction
+    const auditLogId = `${Date.now()}_${Math.random().toString(36).substring(7)}`;
+    const auditLog = {
+      logId: auditLogId,
+      actor: admin.uid,
+      action: 'payment.reversed',
+      target: `payments/${paymentId}`,
+      before: payment,
+      after: reversedPayment,
+      ip: c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown',
+      requestId: c.get('requestId'),
+      createdAt: now.toISOString(),
+    };
+    
+    await commitTransaction(c.env, txId, [
+      {
+        update: {
+          name: `projects/${c.env.FIREBASE_PROJECT_ID}/databases/(default)/documents/payments/${paymentId}`,
+          fields: toFirestoreFields(reversedPayment),
+        },
+      },
+      {
+        update: {
+          name: `projects/${c.env.FIREBASE_PROJECT_ID}/databases/(default)/documents/payments/${reversalPayment.paymentId}`,
+          fields: toFirestoreFields(reversalPayment),
+        },
+      },
+      ...(updatedSubscription ? [{
+        update: {
+          name: `projects/${c.env.FIREBASE_PROJECT_ID}/databases/(default)/documents/subscriptions/${payment.businessId}`,
+          fields: toFirestoreFields(updatedSubscription),
+        },
+      }] : []),
+      {
+        update: {
+          name: `projects/${c.env.FIREBASE_PROJECT_ID}/databases/(default)/documents/stats/revenue`,
+          fields: toFirestoreFields({
+            ...currentRevenue,
+            [payment.currency]: (currentRevenue[payment.currency] || 0) - payment.amount,
+          }),
+        },
+      },
+      {
+        update: {
+          name: `projects/${c.env.FIREBASE_PROJECT_ID}/databases/(default)/documents/audit_logs/${auditLogId}`,
+          fields: toFirestoreFields(auditLog),
+        },
+      },
+    ]);
+  } catch (error) {
+    await rollbackTransaction(c.env, txId);
+    throw error;
+  }
   
-  // Audit log
-  await logAudit(c, 'payment.reversed', `payments/${paymentId}`, payment, reversedPayment);
+  // Update stats/subIndex via field-path PATCH (outside transaction - no contention)
+  if (updatedSubscription) {
+    await patchFirestoreDoc(
+      c.env,
+      'stats/subIndex',
+      {
+        [payment.businessId]: {
+          planId: updatedSubscription.planId,
+          planVersion: updatedSubscription.planVersion,
+          trialEndsAt: updatedSubscription.trialEndsAt,
+          paidUntil: updatedSubscription.paidUntil,
+          adminOverride: updatedSubscription.adminOverride,
+        },
+      },
+      [`subIndex.${payment.businessId}`]
+    );
+  }
   
   return c.json(reversedPayment);
 });
-
-/**
- * Helper: Update revenue stats
- */
-async function updateRevenue(env: Env, currency: string, amount: number): Promise<void> {
-  const revenue = await getFirestoreDoc<Record<string, number>>(env, 'stats/revenue') || {};
-  revenue[currency] = (revenue[currency] || 0) + amount;
-  
-  await setFirestoreDoc(env, 'stats/revenue', revenue);
-}
-
-/**
- * Helper: Update stats/subIndex with field-path write
- */
-async function updateSubIndex(env: Env, businessId: string, subscription: Subscription): Promise<void> {
-  const indexEntry = {
-    planId: subscription.planId,
-    planVersion: subscription.planVersion,
-    trialEndsAt: subscription.trialEndsAt,
-    paidUntil: subscription.paidUntil,
-    adminOverride: subscription.adminOverride,
-  };
-  
-  const subIndex = await getFirestoreDoc<Record<string, any>>(env, 'stats/subIndex') || {};
-  subIndex[businessId] = indexEntry;
-  
-  await setFirestoreDoc(env, 'stats/subIndex', subIndex);
-}
 
 /**
  * Helper: Log audit event
@@ -239,7 +349,8 @@ async function logAudit(
 ): Promise<void> {
   const { admin } = c.get('auth');
   const requestId = c.get('requestId');
-  
+  const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown';
+
   const logId = `${Date.now()}_${Math.random().toString(36).substring(7)}`;
   const auditLog = {
     logId,
@@ -248,9 +359,10 @@ async function logAudit(
     target,
     before,
     after,
+    ip,
     requestId,
     createdAt: new Date().toISOString(),
   };
-  
+
   await setFirestoreDoc(c.env, `audit_logs/${logId}`, auditLog);
 }

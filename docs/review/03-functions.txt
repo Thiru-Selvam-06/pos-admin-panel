@@ -1,0 +1,39 @@
+## 03-functions.txt — Cloud Functions Inventory
+
+### Cloud Functions in functions/src/lib/
+
+Functions/src is a Firebase Admin SDK project (Node 20), NOT Cloud Functions v2 onCall handlers in the traditional sense. It contains onCall callable functions exported from functions/src/index.ts, plus helper libraries.
+
+| Function (onCall) | Trigger Type | What It Does | Reads | Writes |
+|-------------------|-------------|--------------|-------|--------|
+| createSubscription | HTTPS callable (region asia-south1) | Creates a subscription entitlement with HMAC phone index, confirmed payment if any, and audit log — all in one Firestore transaction | subscriptionPhoneIndex, subscriptions | subscriptions, subscriptionPhoneIndex, subscriptionPayments (optional), adminAuditLogs |
+| claimSubscription | HTTPS callable | Mobile-app claim using Firebase-verified phone only; dual-reads HMAC + legacy phone index | subscriptionPhoneIndex (x2), subscriptions | subscriptionPhoneIndex (if legacy auto-migration), subscriptions, adminAuditLogs |
+| getMyEntitlement | HTTPS callable | One-call entitlement refresh; returns FREE when nothing assigned | subscriptionPhoneIndex, subscriptions | none |
+| linkMySubscription | HTTPS callable | Explicit business selection after registration | subscriptionPhoneIndex, subscriptions, businesses | subscriptions, subscriptionPhoneIndex, adminAuditLogs |
+| manageSubscription | HTTPS callable | Renew/extend, change plan, suspend, reactivate, cancel; append-only history | subscriptions | subscriptions, subscriptionPhoneIndex, adminAuditLogs |
+| recordSubscriptionPayment | HTTPS callable | Manual ledger; only confirmed collections recorded; never edits existing payment | subscriptions | subscriptionPayments, adminAuditLogs |
+| correctSubscriptionPayment | HTTPS callable | Append-only void/correction; original payment never modified | subscriptionPayments, subscriptionPaymentCorrections | subscriptionPaymentCorrections, adminAuditLogs |
+| getAdminDashboard | HTTPS callable | Bounded dashboard metrics from real Firestore records | businesses, subscriptions, subscriptionPayments, subscriptionPaymentCorrections | none |
+| getAdminBusinessSummary | HTTPS callable | Bounded summary for Businesses page | businesses, subscriptions | none |
+| getAdminPaymentSummary | HTTPS callable | Bounded payment-page summary | subscriptionPayments, subscriptionPaymentCorrections | none |
+| getAdminActivity | HTTPS callable | Append-only audit feed | adminAuditLogs | none |
+| listAdminData | HTTPS callable | Bounded admin tables for businesses/subscriptions/payments/activity/corrections | businesses, subscriptions, subscriptionPayments, adminAuditLogs, subscriptionPaymentCorrections | none |
+
+### Call sites in apps/api
+
+**None.** apps/api is a separate Cloudflare Worker project. It does NOT call any functions from functions/. The two projects are independent:
+- apps/api: Cloudflare Worker + Hono, uses Firestore REST API with service account
+- functions/: Firebase Admin SDK onCall functions, separate Firebase project configuration
+
+### Call sites in web apps
+
+**pos-admin/admin-web:** Uses Firebase Auth directly (AuthContext.tsx) and calls Firebase Admin onCall functions via `firebase/functions` client SDK. Does NOT call apps/api Worker.
+**admin-web (portfolio):** Has its own api-client.ts calling `/api/v1` — but this is the portfolio site ("markos-admin-web"), NOT the production admin panel.
+
+### Does any of it need Firebase Blaze plan?
+
+Yes — **Firebase Admin SDK onCall functions require the Blaze (pay-as-you-go) plan.** Firebase Cloud Functions v2 (onCall) is not available on the Spark (free) plan. The functions/ project uses `firebase-functions/v2/https` onCall handlers, which need Blaze.
+
+### Scheduled subscription changes
+
+**Nothing creates, changes, or expires subscriptions on a schedule.** Subscription state is derived (computed on read from timestamps), per MASTER_BLUEPRINT_FINAL.md Section 5: "No cron, no expiry writes. State is computed when a ticket is issued or an admin page reads it." The `isEntitled()` function in functions/src/lib/lifecycle.ts computes state at read time.

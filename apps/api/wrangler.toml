@@ -22,8 +22,10 @@ vars = { ENVIRONMENT = "production" }
 # Secrets (set via: wrangler secret put SECRET_NAME)
 # - FIREBASE_SERVICE_ACCOUNT_JSON
 # - TICKET_SIGNING_PRIVATE_KEY_JWK
+# - TICKET_SIGNING_KEY_ID
 # - FIREBASE_PROJECT_ID
 # - FIREBASE_IDENTITY_PROJECT_ID
+# - FIREBASE_API_KEY
 
 # KV Namespaces (optional, for caching)
 # [[kv_namespaces]]

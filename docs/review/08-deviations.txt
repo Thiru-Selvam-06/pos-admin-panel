@@ -1,0 +1,99 @@
+## 08-deviations.txt — Deviations from MASTER_BLUEPRINT_FINAL.md + TODOs/FIXMEs
+
+### Part A: Code vs Blueprint Deviations Table
+
+| Blueprint Section | What Blueprint Says | What Code Does | Deviation / Why |
+|-------------------|---------------------|----------------|-----------------|
+| Section 4 (Admin hierarchy) | Last Super Admin invariant: `counters/admins.superAdminCount` updated inside a transaction | No `counters/admins` document exists. Protection is a query+check inside a Firestore REST transaction (`beginTransaction`/`commitTransaction`) that re-reads all admins and conditionally deletes | Blueprint specified a counter document; code uses a re-read + delete in transaction instead. Same intent (atomicity), different implementation. |
+| Section 4 | Recent auth: sensitive actions require token `auth_time` within last 5 minutes; otherwise `REAUTH_REQUIRED` | No `auth_time` check anywhere in apps/api middleware or routes. `AuthContext.ts` verifies token signature, iss, aud, exp, iat but never checks `auth_time`. | **NOT IMPLEMENTED.** Recent-auth gate for sensitive actions (admin manage, transfer, audit delete) is missing. |
+| Section 4 | Capabilities cached in Worker for at most 60 seconds | No capability caching layer exists in apps/api. Capabilities are loaded fresh from `admins/{uid}` on every request via `authMiddleware` | Blueprint said cache for 60s; code does not cache. This is a deviation (more reads, but simpler). |
+| Section 5 (Subscription lifecycle) | Trial is 7 days, once per business (`trialUsed` on business) | `subscriptions.ts` assign endpoint sets `trialEndsAt` to `now + 14 days` (14-day trial). `businesses.ts` has `trialUsed` field but never checks/enforces it | Trial duration is 14 days in code vs 7 days in blueprint. `trialUsed` field exists but is never read or written. |
+| Section 5 | `paidUntil = max(now, paidUntil) + purchasedDays`, applied in a transaction together with ledger entry | `payments.ts` POST computes `newPaidUntil = max(now, paidUntil) + days` and writes payment+subscription+revenue in a transaction. Matches blueprint logic. | Matches. No deviation. |
+| Section 6 (Plans) | `catalog/current` single document lists every capability; admin UI renders from catalog | No `/catalog` endpoint exists. No `catalog/current` document in code. Plans endpoint returns plans/versions only | **NOT IMPLEMENTED.** Catalog endpoint and document missing. |
+| Section 6 | Rollout: move businesses on plan X to version N in chunks of 25, with `rollouts/{id}` checkpoint | No `/plans/:id/rollout` or `/rollouts/:id` endpoints exist. No `rollouts` collection referenced anywhere in code | **NOT IMPLEMENTED.** Plan rollout feature entirely absent. |
+| Section 6 | Account business limit computed from subscriptions (highest businessLimit among non-FROZEN), minimum 1, or `businessLimitOverride` | `businesses.ts` uses `account.businessLimitOverride || 1` — reads the override directly, does NOT compute from subscriptions | **DEVIATION.** Code uses stored override only; blueprint says compute from subscriptions. Ignores `computeEffectiveBusinessLimit()` from `@pos-admin/shared/state.ts`. |
+| Section 7 (Offline ticket) | `mustSyncBefore = issuedAt + 72h`; `validUntil` = earlier of subscription end and `mustSyncBefore` | `pos.ts` sets `validUntil = now + 24 hours`, `mustSyncBefore = now + 7 days` | **DEVIATION.** Ticket validity is 24h / sync-before 7 days, not 72h. Blueprint says max 72 hours offline. |
+| Section 7 | Ticket signed ES256 P-256; Android embeds public keys by kid | `pos.ts` signs with ES256 P-256, `kid: 'default'` hardcoded | Matches blueprint algorithm. `kid` is hardcoded to 'default' rather than being configurable. |
+| Section 7 | Clock-rollback defense: high-water mark + boot count, 2-minute wall tolerance, 10-minute elapsed tolerance | `ClockDefense.kt` implements exactly this: wallToleranceMs=2min, elapsedToleranceMs=10min, bootCount-based reboot detection | Matches blueprint. No deviation. |
+| Section 7 | Android `TicketStorage`: AES-256-GCM, in-memory cache with TTL, secure deletion | `TicketStorage.kt` implements AES-256-GCM, in-memory ConcurrentHashMap cache with TTL, overwrite-then-remove deletion | Matches blueprint. No deviation. |
+| Section 9 (Data model) | `counters/admins` document with `superAdminCount` | Document does not exist. No counter collection referenced anywhere | **NOT IMPLEMENTED.** Counter document missing. |
+| Section 9 | `stats/subIndex` single-field index exemption on `entries` | No index exemption created. Code uses `patchFirestoreDoc` with `updateMask.fieldPaths=subIndex.{businessId}` | Index exemption not applied (deployment step, not code). Code correctly uses field-path updates. |
+| Section 9 | `stats/revenue` updated with increment transforms in payment commit | `payments.ts` reads revenue, increments, writes back inside transaction. Not a Firestore increment transform (server-side) | Code does read-modify-write for revenue inside transaction instead of server-side increment. Minor deviation in mechanism, same result. |
+| Section 9 | Audit log written in same Firestore commit as mutation | Audit logs are written as SEPARATE `setFirestoreDoc` calls AFTER the transaction commits, not in the same commit | **DEVIATION.** Audit is not atomic with the mutation. If audit write fails, mutation already committed. Blueprint requires same commit. |
+| Section 9 | Firestore Security Rules for pos-control: deny all client access (`allow read, write: if false`) | `firestore.rules` at repo root denies all by default (`allow read, write: if false`) but also contains extensive zero-trust rules for users, businesses, members, outlets, records — appears to be for the POS/darkzhop project, NOT pos-control | The root `firestore.rules` file is a different project's rules (POS retail app). No `firestore.rules` exists specifically for pos-control in the repo. |
+| Section 10 (API) | ~28 endpoints including `/accounts`, `/plans/:id/rollout`, `/rollouts/:id`, `/catalog`, `/export/:collection`, `/pos/ownership-check` | Only 27 endpoints implemented. Missing: /accounts, /rollouts, /catalog, /export, /pos/ownership-check | **6 contract endpoints not implemented.** See 02-endpoints.txt. |
+| Section 10 | Creates idempotent by client-generated IDs with "document must not exist" precondition | `payments.ts` POST checks `existing` and returns it (idempotent). `businesses.ts` POST checks existing and throws Conflict. | Matches blueprint intent. |
+| Section 10 | Updates use optimistic concurrency with `version` number | `businesses.ts` PATCH and `admins.ts` PATCH check `version` | Matches blueprint. |
+| Section 11 (Security) | Token verification: check RS256 signature, iss, aud, exp, iat, non-empty sub | `token-verifier.ts` verifies RS256 signature, exp, iat, aud (FIREBASE_IDENTITY_PROJECT_ID), iss. Does NOT check `sub` non-empty explicitly (but `decodedToken.uid` is used as sub implicitly) | Minor: `sub` not explicitly validated as non-empty, but `uid` is used downstream so empty sub would fail at admin lookup. |
+| Section 11 | Rate limiting: 60/min reads, 20/min writes, 5/min sensitive | No rate limiting implemented anywhere in apps/api. wrangler.toml has RATE_LIMITER Durable Object commented out | **NOT IMPLEMENTED.** No rate limiting. |
+| Section 11 | Recent auth bypass for status changes via `revokedAt` short cached read | No `revokedAt` field used in apps/api. Admin status checked inline in routes | Not implemented as blueprint described. |
+| Section 13 (Testing) | Unit test 80%, integration 100% critical flows, security tests, Android tests, performance p95 <500ms, CPU p99 <8ms | Unit tests exist (167 passing). No integration tests against Firestore emulator. No security test suite. No Android device/emulator tests. No CPU measurement via wrangler tail | **NOT DONE.** Most Section 13 testing not performed. |
+| Section 15 (Phases) | Phase 0: reconnaissance + spikes including CPU spike | No CPU spike performed. `wrangler tail` not run against a deployed Worker | **NOT DONE.** Phase 0 spike not executed. |
+| Section 16 (Assumptions) | A1: CPU spike mandatory; A2: identity project confirmation; A3: Worker reads/writes pos-control; etc. | None of the Section 16 assumptions have been verified | **NOT DONE.** All assumptions unverified. |
+
+### Part B: TODO / FIXME / Mocked / Hardcoded Values Found in Code
+
+| File | Line | Item |
+|------|------|------|
+| apps/api/src/routes/admins.ts | 99 | `// TODO: Send password reset email via Firebase Auth` — password reset email not implemented |
+| apps/api/src/routes/businesses.ts | 103 | `const businessLimit = account.businessLimitOverride || 1; // Default limit is 1` — hardcoded default limit of 1 instead of computing from subscriptions |
+| apps/api/src/routes/payments.ts | 123 | `const currentRevenue = await getFirestoreDoc...` — revenue read-modify-write inside transaction instead of server-side increment transform (blueprint Section 9) |
+| apps/api/src/routes/payments.ts | 227 | `const now = new Date();` used as bounds floor for reversal — blueprint says bounds should be `trialEndsAt || now`; code uses `now` when trialEndsAt is null, which matches, but the reversal is NOT in the same transaction as the payment write |
+| apps/api/src/routes/payments.ts | 209 | `await setFirestoreDoc(c.env, \`payments/${paymentId}\`, reversedPayment)` — reversal payment write is OUTSIDE the transaction (no transaction used for reversal at all) |
+| apps/api/src/routes/payments.ts | 263 | `await setFirestoreDoc(c.env, 'stats/revenue', currentRevenue)` — revenue update on reversal is outside any transaction |
+| apps/api/src/routes/subscriptions.ts | 97 | `trialEndsAt.setDate(trialEndsAt.getDate() + 14)` — hardcoded 14-day trial, blueprint says 7 days |
+| apps/api/src/routes/pos.ts | 78 | `const validUntil = new Date(now.getTime() + 24 * 60 * 60 * 1000)` — hardcoded 24-hour ticket validity, blueprint says max 72h |
+| apps/api/src/routes/pos.ts | 79 | `const mustSyncBefore = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)` — hardcoded 7-day sync-before, blueprint says 72h |
+| apps/api/src/routes/pos.ts | 93 | `kid: 'default'` — hardcoded key ID, not configurable |
+| apps/api/src/middleware/error-handler.ts | 51 | `c.env.ENVIRONMENT === 'production'` — environment check used to mask error messages; no actual production deployment exists |
+| apps/api/src/services/token-verifier.ts | 34-37 | Fetches Google public keys on every token verification with `cf: { cacheTtl: 3600 }` — no in-memory cache of keys beyond Cloudflare's edge cache |
+| apps/api/src/middleware/auth.ts | 45-52 | Admin loaded from Firestore on every request; no caching (blueprint said 60s cache) |
+| apps/api/src/routes/admins.ts | 217-241 | `logAudit` helper duplicated in admins.ts, businesses.ts, payments.ts, subscriptions.ts, plans.ts (5 copies) — not shared |
+| apps/api/src/services/firestore.ts | (new functions) | `beginTransaction`, `commitTransaction`, `rollbackTransaction`, `patchFirestoreDoc`, `toFirestoreFields` added — not present in original codebase |
+| functions/src/index.ts | 31 | `const FUNCTIONS_REGION = 'asia-south1'` — hardcoded region |
+| functions/src/index.ts | 37-38 | `ADMIN_REPORT_TIME_ZONE` and `ADMIN_CURRENCY_CODE` read from env with defaults |
+| functions/src/lib/transactions.ts | 80 | `fail()` helper throws HttpsError — used for validation |
+| functions/src/lib/transactions.ts | 155-163 | Legacy phone index dual-read during migration period — migration code present but no migration script to run it |
+| pos-admin/admin-web/src/services/api.ts | 3 | `const API_BASE = '/api/v1'` — relative path, assumes same-origin deployment |
+| pos-admin/admin-web/src/services/api.ts | 5-18 | `getAuthHeaders()` uses `getAuth().currentUser.getIdToken()` — Firebase client SDK, not the Worker API client |
+| pos-admin/admin-web/src/App.tsx | 34-54 | Routes defined but no integration with `@pos-admin/shared` types or the api-client |
+| admin-web (portfolio) | src/lib/api-client.ts | Exists but serves the portfolio site, not the admin panel. Not connected to any real admin backend |
+| tests/e2e/fixtures/auth.ts | 6 | `import { TEST_ADMIN_USERS as TEST_USERS } from './data';` — alias import (fixed during review) |
+| tests/e2e/fixtures/auth.ts | 36 | `login()` waits for `/dashboard\|businesses` URL — assumes specific redirect behavior |
+| tests/e2e/specs/02-business-flow.spec.ts | 6 | Previously imported `generateId` from shared dist (removed during review — was unused) |
+
+### Part C: Items Marked NOT DONE (never run or not implemented)
+
+| Item | Status |
+|------|--------|
+| `counters/admins` document with `superAdminCount` | NOT DONE — not in code |
+| `/catalog` GET/PUT endpoint | NOT DONE |
+| `/plans/:id/rollout` POST endpoint | NOT DONE |
+| `/rollouts/:id` GET endpoint | NOT DONE |
+| `/accounts` GET/POST/PATCH endpoints | NOT DONE |
+| `/export/:collection` GET endpoint | NOT DONE |
+| `/pos/ownership-check` POST endpoint | NOT DONE |
+| Rate limiting (60/min reads, 20/min writes, 5/min sensitive) | NOT DONE |
+| Recent-auth (`auth_time` within 5 min) check | NOT DONE |
+| Capability caching (60s TTL) | NOT DONE |
+| Firestore Security Rules for pos-control project | NOT DONE — only POS retail rules exist at repo root |
+| CPU spike via `wrangler tail` | NOT DONE |
+| Phase 0 assumption verification (A1-A16) | NOT DONE |
+| Playwright E2E tests executed against running backend | NOT DONE — tests written but backend not running during test run; all 44 chromium tests failed with `TEST_USERS` undefined (pre-existing fixture bug, fixed but re-test not completed) |
+| Concurrent last-Super-Admin test | NOT DONE — unit test exists but not run against real Firestore |
+| Plan assignment + payment end-to-end test | NOT DONE |
+| Firestore emulator integration tests | NOT DONE |
+| Android app compiled with Gradle/Android SDK | NOT DONE — compiled with standalone `kotlinc` only, no Android SDK available |
+| Android tested on device or emulator | NOT DONE |
+| Android run against contract/vectors/ticket.json | NOT DONE — unit tests pass but not against contract vectors specifically |
+| `wrangler deploy` to any environment | NOT DONE |
+| `firestore.indexes.json` created | NOT DONE |
+| Single-field index exemption on `stats/subIndex.entries` | NOT DONE |
+
+### Part D: Duplicate / Inconsistent State
+
+1. **Two admin-web directories:** `/source/admin-web/` (portfolio site "markos-admin-web") and `/source/pos-admin/admin-web/` (actual admin panel "pos-admin-web"). The subagent's Phase 3 "web integration" work was done on the portfolio site, not the production admin panel.
+2. **Two Firebase-related rule files:** `/source/firestore.rules` (981 lines, POS retail zero-trust rules) and `/source/darkzhop_extracted/firestore.rules` (960 lines, near-identical copy). Neither is for the pos-control project.
+3. **Ticket validity mismatch:** Blueprint Section 3 says max 72h offline, Section 7 says `mustSyncBefore = issuedAt + 72h`. Code implements 24h validity / 7-day sync-before.
+4. **Trial duration mismatch:** Blueprint Section 2 says 7-day trial. Code sets 14-day trial in `subscriptions.ts` line 97.
+5. **Revenue update mechanism:** Blueprint says increment transforms; code does read-modify-write inside transaction.

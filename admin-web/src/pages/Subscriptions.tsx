@@ -1,43 +1,63 @@
-import { useCallback, useState } from 'react';
-import { useAdminCall } from '../data/useAdminData';
-import { formatDate } from '../lib/format';
-import { reportingTimeZone } from '../lib/firebase';
-import type { AdminRow, DashboardData, ListResult } from '../lib/types';
-import { Badge, EmptyState, ErrorState, LoadingRows, SearchInput } from '../components/ui';
-import { AddSubscriptionModal } from '../components/AddSubscriptionModal';
-import { ManageSubscriptionModal } from '../components/ManageSubscriptionModal';
-import { RecordPaymentModal } from '../components/RecordPaymentModal';
+import { useState } from 'react';
+import { useStats } from '../data/useAdminData';
+import { apiClient } from '../lib/api-client';
+import type { Subscription } from '@pos-admin/shared';
+import { LoadingRows, SearchInput, Modal, ErrorState } from '../components/ui';
 
-const STATUS_TABS = ['ALL', 'ACTIVE', 'TRIAL', 'PENDING_CLAIM', 'PENDING_BUSINESS', 'EXPIRED', 'SUSPENDED', 'CANCELLED'] as const;
+const STATUS_TABS = ['ALL', 'TRIAL', 'PAID', 'EXPIRING', 'FROZEN'] as const;
 type StatusTab = typeof STATUS_TABS[number];
 
 export function Subscriptions(): React.JSX.Element {
   const [activeTab, setActiveTab] = useState<StatusTab>('ALL');
   const [search, setSearch] = useState('');
-  const [page, setPage] = useState(0);
   const [adding, setAdding] = useState(false);
-  const [managing, setManaging] = useState<AdminRow | null>(null);
-  const [recordingFor, setRecordingFor] = useState<string | null>(null);
-  const pageSize = 20;
+  const [suspending, setSuspending] = useState<string | null>(null);
+  const [resuming, setResuming] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<Subscription | null>(null);
 
-  // There is no getAdminSubscriptionSummary callable; derive counts from the trusted dashboard call.
-  const summary = useAdminCall<DashboardData>('getAdminDashboard', { timeZone: reportingTimeZone });
-  const list = useAdminCall<ListResult>('listAdminData', {
-    kind: 'subscriptions',
-    limit: pageSize,
-    offset: page * pageSize,
-    search: search || undefined,
-    status: activeTab !== 'ALL' ? activeTab : undefined,
-  });
+  const stats = useStats();
 
-  const refresh = useCallback(() => {
-    summary.reload();
-    list.reload();
-  }, [summary.reload, list.reload]);
+  const counts = stats.data?.subscriptionCounts;
+  const total = counts?.total ?? 0;
+  const trial = counts?.TRIAL ?? 0;
+  const paid = counts?.PAID ?? 0;
+  const expiring = counts?.EXPIRING ?? 0;
+  const frozen = counts?.FROZEN ?? 0;
 
-  const items = list.data?.items ?? [];
-  const metric = (value: number | undefined): string =>
-    summary.loading || summary.error || !summary.data ? '—' : String(value ?? 0);
+  const metric = (value: number): string =>
+    stats.loading || stats.error ? '—' : String(value);
+
+  const handleAssign = async (businessId: string, planId: string, planVersion: number) => {
+    try {
+      await apiClient.assignPlan(businessId, { planId, planVersion });
+      stats.reload();
+    } catch (error) {
+      const err = error as Error;
+      alert(err.message || 'Failed to assign plan');
+    }
+  };
+
+  const handleSuspend = async (businessId: string, reason: string) => {
+    try {
+      await apiClient.suspendSubscription(businessId, reason);
+      setSuspending(null);
+      stats.reload();
+    } catch (error) {
+      const err = error as Error;
+      alert(err.message || 'Failed to suspend subscription');
+    }
+  };
+
+  const handleResume = async (businessId: string) => {
+    try {
+      await apiClient.resumeSubscription(businessId);
+      setResuming(null);
+      stats.reload();
+    } catch (error) {
+      const err = error as Error;
+      alert(err.message || 'Failed to resume subscription');
+    }
+  };
 
   return (
     <section className="page active">
@@ -45,20 +65,23 @@ export function Subscriptions(): React.JSX.Element {
         <div>
           <div className="eyebrow">ACCESS & PLANS</div>
           <h1>Subscriptions</h1>
-          <p>Assign and manage access for verified mobile numbers.</p>
+          <p>Assign and manage subscription plans for businesses.</p>
         </div>
         <div className="heading-actions">
-          <button className="button button-primary" onClick={() => setAdding(true)}>＋ Add subscription</button>
+          <button className="button button-primary" onClick={() => setAdding(true)}>
+            ＋ Assign plan
+          </button>
         </div>
       </div>
 
-      {summary.error ? <ErrorState message={summary.error} onRetry={summary.reload} /> : null}
+      {stats.error ? <ErrorState message={stats.error} onRetry={stats.reload} /> : null}
 
       <div className="metric-grid compact-metrics">
-        <article className="metric-card"><div className="metric-top"><span>Active</span><span className="metric-icon green">✓</span></div><div className="metric-value">{metric(summary.data?.activeSubscriptions)}</div><div className="metric-foot"><span className="muted">Currently valid</span></div></article>
-        <article className="metric-card"><div className="metric-top"><span>Trial</span><span className="metric-icon blue">◷</span></div><div className="metric-value">{metric(summary.data?.trialSubscriptions)}</div><div className="metric-foot"><span className="muted">Trial access</span></div></article>
-        <article className="metric-card"><div className="metric-top"><span>Expiring in 7 days</span><span className="metric-icon amber">⌛</span></div><div className="metric-value">{metric(summary.data?.expiringSoon)}</div><div className="metric-foot"><span className="muted">Renewal attention</span></div></article>
-        <article className="metric-card"><div className="metric-top"><span>Pending claim</span><span className="metric-icon purple">◎</span></div><div className="metric-value">{metric(summary.data?.pendingClaim)}</div><div className="metric-foot"><span className="muted">Not linked to an account</span></div></article>
+        <article className="metric-card"><div className="metric-top"><span>Active</span><span className="metric-icon green">✓</span></div><div className="metric-value">{metric(paid)}</div><div className="metric-foot"><span className="muted">Currently valid</span></div></article>
+        <article className="metric-card"><div className="metric-top"><span>Trial</span><span className="metric-icon blue">◷</span></div><div className="metric-value">{metric(trial)}</div><div className="metric-foot"><span className="muted">Trial access</span></div></article>
+        <article className="metric-card"><div className="metric-top"><span>Expiring in 7 days</span><span className="metric-icon amber">⌛</span></div><div className="metric-value">{metric(expiring)}</div><div className="metric-foot"><span className="muted">Renewal attention</span></div></article>
+        <article className="metric-card"><div className="metric-top"><span>Frozen</span><span className="metric-icon purple">◎</span></div><div className="metric-value">{metric(frozen)}</div><div className="metric-foot"><span className="muted">Suspended or expired</span></div></article>
+        <article className="metric-card"><div className="metric-top"><span>Total</span><span className="metric-icon amber">▤</span></div><div className="metric-value">{metric(total)}</div><div className="metric-foot"><span className="muted">All subscriptions</span></div></article>
       </div>
 
       <article className="panel list-panel">
@@ -67,62 +90,107 @@ export function Subscriptions(): React.JSX.Element {
             {STATUS_TABS.map((tab) => (
               <button key={tab} role="tab" aria-selected={activeTab === tab}
                 className={`filter-tab ${activeTab === tab ? 'active' : ''}`}
-                onClick={() => { setActiveTab(tab); setPage(0); }}>
+                onClick={() => { setActiveTab(tab); }}>
                 {tab.replaceAll('_', ' ')}
               </button>
             ))}
           </div>
           <div className="toolbar-actions">
-            <SearchInput value={search} onChange={(value) => { setSearch(value); setPage(0); }} placeholder="Search phone or business" />
+            <SearchInput value={search} onChange={(value) => { setSearch(value); }} placeholder="Search business ID or plan" />
           </div>
         </div>
 
         <div className="table-wrap">
-          {list.loading ? (
+          {stats.loading ? (
             <LoadingRows count={5} />
-          ) : list.error ? (
-            <ErrorState message={list.error} onRetry={list.reload} />
-          ) : items.length ? (
-            <table>
-              <thead>
-                <tr><th>MOBILE NUMBER</th><th>BUSINESS</th><th>PLAN</th><th>STATUS</th><th>START DATE</th><th>EXPIRY DATE</th><th>ACTIONS</th></tr>
-              </thead>
-              <tbody>
-                {items.map((row) => (
-                  <tr key={row.id}>
-                    <td><strong>{String(row['phoneE164'] ?? row['id'])}</strong></td>
-                    <td>{String(row['businessId'] ?? '—')}</td>
-                    <td><Badge value={String(row['planTier'] ?? '—')} /></td>
-                    <td><Badge value={String(row['status'] ?? '—')} /></td>
-                    <td>{formatDate(row['startsAtMs'] ?? row['startsAt'], reportingTimeZone)}</td>
-                    <td>{formatDate(row['expiresAtMs'] ?? row['expiresAt'], reportingTimeZone)}</td>
-                    <td>
-                      <button className="text-action" onClick={() => setManaging(row)}>Manage</button>
-                      <button className="text-action" onClick={() => setRecordingFor(row.id)}>Record payment</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          ) : stats.error ? (
+            <ErrorState message={stats.error} onRetry={stats.reload} />
           ) : (
-            <EmptyState title="No subscriptions found"
-              message="Add a mobile number to assign a plan."
-              action={<button className="button button-primary" onClick={() => setAdding(true)}>＋ Add subscription</button>} />
+            <div className="empty-compact">
+              <div className="calendar-symbol">▣</div>
+              <strong>Per-business subscription management</strong>
+              <p>Subscription details are managed per business. Use the Businesses page to view a business, then assign, suspend, or resume its subscription from the business detail view.</p>
+              <p className="muted">Global subscription counts are shown above. Individual subscription CRUD is available via the API endpoints per business ID.</p>
+            </div>
           )}
         </div>
 
         <div className="table-footer">
-          <span>Showing <b>{items.length}</b> subscriptions</span>
-          <div>
-            <button onClick={() => setPage((current) => Math.max(0, current - 1))} disabled={page === 0} aria-label="Previous page">←</button>
-            <button onClick={() => setPage((current) => current + 1)} disabled={!list.data?.hasMore} aria-label="Next page">→</button>
-          </div>
+          <span>Total subscriptions: <b>{total}</b></span>
         </div>
       </article>
 
-      {adding ? <AddSubscriptionModal onClose={() => setAdding(false)} onSaved={() => { setAdding(false); refresh(); }} /> : null}
-      {managing ? <ManageSubscriptionModal subscription={managing} onClose={() => setManaging(null)} onSaved={() => { setManaging(null); refresh(); }} /> : null}
-      {recordingFor ? <RecordPaymentModal subscriptionId={recordingFor} onClose={() => setRecordingFor(null)} onSaved={() => { setRecordingFor(null); refresh(); }} /> : null}
+      {adding ? (
+        <Modal title="Assign plan" subtitle="Assign a subscription plan to a business." onClose={() => setAdding(false)}
+          footer={<>
+            <button className="button button-secondary" onClick={() => setAdding(false)}>Cancel</button>
+            <button className="button button-primary" onClick={() => {
+              const businessId = (document.getElementById('assign-business-id') as HTMLInputElement).value;
+              const planId = (document.getElementById('assign-plan-id') as HTMLInputElement).value;
+              const planVersion = Number((document.getElementById('assign-plan-version') as HTMLInputElement).value);
+              if (!businessId || !planId || !planVersion) { alert('Fill all fields'); return; }
+              void handleAssign(businessId, planId, planVersion);
+            }}>Assign</button>
+          </>}>
+          <div className="form-grid">
+            <div className="form-field"><label>Business ID <b>*</b></label><input id="assign-business-id" /></div>
+            <div className="form-field"><label>Plan ID <b>*</b></label><input id="assign-plan-id" /></div>
+            <div className="form-field"><label>Plan version <b>*</b></label><input type="number" value={1} id="assign-plan-version" /></div>
+          </div>
+        </Modal>
+      ) : null}
+
+      {suspending ? (
+        <Modal title="Suspend subscription" subtitle="Suspend the subscription for a business." onClose={() => setSuspending(null)}
+          footer={<>
+            <button className="button button-secondary" onClick={() => setSuspending(null)}>Cancel</button>
+            <button className="button button-primary" onClick={() => {
+              const businessId = (document.getElementById('suspend-business-id') as HTMLInputElement).value;
+              const reason = (document.getElementById('suspend-reason') as HTMLInputElement).value;
+              if (!businessId || !reason) { alert('Fill all fields'); return; }
+              void handleSuspend(businessId, reason);
+            }}>Suspend</button>
+          </>}>
+          <div className="form-grid">
+            <div className="form-field"><label>Business ID <b>*</b></label><input id="suspend-business-id" /></div>
+            <div className="form-field"><label>Reason <b>*</b></label><input id="suspend-reason" /></div>
+          </div>
+        </Modal>
+      ) : null}
+
+      {resuming ? (
+        <Modal title="Resume subscription" subtitle="Resume a suspended subscription." onClose={() => setResuming(null)}
+          footer={<>
+            <button className="button button-secondary" onClick={() => setResuming(null)}>Cancel</button>
+            <button className="button button-primary" onClick={() => {
+              const businessId = (document.getElementById('resume-business-id') as HTMLInputElement).value;
+              if (!businessId) { alert('Enter business ID'); return; }
+              void handleResume(businessId);
+            }}>Resume</button>
+          </>}>
+          <div className="form-grid">
+            <div className="form-field"><label>Business ID <b>*</b></label><input id="resume-business-id" /></div>
+          </div>
+        </Modal>
+      ) : null}
+
+      {viewing ? (
+        <Modal title="Subscription details" subtitle={viewing.businessId} onClose={() => setViewing(null)}
+          footer={<>
+            <button className="button button-secondary" onClick={() => setViewing(null)}>Close</button>
+          </>}>
+          <div className="form-grid">
+            <div className="form-field"><label>Business ID</label><span>{viewing.businessId}</span></div>
+            <div className="form-field"><label>Plan ID</label><span>{viewing.planId}</span></div>
+            <div className="form-field"><label>Plan version</label><span>{String(viewing.planVersion)}</span></div>
+            <div className="form-field"><label>State</label><span>{viewing.state ?? '—'}</span></div>
+            <div className="form-field"><label>Trial ends at</label><span>{viewing.trialEndsAt ?? '—'}</span></div>
+            <div className="form-field"><label>Paid until</label><span>{viewing.paidUntil ?? '—'}</span></div>
+            <div className="form-field"><label>Admin override</label><span>{viewing.adminOverride ?? '—'}</span></div>
+            <div className="form-field"><label>Computed at</label><span>{viewing.stateComputedAt ?? '—'}</span></div>
+          </div>
+        </Modal>
+      ) : null}
     </section>
   );
 }

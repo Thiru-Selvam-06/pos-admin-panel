@@ -12,6 +12,7 @@ import type { Admin } from '@pos-admin/shared';
 export interface AuthContext {
   uid: string;
   admin: Admin;
+  authTime?: number;
 }
 
 class AuthError extends Error {
@@ -59,7 +60,32 @@ export const authMiddleware = createMiddleware<{
   c.set('auth', {
     uid: decodedToken.uid,
     admin,
+    authTime: decodedToken.auth_time,
   });
 
+  await next();
+});
+
+/**
+ * Require recent authentication (within 5 minutes) for sensitive actions.
+ * Checks the Firebase ID token's auth_time claim.
+ */
+export const requireRecentAuth = createMiddleware<{
+  Bindings: Env;
+  Variables: { auth: AuthContext; requestId: string };
+}>(async (c, next) => {
+  const { authTime } = c.get('auth');
+  
+  if (!authTime) {
+    throw new AuthError('Recent authentication required', 403);
+  }
+  
+  const now = Math.floor(Date.now() / 1000);
+  const fiveMinutes = 5 * 60;
+  
+  if (now - authTime > fiveMinutes) {
+    throw new AuthError('Recent authentication required (auth too old)', 403);
+  }
+  
   await next();
 });

@@ -32,7 +32,7 @@ beforeAll(async () => {
       rules: await import('fs').then(fs => 
         fs.promises.readFile('../firestore.rules', 'utf8')
       ),
-      host: 'localhost',
+      host: '127.0.0.1',
       port: 8080,
     },
   });

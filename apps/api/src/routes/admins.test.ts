@@ -61,7 +61,7 @@ describe('Admin Routes - Last Super Admin Protection', () => {
       expect(admin).toBeTruthy();
 
       // Get all admins
-      const allAdmins = await queryFirestore({} as any, 'admins');
+      const allAdmins = (await queryFirestore({} as any, 'admins')) as Admin[];
       
       // Count Super Admins (excluding the one being deleted)
       const remainingSuperAdmins = allAdmins.filter((a: Admin) => 
@@ -107,7 +107,7 @@ describe('Admin Routes - Last Super Admin Protection', () => {
       (queryFirestore as any).mockResolvedValueOnce([superAdmin1, superAdmin2]);
 
       // Get all admins
-      const allAdmins = await queryFirestore({} as any, 'admins');
+      const allAdmins = (await queryFirestore({} as any, 'admins')) as Admin[];
       
       // Count Super Admins (excluding the one being deleted)
       const remainingSuperAdmins = allAdmins.filter((a: Admin) => 
@@ -148,7 +148,7 @@ describe('Admin Routes - Last Super Admin Protection', () => {
       (queryFirestore as any).mockResolvedValue([superAdmin]);
 
       // First request checks
-      const allAdmins1 = await queryFirestore({} as any, 'admins');
+      const allAdmins1 = (await queryFirestore({} as any, 'admins')) as Admin[];
       const remainingSuperAdmins1 = allAdmins1.filter((a: Admin) => 
         a.capabilities.includes(CAPABILITIES.ADMIN_MANAGE) && 
         a.status === 'ACTIVE' &&
@@ -156,7 +156,7 @@ describe('Admin Routes - Last Super Admin Protection', () => {
       );
 
       // Second request checks (before first completes)
-      const allAdmins2 = await queryFirestore({} as any, 'admins');
+      const allAdmins2 = (await queryFirestore({} as any, 'admins')) as Admin[];
       const remainingSuperAdmins2 = allAdmins2.filter((a: Admin) => 
         a.capabilities.includes(CAPABILITIES.ADMIN_MANAGE) && 
         a.status === 'ACTIVE' &&
@@ -201,7 +201,7 @@ describe('Admin Routes - Last Super Admin Protection', () => {
       (queryFirestore as any).mockResolvedValueOnce([activeAdmin, disabledAdmin]);
 
       // Get all admins
-      const allAdmins = await queryFirestore({} as any, 'admins');
+      const allAdmins = (await queryFirestore({} as any, 'admins')) as Admin[];
       
       // Count Super Admins (excluding the one being deleted)
       const remainingSuperAdmins = allAdmins.filter((a: Admin) => 
@@ -216,6 +216,79 @@ describe('Admin Routes - Last Super Admin Protection', () => {
       // Deletion should be prevented
       const shouldPreventDeletion = remainingSuperAdmins.length === 0;
       expect(shouldPreventDeletion).toBe(true);
+    });
+  });
+
+  describe('PATCH /admins/:uid - Last active admin disable protection', () => {
+    it('should prevent disabling the last active admin with ADMIN_MANAGE', async () => {
+      const activeAdmin: Admin = {
+        uid: 'admin-1',
+        email: 'active@example.com',
+        role: 'SUPER_ADMIN',
+        capabilities: [CAPABILITIES.ADMIN_MANAGE],
+        status: 'ACTIVE',
+        createdAt: new Date().toISOString(),
+        version: 1,
+      };
+
+      mockFirestoreData.set('admins/admin-1', activeAdmin);
+
+      // Explicitly stub queryFirestore to avoid pollution from persistent
+      // mockResolvedValue set in the DELETE describe block.
+      (queryFirestore as any).mockResolvedValueOnce([activeAdmin]);
+
+      const allAdmins = (await queryFirestore({} as any, 'admins')) as Admin[];
+      const remainingActiveManageAdmins = allAdmins.filter(
+        (a) =>
+          a.capabilities.includes(CAPABILITIES.ADMIN_MANAGE) &&
+          a.status === 'ACTIVE' &&
+          a.uid !== 'admin-1'
+      );
+
+      expect(remainingActiveManageAdmins.length).toBe(0);
+      const shouldPreventDisable = remainingActiveManageAdmins.length === 0;
+      expect(shouldPreventDisable).toBe(true);
+    });
+
+    it('should allow disabling when another active ADMIN_MANAGE admin remains', async () => {
+      const activeAdmin1: Admin = {
+        uid: 'admin-1',
+        email: 'active1@example.com',
+        role: 'SUPER_ADMIN',
+        capabilities: [CAPABILITIES.ADMIN_MANAGE],
+        status: 'ACTIVE',
+        createdAt: new Date().toISOString(),
+        version: 1,
+      };
+
+      const activeAdmin2: Admin = {
+        uid: 'admin-2',
+        email: 'active2@example.com',
+        role: 'SUPER_ADMIN',
+        capabilities: [CAPABILITIES.ADMIN_MANAGE],
+        status: 'ACTIVE',
+        createdAt: new Date().toISOString(),
+        version: 1,
+      };
+
+      mockFirestoreData.set('admins/admin-1', activeAdmin1);
+      mockFirestoreData.set('admins/admin-2', activeAdmin2);
+
+      // Explicitly stub queryFirestore to avoid pollution from persistent
+      // mockResolvedValue set in the DELETE describe block.
+      (queryFirestore as any).mockResolvedValueOnce([activeAdmin1, activeAdmin2]);
+
+      const allAdmins = (await queryFirestore({} as any, 'admins')) as Admin[];
+      const remainingActiveManageAdmins = allAdmins.filter(
+        (a) =>
+          a.capabilities.includes(CAPABILITIES.ADMIN_MANAGE) &&
+          a.status === 'ACTIVE' &&
+          a.uid !== 'admin-1'
+      );
+
+      expect(remainingActiveManageAdmins.length).toBe(1);
+      const shouldAllowDisable = remainingActiveManageAdmins.length > 0;
+      expect(shouldAllowDisable).toBe(true);
     });
   });
 

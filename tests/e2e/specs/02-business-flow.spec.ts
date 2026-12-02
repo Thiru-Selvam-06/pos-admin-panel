@@ -3,7 +3,6 @@
  */
 
 import { test, expect } from '../fixtures/auth';
-import { generateId } from '../../../packages/shared/dist/index.js';
 
 test.describe('Business Management', () => {
   const testBusiness = {

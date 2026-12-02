@@ -7,8 +7,9 @@ import { Hono } from 'hono';
 import type { Env } from '../index';
 import type { AuthContext } from '../middleware/auth';
 import { requireCapability } from '../middleware/require-capability';
+import { requireRecentAuth } from '../middleware/auth';
 import { CAPABILITIES, computeSubscriptionState } from '@pos-admin/shared';
-import type { Subscription, Plan, PlanVersion } from '@pos-admin/shared';
+import type { Subscription, Plan, PlanVersion, Business } from '@pos-admin/shared';
 import {
   validateBody,
   validateParams,
@@ -16,8 +17,16 @@ import {
   suspendSubscriptionSchema,
   idParamSchema,
 } from '../utils/validation';
-import { getFirestoreDoc, setFirestoreDoc } from '../services/firestore';
-import { NotFoundError } from '../utils/errors';
+import {
+  getFirestoreDoc,
+  setFirestoreDoc,
+  patchFirestoreDoc,
+  beginTransaction,
+  commitTransaction,
+  rollbackTransaction,
+  toFirestoreFields,
+} from '../services/firestore';
+import { NotFoundError, ConflictError } from '../utils/errors';
 
 export const subscriptionRoutes = new Hono<{
   Bindings: Env;
@@ -82,6 +91,13 @@ subscriptionRoutes.post('/:businessId/assign', requireCapability(CAPABILITIES.SU
   
   // Get or create subscription
   let subscription = await getFirestoreDoc<Subscription>(c.env, `subscriptions/${businessId}`);
+  const isNewSubscription = !subscription;
+  
+  // Get business to check trialUsed
+  const business = await getFirestoreDoc<Business>(c.env, `businesses/${businessId}`);
+  if (!business) {
+    throw new NotFoundError('Business', businessId);
+  }
   
   const now = new Date().toISOString();
   if (subscription) {
@@ -92,9 +108,16 @@ subscriptionRoutes.post('/:businessId/assign', requireCapability(CAPABILITIES.SU
       planVersion: body.planVersion,
     };
   } else {
-    // Create new subscription with trial
+    // Create new subscription with trial (7 days, once per business)
+    if (business.trialUsed) {
+      throw new ConflictError('Trial already used for this business', {
+        businessId,
+        trialUsed: true,
+      });
+    }
+    
     const trialEndsAt = new Date();
-    trialEndsAt.setDate(trialEndsAt.getDate() + 14); // 14-day trial
+    trialEndsAt.setDate(trialEndsAt.getDate() + 7); // 7-day trial
     
     subscription = {
       businessId,
@@ -106,7 +129,37 @@ subscriptionRoutes.post('/:businessId/assign', requireCapability(CAPABILITIES.SU
     };
   }
   
-  await setFirestoreDoc(c.env, `subscriptions/${businessId}`, subscription);
+  // Write subscription + mark trialUsed atomically via Firestore transaction
+  const txId = await beginTransaction(c.env);
+  try {
+    const writes: Array<{
+      update?: { name: string; fields: any };
+      delete?: { name: string };
+      transform?: { name: string; fieldUpdates: any[] };
+    }> = [
+      {
+        update: {
+          name: `projects/${c.env.FIREBASE_PROJECT_ID}/databases/(default)/documents/subscriptions/${businessId}`,
+          fields: toFirestoreFields(subscription),
+        },
+      },
+    ];
+    
+    // If this is a new subscription, mark business trialUsed = true
+    if (isNewSubscription) {
+      writes.push({
+        update: {
+          name: `projects/${c.env.FIREBASE_PROJECT_ID}/databases/(default)/documents/businesses/${businessId}`,
+          fields: toFirestoreFields({ ...business, trialUsed: true }),
+        },
+      });
+    }
+    
+    await commitTransaction(c.env, txId, writes);
+  } catch (error) {
+    await rollbackTransaction(c.env, txId);
+    throw error;
+  }
   
   // Update stats/subIndex with field-path write for the specific businessId
   await updateSubIndex(c.env, businessId, subscription);
@@ -222,9 +275,9 @@ subscriptionRoutes.post('/:businessId/resume', requireCapability(CAPABILITIES.SU
 
 /**
  * Helper: Update stats/subIndex with field-path write
+ * Updates only subIndex.{businessId} to avoid read-modify-write contention
  */
 async function updateSubIndex(env: Env, businessId: string, subscription: Subscription): Promise<void> {
-  // Field-path update to avoid contention
   const indexEntry = {
     planId: subscription.planId,
     planVersion: subscription.planVersion,
@@ -232,13 +285,15 @@ async function updateSubIndex(env: Env, businessId: string, subscription: Subscr
     paidUntil: subscription.paidUntil,
     adminOverride: subscription.adminOverride,
   };
-  
-  // Note: This should use FieldPath in production Firestore SDK
-  // For REST API, we update the entire subIndex map
-  const subIndex = await getFirestoreDoc<Record<string, any>>(env, 'stats/subIndex') || {};
-  subIndex[businessId] = indexEntry;
-  
-  await setFirestoreDoc(env, 'stats/subIndex', subIndex);
+
+  await patchFirestoreDoc(
+    env,
+    'stats/subIndex',
+    {
+      [businessId]: indexEntry,
+    },
+    [`subIndex.${businessId}`]
+  );
 }
 
 /**
@@ -253,7 +308,8 @@ async function logAudit(
 ): Promise<void> {
   const { admin } = c.get('auth');
   const requestId = c.get('requestId');
-  
+  const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown';
+
   const logId = `${Date.now()}_${Math.random().toString(36).substring(7)}`;
   const auditLog = {
     logId,
@@ -262,9 +318,10 @@ async function logAudit(
     target,
     before,
     after,
+    ip,
     requestId,
     createdAt: new Date().toISOString(),
   };
-  
+
   await setFirestoreDoc(c.env, `audit_logs/${logId}`, auditLog);
 }

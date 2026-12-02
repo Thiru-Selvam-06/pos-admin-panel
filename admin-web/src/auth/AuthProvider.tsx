@@ -9,6 +9,8 @@ import {
 } from 'firebase/auth';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { auth } from '../lib/firebase';
+import { apiClient, ApiClientError } from '../lib/api-client';
+import type { Admin } from '@pos-admin/shared';
 
 type AuthStatus = 'loading' | 'signed-out' | 'denied' | 'ready';
 
@@ -16,6 +18,7 @@ interface AuthContextValue {
   status: AuthStatus;
   email: string;
   isAdmin: boolean;
+  admin: Admin | null;
   error: string | null;
   signIn: (email: string, password: string) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
@@ -31,12 +34,14 @@ function authError(error: unknown): string {
 export function AuthProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const [user, setUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [admin, setAdmin] = useState<Admin | null>(null);
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [error, setError] = useState<string | null>(null);
 
   const refreshClaims = useCallback(async (current: User | null) => {
     if (!current) {
       setIsAdmin(false);
+      setAdmin(null);
       setStatus('signed-out');
       return;
     }
@@ -44,9 +49,31 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
       const token = await getIdTokenResult(current, true);
       const allowed = token.claims['admin'] === true;
       setIsAdmin(allowed);
-      setStatus(allowed ? 'ready' : 'denied');
+      
+      if (allowed) {
+        // Fetch admin info from API
+        try {
+          const adminInfo = await apiClient.getMe();
+          setAdmin(adminInfo);
+          setStatus('ready');
+        } catch (apiError) {
+          if (apiError instanceof ApiClientError && apiError.code === 'UNAUTHENTICATED') {
+            // Redirect to login if unauthenticated
+            setIsAdmin(false);
+            setAdmin(null);
+            setStatus('signed-out');
+          } else {
+            // Other errors - still consider admin but without full info
+            setStatus('ready');
+          }
+        }
+      } else {
+        setAdmin(null);
+        setStatus('denied');
+      }
     } catch {
       setIsAdmin(false);
+      setAdmin(null);
       setStatus('denied');
     }
   }, []);
@@ -80,6 +107,7 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
     await signOut(auth);
     setUser(null);
     setIsAdmin(false);
+    setAdmin(null);
     setStatus('signed-out');
   }, []);
 
@@ -87,11 +115,12 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
     status,
     email: user?.email ?? user?.phoneNumber ?? '',
     isAdmin,
+    admin,
     error,
     signIn,
     signInWithGoogle,
     signOut: signOutUser,
-  }), [status, user, isAdmin, error, signIn, signInWithGoogle, signOutUser]);
+  }), [status, user, isAdmin, admin, error, signIn, signInWithGoogle, signOutUser]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

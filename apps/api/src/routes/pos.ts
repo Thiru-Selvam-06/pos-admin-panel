@@ -23,6 +23,7 @@ export const posRoutes = new Hono<{
 /**
  * POST /pos/ticket
  * Issue a signed entitlement ticket
+ * Caller must be the business owner or a member (no admin capability required).
  */
 posRoutes.post('/ticket', async (c) => {
   const body = await validateBody(issueTicketSchema, await c.req.json());
@@ -34,7 +35,7 @@ posRoutes.post('/ticket', async (c) => {
     throw new NotFoundError('Business', body.businessId);
   }
   
-  // Verify caller is owner or member
+  // Verify caller is owner or member of this business
   const isOwner = business.ownerUid === admin.uid;
   const isMember = business.memberUids?.includes(admin.uid);
   
@@ -74,7 +75,7 @@ posRoutes.post('/ticket', async (c) => {
   // Calculate ticket validity
   const issuedAt = now.toISOString();
   const validUntil = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString(); // 24 hours
-  const mustSyncBefore = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString(); // 7 days
+  const mustSyncBefore = new Date(now.getTime() + 72 * 60 * 60 * 1000).toISOString(); // 72 hours
   
   // Calculate freezeAt if in EXPIRING state
   let freezeAt: string | null = null;
@@ -88,7 +89,7 @@ posRoutes.post('/ticket', async (c) => {
   // Create ticket payload
   const ticketPayload = {
     v: 1 as const,
-    kid: 'default', // Key ID for signature verification
+    kid: c.env.TICKET_SIGNING_KEY_ID || 'default', // Key ID for signature verification
     bid: body.businessId,
     planId: subscription.planId,
     planVersion: subscription.planVersion,

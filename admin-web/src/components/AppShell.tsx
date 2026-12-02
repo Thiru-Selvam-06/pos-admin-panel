@@ -7,6 +7,9 @@ const NAV: { id: PageId; label: string; icon: string }[] = [
   { id: 'subscriptions', label: 'Subscriptions', icon: '◈' },
   { id: 'payments', label: 'Payments', icon: '▤' },
   { id: 'activity', label: 'Activity', icon: '◷' },
+  { id: 'admin-management', label: 'Admins', icon: '◑' },
+  { id: 'plan-editor', label: 'Plans', icon: '◇' },
+  { id: 'audit-logs', label: 'Audit logs', icon: '◰' },
 ];
 
 export function AppShell({

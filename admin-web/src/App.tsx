@@ -6,6 +6,9 @@ import { Businesses } from './pages/Businesses';
 import { Subscriptions } from './pages/Subscriptions';
 import { Payments } from './pages/Payments';
 import { Activity } from './pages/Activity';
+import { AdminManagement } from './pages/AdminManagement';
+import { PlanEditor } from './pages/PlanEditor';
+import { AuditLogs } from './pages/AuditLogs';
 import { Login } from './pages/Login';
 import type { PageId } from './lib/types';
 
@@ -15,6 +18,9 @@ const PAGE_BY_PATH: Record<string, PageId> = {
   '/subscriptions': 'subscriptions',
   '/payments': 'payments',
   '/activity': 'activity',
+  '/admin-management': 'admin-management',
+  '/plan-editor': 'plan-editor',
+  '/audit-logs': 'audit-logs',
 };
 
 function LoadingScreen(): React.JSX.Element {
@@ -76,6 +82,9 @@ export function App(): React.JSX.Element {
           <Route path="subscriptions" element={<Subscriptions />} />
           <Route path="payments" element={<Payments />} />
           <Route path="activity" element={<Activity />} />
+          <Route path="admin-management" element={<AdminManagement />} />
+          <Route path="plan-editor" element={<PlanEditor />} />
+          <Route path="audit-logs" element={<AuditLogs />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

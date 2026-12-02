@@ -30,7 +30,9 @@ export interface Env {
   FIREBASE_SERVICE_ACCOUNT_JSON: string;
   FIREBASE_PROJECT_ID: string;
   FIREBASE_IDENTITY_PROJECT_ID: string;
+  FIREBASE_API_KEY: string;
   TICKET_SIGNING_PRIVATE_KEY_JWK: string;
+  TICKET_SIGNING_KEY_ID: string;
   CACHE?: KVNamespace;
   RATE_LIMITER?: DurableObjectNamespace;
 }

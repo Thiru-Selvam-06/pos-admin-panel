@@ -159,6 +159,117 @@ export async function queryFirestore<T>(
 }
 
 /**
+ * Begin a Firestore transaction via REST API
+ */
+export async function beginTransaction(env: Env): Promise<string> {
+  const accessToken = await getAccessToken(env);
+  const url = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents:beginTransaction`;
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error(`Firestore beginTransaction failed: ${response.statusText}`);
+  }
+
+  const data = await response.json() as { transaction: string };
+  return data.transaction;
+}
+
+/**
+ * Commit a Firestore transaction atomically via REST API
+ * All writes in the batch succeed or none do.
+ */
+export async function commitTransaction(
+  env: Env,
+  transactionId: string,
+  writes: Array<{
+    update?: { name: string; fields: any };
+    delete?: { name: string };
+    transform?: { name: string; fieldUpdates: any[] };
+  }>
+): Promise<void> {
+  const accessToken = await getAccessToken(env);
+  const url = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents:commit`;
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      transaction: transactionId,
+      writes,
+    }),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Firestore commit failed: ${response.statusText}`);
+  }
+}
+
+/**
+ * Rollback a Firestore transaction
+ */
+export async function rollbackTransaction(env: Env, transactionId: string): Promise<void> {
+  const accessToken = await getAccessToken(env);
+  const url = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents:rollback`;
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      transaction: transactionId,
+    }),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Firestore rollback failed: ${response.statusText}`);
+  }
+}
+
+/**
+ * Patch a Firestore document using field masks (updateMask.fieldPaths).
+ * Only the specified fields are updated, avoiding read-modify-write contention.
+ */
+export async function patchFirestoreDoc(
+  env: Env,
+  documentPath: string,
+  data: any,
+  fieldPaths: string[]
+): Promise<void> {
+  const accessToken = await getAccessToken(env);
+  const mask = fieldPaths.map((fp) => `updateMask.fieldPaths=${encodeURIComponent(fp)}`).join('&');
+  const url = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${documentPath}?${mask}`;
+
+  const firestoreDoc = {
+    fields: toFirestoreFields(data),
+  };
+
+  const response = await fetch(url, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(firestoreDoc),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Firestore patch failed: ${response.statusText}`);
+  }
+}
+
+/**
  * Create or update Firestore document
  */
 export async function setFirestoreDoc(
@@ -170,7 +281,7 @@ export async function setFirestoreDoc(
   const url = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${documentPath}`;
 
   const firestoreDoc = {
-    fields: objectToFirestoreFields(data),
+    fields: toFirestoreFields(data),
   };
 
   const response = await fetch(url, {
@@ -251,9 +362,9 @@ function firestoreValueToNative(value: any): any {
 }
 
 /**
- * Convert plain object to Firestore fields
+ * Convert plain object to Firestore fields (public for transaction usage)
  */
-function objectToFirestoreFields(obj: any): any {
+export function toFirestoreFields(obj: any): any {
   const fields: any = {};
   for (const [key, value] of Object.entries(obj)) {
     fields[key] = objectToFirestoreValue(value);
@@ -283,7 +394,7 @@ function objectToFirestoreValue(value: any): any {
   if (typeof value === 'object') {
     return {
       mapValue: {
-        fields: objectToFirestoreFields(value),
+        fields: toFirestoreFields(value),
       },
     };
   }

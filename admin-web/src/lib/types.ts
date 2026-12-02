@@ -1,4 +1,4 @@
-export type PageId = 'dashboard' | 'businesses' | 'subscriptions' | 'payments' | 'activity';
+export type PageId = 'dashboard' | 'businesses' | 'subscriptions' | 'payments' | 'activity' | 'admin-management' | 'plan-editor' | 'audit-logs';
 
 /** A row returned by an admin callable. Field names come from Firestore, so reads stay defensive. */
 export interface AdminRow {

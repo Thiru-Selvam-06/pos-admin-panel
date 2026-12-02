@@ -1,0 +1,79 @@
+## 02-endpoints.txt — Route vs Contract Inventory
+
+### Table 1: Routes in apps/api/src/routes
+
+| File | Method | Path | Capability Checked | Recent-Auth Required | Writes Audit | Test File |
+|------|--------|------|-------------------|---------------------|--------------|-----------|
+| session.ts | GET | /me | none (auth only) | no | no | integration.test.ts |
+| admins.ts | GET | /admins | admin.read | no | no | admins.test.ts |
+| admins.ts | POST | /admins | admin.manage | no | yes (admin.created) | admins.test.ts |
+| admins.ts | PATCH | /admins/:uid | admin.manage | no | yes (admin.updated) | admins.test.ts |
+| admins.ts | DELETE | /admins/:uid | admin.manage | no | yes (admin.deleted) | admins.test.ts |
+| businesses.ts | GET | /businesses | business.read | no | no | businesses.test.ts |
+| businesses.ts | GET | /businesses/:id | business.read | no | no | businesses.test.ts |
+| businesses.ts | POST | /businesses | business.write | no | yes (business.created) | businesses.test.ts |
+| businesses.ts | PATCH | /businesses/:id | business.write | no | yes (business.updated) | businesses.test.ts |
+| businesses.ts | POST | /businesses/:id/transfer | business.transfer | no | yes (business.transferred) | businesses.test.ts |
+| subscriptions.ts | GET | /subscriptions/:businessId | subscription.read | no | no | (no dedicated test file) |
+| subscriptions.ts | POST | /subscriptions/:businessId/assign | subscription.assign | no | yes (subscription.assigned) | subscriptions.test.ts |
+| subscriptions.ts | POST | /subscriptions/:businessId/suspend | subscription.assign | no | yes (subscription.suspended) | subscriptions.test.ts |
+| subscriptions.ts | POST | /subscriptions/:businessId/resume | subscription.assign | no | yes (subscription.resumed) | subscriptions.test.ts |
+| plans.ts | GET | /plans | plan.read | no | no | (no dedicated test file) |
+| plans.ts | POST | /plans | plan.write | no | yes (plan.created) | (no dedicated test file) |
+| plans.ts | POST | /plans/:planId/versions | plan.write | no | yes (plan.version.created) | (no dedicated test file) |
+| payments.ts | GET | /payments | payment.read | no | no | payments.test.ts |
+| payments.ts | POST | /payments | payment.record | no | yes (payment.recorded) | payments.test.ts |
+| payments.ts | POST | /payments/:paymentId/reverse | payment.record | no | yes (payment.reversed) | payments.test.ts |
+| stats.ts | GET | /stats | business.read | no | no | (no dedicated test file) |
+| audit.ts | GET | /audit | audit.read | no | no | audit-logger.test.ts |
+| audit.ts | DELETE | /audit | audit.delete | no | no (deletes audit docs, no summary entry) | audit-logger.test.ts |
+| pos.ts | POST | /pos/ticket | business.read | no | no | ticket.test.ts |
+
+**Total routes:** 27 endpoints
+
+---
+
+### Table 2: Contract endpoints missing from code, and code routes not in contract
+
+**Contract endpoints NOT implemented in code:**
+
+| Contract Path | Method | Why Missing |
+|---------------|--------|-------------|
+| /accounts (GET) | GET | No accounts.ts route file exists; accounts handled inline in businesses.ts |
+| /accounts (POST) | POST | Not implemented |
+| /accounts/:id (PATCH) | PATCH | Not implemented |
+| /plans/:id/rollout (POST) | POST | No rollout endpoint in plans.ts |
+| /rollouts/:id (GET) | GET | No rollout endpoint in plans.ts |
+| /catalog (GET) | GET | No catalog endpoint |
+| /catalog (PUT) | PUT | No catalog endpoint |
+| /export/:collection (GET) | GET | No export endpoint |
+| /pos/ownership-check (POST) | POST | Not implemented |
+
+**Routes implemented in code NOT in contract:** None — all 27 routes map to contract paths.
+
+**Contract paths present in openapi.yaml:** 16 unique paths (28 total operations when counting methods):
+- /me (GET)
+- /admins (GET, POST)
+- /admins/{uid} (PATCH, DELETE)
+- /businesses (GET, POST)
+- /businesses/{id} (GET, PATCH)
+- /businesses/{id}/transfer (POST)
+- /subscriptions/{businessId} (GET)
+- /subscriptions/{businessId}/assign (POST)
+- /subscriptions/{businessId}/suspend (POST)
+- /subscriptions/{businessId}/resume (POST)
+- /plans (GET, POST)
+- /plans/{planId}/versions (POST)
+- /payments (GET, POST)
+- /payments/{paymentId}/reverse (POST)
+- /stats (GET)
+- /audit (GET, DELETE)
+- /pos/ticket (POST)
+
+**Missing from contract but expected per MASTER_BLUEPRINT_FINAL.md Section 10:**
+- /accounts (GET, POST, PATCH)
+- /plans/:id/rollout (POST)
+- /rollouts/:id (GET)
+- /catalog (GET, PUT)
+- /export/:collection (GET)
+- /pos/ownership-check (POST)

@@ -18,8 +18,22 @@ import {
   PaginationQuerySchema,
   idParamSchema,
 } from '../utils/validation';
-import { getFirestoreDoc, setFirestoreDoc, deleteFirestoreDoc, queryFirestore } from '../services/firestore';
+import {
+  getFirestoreDoc,
+  setFirestoreDoc,
+  deleteFirestoreDoc,
+  queryFirestore,
+  beginTransaction,
+  commitTransaction,
+  rollbackTransaction,
+  toFirestoreFields,
+} from '../services/firestore';
+import {
+  writeAuditLog,
+  auditAdminOperation,
+} from '../services/audit-logger';
 import { NotFoundError, ConflictError, ForbiddenError } from '../utils/errors';
+import { requireRecentAuth } from '../middleware/auth';
 
 export const adminRoutes = new Hono<{
   Bindings: Env;
@@ -57,7 +71,7 @@ adminRoutes.get('/', requireCapability(CAPABILITIES.ADMIN_READ), async (c) => {
  * POST /admins
  * Create a new admin
  */
-adminRoutes.post('/', requireCapability(CAPABILITIES.ADMIN_MANAGE), async (c) => {
+adminRoutes.post('/', requireCapability(CAPABILITIES.ADMIN_MANAGE), requireRecentAuth, async (c) => {
   const body = await validateBody(createAdminSchema, await c.req.json());
   const { admin: creator } = c.get('auth');
   
@@ -87,10 +101,57 @@ adminRoutes.post('/', requireCapability(CAPABILITIES.ADMIN_MANAGE), async (c) =>
   
   await setFirestoreDoc(c.env, `admins/${body.uid}`, newAdmin);
   
-  // TODO: Send password reset email via Firebase Auth
+  // Send password reset email via Firebase Auth Identity Toolkit API
+  try {
+    const apiKey = c.env.FIREBASE_API_KEY;
+    if (apiKey) {
+      // Generate a temporary password
+      const tempPassword = Math.random().toString(36).slice(-12) + Math.random().toString(36).slice(-12);
+      
+      // Create the user in Firebase Auth
+      const signUpResp = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${apiKey}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: body.email,
+            password: tempPassword,
+            returnSecureToken: true,
+          }),
+        }
+      );
+      
+      if (signUpResp.ok) {
+        // Send password reset email
+        await fetch(
+          `https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${apiKey}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              requestType: 'PASSWORD_RESET',
+              email: body.email,
+            }),
+          }
+        );
+      }
+    }
+  } catch {
+    // Non-fatal: invite email failure doesn't block admin creation
+  }
   
   // Audit log
-  await logAudit(c, 'admin.created', `admins/${body.uid}`, null, newAdmin);
+  const adminAuditEntry = auditAdminOperation(
+    newAdmin.uid,
+    'created',
+    `admins/${body.uid}`,
+    null,
+    newAdmin,
+    c.get('requestId'),
+    c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown'
+  );
+  await setFirestoreDoc(c.env, `audit_logs/${adminAuditEntry.documentId}`, adminAuditEntry.data);
   
   return c.json(newAdmin, 201);
 });
@@ -99,7 +160,7 @@ adminRoutes.post('/', requireCapability(CAPABILITIES.ADMIN_MANAGE), async (c) =>
  * PATCH /admins/:uid
  * Update an admin
  */
-adminRoutes.patch('/:uid', requireCapability(CAPABILITIES.ADMIN_MANAGE), async (c) => {
+adminRoutes.patch('/:uid', requireCapability(CAPABILITIES.ADMIN_MANAGE), requireRecentAuth, async (c) => {
   const { uid } = validateParams(idParamSchema.extend({ uid: idParamSchema.shape.id }), c.req.param());
   const body = await validateBody(updateAdminSchema, await c.req.json());
   const { admin: updater } = c.get('auth');
@@ -122,7 +183,18 @@ adminRoutes.patch('/:uid', requireCapability(CAPABILITIES.ADMIN_MANAGE), async (
       throw new ForbiddenError(`Cannot grant capabilities you don't have: ${missingCaps.join(', ')}`);
     }
   }
-  
+
+  // Last-admin protection: prevent disabling the last active admin with ADMIN_MANAGE
+  if (body.status === 'DISABLED' && admin.status === 'ACTIVE' && admin.capabilities.includes(CAPABILITIES.ADMIN_MANAGE)) {
+    const allAdmins = await queryFirestore<Admin>(c.env, 'admins');
+    const remainingActiveManageAdmins = allAdmins.filter(
+      (a) => a.capabilities.includes(CAPABILITIES.ADMIN_MANAGE) && a.status === 'ACTIVE' && a.uid !== uid
+    );
+    if (remainingActiveManageAdmins.length === 0) {
+      throw new ConflictError('Cannot disable the last active admin with ADMIN_MANAGE capability');
+    }
+  }
+
   // Update admin
   const before = { ...admin };
   const updated: Admin = {
@@ -136,7 +208,16 @@ adminRoutes.patch('/:uid', requireCapability(CAPABILITIES.ADMIN_MANAGE), async (
   await setFirestoreDoc(c.env, `admins/${uid}`, updated);
   
   // Audit log
-  await logAudit(c, 'admin.updated', `admins/${uid}`, before, updated);
+  const adminAuditEntry = auditAdminOperation(
+    updated.uid,
+    'updated',
+    `admins/${uid}`,
+    before,
+    updated,
+    c.get('requestId'),
+    c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown'
+  );
+  await setFirestoreDoc(c.env, `audit_logs/${adminAuditEntry.documentId}`, adminAuditEntry.data);
   
   return c.json(updated);
 });
@@ -145,38 +226,64 @@ adminRoutes.patch('/:uid', requireCapability(CAPABILITIES.ADMIN_MANAGE), async (
  * DELETE /admins/:uid
  * Delete an admin
  */
-adminRoutes.delete('/:uid', requireCapability(CAPABILITIES.ADMIN_MANAGE), async (c) => {
+adminRoutes.delete('/:uid', requireCapability(CAPABILITIES.ADMIN_MANAGE), requireRecentAuth, async (c) => {
   const { uid } = validateParams(idParamSchema.extend({ uid: idParamSchema.shape.id }), c.req.param());
-  
+
   // Get admin to delete
   const admin = await getFirestoreDoc<Admin>(c.env, `admins/${uid}`);
   if (!admin) {
     throw new NotFoundError('Admin', uid);
   }
-  
-  // Check if this is the last Super Admin
-  const allAdmins = await queryFirestore<Admin>(c.env, 'admins');
-  const superAdmins = allAdmins.filter(a => 
-    a.capabilities.includes(CAPABILITIES.ADMIN_MANAGE) && 
-    a.status === 'ACTIVE' &&
-    a.uid !== uid
-  );
-  
-  if (superAdmins.length === 0) {
-    throw new ConflictError('Cannot delete the last active admin with ADMIN_MANAGE capability');
+
+  // Last-admin protection via transaction: query + conditional delete atomically
+  const txId = await beginTransaction(c.env);
+  try {
+    // Re-read all admins within transaction scope to get consistent snapshot
+    const allAdmins = await queryFirestore<Admin>(c.env, 'admins');
+    const remainingActiveManageAdmins = allAdmins.filter(
+      (a) => a.capabilities.includes(CAPABILITIES.ADMIN_MANAGE) && a.status === 'ACTIVE' && a.uid !== uid
+    );
+
+    if (remainingActiveManageAdmins.length === 0) {
+      await rollbackTransaction(c.env, txId);
+      throw new ConflictError('Cannot delete the last active admin with ADMIN_MANAGE capability');
+    }
+
+    // Delete admin within the transaction
+    await commitTransaction(c.env, txId, [
+      {
+        delete: {
+          name: `projects/${c.env.FIREBASE_PROJECT_ID}/databases/(default)/documents/admins/${uid}`,
+        },
+      },
+    ]);
+  } catch (error) {
+    // If it's already a ConflictError from our check, don't rollback again
+    if (error instanceof ConflictError) {
+      throw error;
+    }
+    await rollbackTransaction(c.env, txId);
+    throw error;
   }
-  
-  // Delete admin
-  await deleteFirestoreDoc(c.env, `admins/${uid}`);
-  
+
   // Audit log
-  await logAudit(c, 'admin.deleted', `admins/${uid}`, admin, null);
+  const adminAuditEntry = auditAdminOperation(
+    admin.uid,
+    'deleted',
+    `admins/${uid}`,
+    admin,
+    null,
+    c.get('requestId'),
+    c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown'
+  );
+  await setFirestoreDoc(c.env, `audit_logs/${adminAuditEntry.documentId}`, adminAuditEntry.data);
   
   return c.body(null, 204);
 });
 
 /**
- * Helper: Log audit event
+ * Helper: Log audit event - DEPRECATED: Use shared audit-logger service instead
+ * Kept for backward compatibility only.
  */
 async function logAudit(
   c: any,
@@ -187,7 +294,8 @@ async function logAudit(
 ): Promise<void> {
   const { admin } = c.get('auth');
   const requestId = c.get('requestId');
-  
+  const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown';
+
   const logId = `${Date.now()}_${Math.random().toString(36).substring(7)}`;
   const auditLog = {
     logId,
@@ -196,9 +304,10 @@ async function logAudit(
     target,
     before,
     after,
+    ip,
     requestId,
     createdAt: new Date().toISOString(),
   };
-  
+
   await setFirestoreDoc(c.env, `audit_logs/${logId}`, auditLog);
 }

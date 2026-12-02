@@ -395,6 +395,7 @@ describe('Integration Tests - End-to-End Flow', () => {
         PAID: 0,
         EXPIRING: 0,
         FROZEN: 0,
+        FREE: 0,
         total: 0,
       };
 

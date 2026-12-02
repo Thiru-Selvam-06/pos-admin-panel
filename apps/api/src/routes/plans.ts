@@ -143,7 +143,8 @@ async function logAudit(
 ): Promise<void> {
   const { admin } = c.get('auth');
   const requestId = c.get('requestId');
-  
+  const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown';
+
   const logId = `${Date.now()}_${Math.random().toString(36).substring(7)}`;
   const auditLog = {
     logId,
@@ -152,9 +153,10 @@ async function logAudit(
     target,
     before,
     after,
+    ip,
     requestId,
     createdAt: new Date().toISOString(),
   };
-  
+
   await setFirestoreDoc(c.env, `audit_logs/${logId}`, auditLog);
 }

@@ -19,6 +19,10 @@ async function generateKeyPair(): Promise<{ privateKeyJwk: JsonWebKey; publicKey
   const privateKeyJwk = await crypto.subtle.exportKey('jwk', keyPair.privateKey) as JsonWebKey;
   const publicKeyJwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey) as JsonWebKey;
 
+  // Add required alg field for ECDSA ES256 (required by Web Crypto API importKey)
+  privateKeyJwk.alg = 'ES256';
+  publicKeyJwk.alg = 'ES256';
+
   return { privateKeyJwk, publicKeyJwk };
 }
 

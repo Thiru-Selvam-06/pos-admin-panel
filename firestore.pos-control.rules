@@ -1,0 +1,88 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // -------------------------------------------------------------------------
+    // 0. GLOBAL SAFETY NET: Deny ALL client access by default.
+    // The Worker is the only door to this database. It authenticates with a
+    // service account (Admin SDK bypasses security rules), so clients never
+    // need direct read/write access.
+    // -------------------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. ADMIN DOCUMENTS (admins/{uid})
+    // Read/write only via Worker service account. Clients blocked by rule 0.
+    // -------------------------------------------------------------------------
+    match /admins/{uid} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. BUSINESSES (businesses/{id})
+    // -------------------------------------------------------------------------
+    match /businesses/{id} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. ACCOUNTS (accounts/{id})
+    // -------------------------------------------------------------------------
+    match /accounts/{id} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. SUBSCRIPTIONS (subscriptions/{businessId})
+    // -------------------------------------------------------------------------
+    match /subscriptions/{businessId} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. PLANS AND VERSIONS (plans/{planId} + plans/{planId}/versions/{n})
+    // -------------------------------------------------------------------------
+    match /plans/{planId} {
+      allow read, write: if false;
+    }
+    match /plans/{planId}/versions/{version} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. PAYMENTS (payments/{paymentId}) — append-only ledger
+    // -------------------------------------------------------------------------
+    match /payments/{paymentId} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. STATS (stats/subIndex, stats/revenue)
+    // -------------------------------------------------------------------------
+    match /stats/{statId} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. AUDIT LOGS (audit_logs/{logId}) — append-only
+    // -------------------------------------------------------------------------
+    match /audit_logs/{logId} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. ROLLOUTS (rollouts/{id})
+    // -------------------------------------------------------------------------
+    match /rollouts/{id} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. CATALOG (catalog/current)
+    // -------------------------------------------------------------------------
+    match /catalog/{docId} {
+      allow read, write: if false;
+    }
+  }
+}

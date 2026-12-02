@@ -1,2 +1,1848 @@
-<testsuites id="" name="" tests="0" failures="0" skipped="0" errors="0" time="3.204267">
+<testsuites id="" name="" tests="44" failures="1" skipped="0" errors="43" time="231.669055">
+<testsuite name="01-auth.spec.ts" timestamp="2026-12-01T15:53:34.684Z" hostname="chromium" tests="6" failures="1" skipped="0" time="177.216" errors="5">
+<testcase name="Authentication › should login with valid credentials" classname="01-auth.spec.ts" time="32.535">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\01-auth-Authentication-should-login-with-valid-credentials-chromium\test-failed-1.png is missing
+Warning: attachment test-results\01-auth-Authentication-should-login-with-valid-credentials-chromium\video.webm is missing
+Warning: attachment test-results\01-auth-Authentication-should-login-with-valid-credentials-chromium\error-context.md is missing]]>
+</system-err>
+<error message="Test timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 01-auth.spec.ts:9:3 › Authentication › should login with valid credentials ──────────
+
+    Test timeout of 30000ms exceeded.
+
+    Error: page.fill: Test timeout of 30000ms exceeded.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+      12 |     // Fill login form
+      13 |     await page.fill('input[type="email"]', TEST_USERS.superAdmin.email);
+    > 14 |     await page.fill('input[type="password"]', TEST_USERS.superAdmin.password);
+         |                ^
+      15 |     
+      16 |     // Submit
+      17 |     await page.click('button[type="submit"]');
+        at C:\Users\user\Desktop\source\tests\e2e\specs\01-auth.spec.ts:14:16
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\01-auth-Authentication-should-login-with-valid-credentials-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    ..\test-results\01-auth-Authentication-should-login-with-valid-credentials-chromium\video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\01-auth-Authentication-should-login-with-valid-credentials-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Authentication › should reject invalid credentials" classname="01-auth.spec.ts" time="32.693">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\01-auth-Authentication-should-reject-invalid-credentials-chromium\test-failed-1.png is missing
+Warning: attachment test-results\01-auth-Authentication-should-reject-invalid-credentials-chromium\video.webm is missing
+Warning: attachment test-results\01-auth-Authentication-should-reject-invalid-credentials-chromium\error-context.md is missing]]>
+</system-err>
+<error message="Test timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 01-auth.spec.ts:26:3 › Authentication › should reject invalid credentials ───────────
+
+    Test timeout of 30000ms exceeded.
+
+    Error: page.fill: Test timeout of 30000ms exceeded.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+      28 |
+      29 |     await page.fill('input[type="email"]', 'invalid@test.com');
+    > 30 |     await page.fill('input[type="password"]', 'wrongpassword');
+         |                ^
+      31 |     
+      32 |     await page.click('button[type="submit"]');
+      33 |
+        at C:\Users\user\Desktop\source\tests\e2e\specs\01-auth.spec.ts:30:16
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\01-auth-Authentication-should-reject-invalid-credentials-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    ..\test-results\01-auth-Authentication-should-reject-invalid-credentials-chromium\video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\01-auth-Authentication-should-reject-invalid-credentials-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Authentication › should logout successfully" classname="01-auth.spec.ts" time="31.128">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\01-auth-Authentication-should-logout-successfully-chromium\test-failed-1.png is missing
+Warning: attachment test-results\01-auth-Authentication-should-logout-successfully-chromium\error-context.md is missing]]>
+</system-err>
+<error message="Test timeout of 30000ms exceeded while setting up &quot;authenticatedPage&quot;." type="Error">
+<![CDATA[  [chromium] › 01-auth.spec.ts:39:3 › Authentication › should logout successfully ──────────────────
+
+    Test timeout of 30000ms exceeded while setting up "authenticatedPage".
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.authenticatedPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:53:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\01-auth-Authentication-should-logout-successfully-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\01-auth-Authentication-should-logout-successfully-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Authentication › should maintain session after page reload" classname="01-auth.spec.ts" time="31.053">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\01-auth-Authentication-sho-35191-n-session-after-page-reload-chromium\test-failed-1.png is missing
+Warning: attachment test-results\01-auth-Authentication-sho-35191-n-session-after-page-reload-chromium\error-context.md is missing]]>
+</system-err>
+<error message="Test timeout of 30000ms exceeded while setting up &quot;authenticatedPage&quot;." type="Error">
+<![CDATA[  [chromium] › 01-auth.spec.ts:50:3 › Authentication › should maintain session after page reload ───
+
+    Test timeout of 30000ms exceeded while setting up "authenticatedPage".
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.authenticatedPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:53:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\01-auth-Authentication-sho-35191-n-session-after-page-reload-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\01-auth-Authentication-sho-35191-n-session-after-page-reload-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Authentication › should refresh token before expiry" classname="01-auth.spec.ts" time="31.099">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\01-auth-Authentication-should-refresh-token-before-expiry-chromium\test-failed-1.png is missing
+Warning: attachment test-results\01-auth-Authentication-should-refresh-token-before-expiry-chromium\error-context.md is missing]]>
+</system-err>
+<error message="Test timeout of 30000ms exceeded while setting up &quot;authenticatedPage&quot;." type="Error">
+<![CDATA[  [chromium] › 01-auth.spec.ts:59:3 › Authentication › should refresh token before expiry ──────────
+
+    Test timeout of 30000ms exceeded while setting up "authenticatedPage".
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.authenticatedPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:53:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\01-auth-Authentication-should-refresh-token-before-expiry-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\01-auth-Authentication-should-refresh-token-before-expiry-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Authentication › should require authentication for protected routes" classname="01-auth.spec.ts" time="18.708">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\01-auth-Authentication-sho-f7f47-cation-for-protected-routes-chromium\test-failed-1.png is missing
+Warning: attachment test-results\01-auth-Authentication-sho-f7f47-cation-for-protected-routes-chromium\video.webm is missing
+Warning: attachment test-results\01-auth-Authentication-sho-f7f47-cation-for-protected-routes-chromium\error-context.md is missing]]>
+</system-err>
+<failure message="expect(page).toHaveURL(expected) failed" type="expect.toHaveURL">
+<![CDATA[  [chromium] › 01-auth.spec.ts:75:3 › Authentication › should require authentication for protected routes 
+
+    Error: expect(page).toHaveURL(expected) failed
+
+    Expected pattern: /login/
+    Received string:  "http://localhost:5173/dashboard"
+    Timeout: 5000ms
+
+    Call log:
+      - Expect "toHaveURL" with timeout 5000ms
+
+
+      78 |
+      79 |     // Should redirect to login
+    > 80 |     await expect(page).toHaveURL(/login/);
+         |                        ^
+      81 |   });
+      82 | });
+      83 |
+        at C:\Users\user\Desktop\source\tests\e2e\specs\01-auth.spec.ts:80:24
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\01-auth-Authentication-sho-f7f47-cation-for-protected-routes-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    ..\test-results\01-auth-Authentication-sho-f7f47-cation-for-protected-routes-chromium\video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\01-auth-Authentication-sho-f7f47-cation-for-protected-routes-chromium\error-context.md
+]]>
+</failure>
+</testcase>
+</testsuite>
+<testsuite name="02-business-flow.spec.ts" timestamp="2026-12-01T15:53:34.684Z" hostname="chromium" tests="8" failures="0" skipped="0" time="250.202" errors="8">
+<testcase name="Business Management › should create a new business" classname="02-business-flow.spec.ts" time="31.189">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\02-business-flow-Business--bad91-hould-create-a-new-business-chromium\test-failed-1.png is missing
+Warning: attachment test-results\02-business-flow-Business--bad91-hould-create-a-new-business-chromium\error-context.md is missing]]>
+</system-err>
+<error message="Test timeout of 30000ms exceeded while setting up &quot;superAdminPage&quot;." type="Error">
+<![CDATA[  [chromium] › 02-business-flow.spec.ts:14:3 › Business Management › should create a new business ──
+
+    Test timeout of 30000ms exceeded while setting up "superAdminPage".
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\02-business-flow-Business--bad91-hould-create-a-new-business-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\02-business-flow-Business--bad91-hould-create-a-new-business-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Business Management › should view business details" classname="02-business-flow.spec.ts" time="31.455">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\02-business-flow-Business--9c6c1-hould-view-business-details-chromium\test-failed-1.png is missing
+Warning: attachment test-results\02-business-flow-Business--9c6c1-hould-view-business-details-chromium\error-context.md is missing]]>
+</system-err>
+<error message="Test timeout of 30000ms exceeded while setting up &quot;superAdminPage&quot;." type="Error">
+<![CDATA[  [chromium] › 02-business-flow.spec.ts:35:3 › Business Management › should view business details ──
+
+    Test timeout of 30000ms exceeded while setting up "superAdminPage".
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\02-business-flow-Business--9c6c1-hould-view-business-details-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\02-business-flow-Business--9c6c1-hould-view-business-details-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Business Management › should update business name" classname="02-business-flow.spec.ts" time="30.949">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\02-business-flow-Business--fcef8-should-update-business-name-chromium\test-failed-1.png is missing
+Warning: attachment test-results\02-business-flow-Business--fcef8-should-update-business-name-chromium\error-context.md is missing]]>
+</system-err>
+<error message="Test timeout of 30000ms exceeded while setting up &quot;superAdminPage&quot;." type="Error">
+<![CDATA[  [chromium] › 02-business-flow.spec.ts:46:3 › Business Management › should update business name ───
+
+    Test timeout of 30000ms exceeded while setting up "superAdminPage".
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\02-business-flow-Business--fcef8-should-update-business-name-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\02-business-flow-Business--fcef8-should-update-business-name-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Business Management › should add member to business" classname="02-business-flow.spec.ts" time="31.301">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\02-business-flow-Business--2e528-ould-add-member-to-business-chromium\test-failed-1.png is missing
+Warning: attachment test-results\02-business-flow-Business--2e528-ould-add-member-to-business-chromium\error-context.md is missing]]>
+</system-err>
+<error message="Test timeout of 30000ms exceeded while setting up &quot;superAdminPage&quot;." type="Error">
+<![CDATA[  [chromium] › 02-business-flow.spec.ts:67:3 › Business Management › should add member to business ─
+
+    Test timeout of 30000ms exceeded while setting up "superAdminPage".
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\02-business-flow-Business--2e528-ould-add-member-to-business-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\02-business-flow-Business--2e528-ould-add-member-to-business-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Business Management › should transfer business ownership" classname="02-business-flow.spec.ts" time="31.324">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\02-business-flow-Business--c74a6-transfer-business-ownership-chromium\test-failed-1.png is missing
+Warning: attachment test-results\02-business-flow-Business--c74a6-transfer-business-ownership-chromium\error-context.md is missing]]>
+</system-err>
+<error message="Test timeout of 30000ms exceeded while setting up &quot;superAdminPage&quot;." type="Error">
+<![CDATA[  [chromium] › 02-business-flow.spec.ts:85:3 › Business Management › should transfer business ownership 
+
+    Test timeout of 30000ms exceeded while setting up "superAdminPage".
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\02-business-flow-Business--c74a6-transfer-business-ownership-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\02-business-flow-Business--c74a6-transfer-business-ownership-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Business Management › should suspend business" classname="02-business-flow.spec.ts" time="31.148">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\02-business-flow-Business-Management-should-suspend-business-chromium\test-failed-1.png is missing
+Warning: attachment test-results\02-business-flow-Business-Management-should-suspend-business-chromium\error-context.md is missing]]>
+</system-err>
+<error message="Test timeout of 30000ms exceeded while setting up &quot;superAdminPage&quot;." type="Error">
+<![CDATA[  [chromium] › 02-business-flow.spec.ts:117:3 › Business Management › should suspend business ──────
+
+    Test timeout of 30000ms exceeded while setting up "superAdminPage".
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\02-business-flow-Business-Management-should-suspend-business-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\02-business-flow-Business-Management-should-suspend-business-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Business Management › should filter businesses by status" classname="02-business-flow.spec.ts" time="31.3">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\02-business-flow-Business--40384-filter-businesses-by-status-chromium\test-failed-1.png is missing
+Warning: attachment test-results\02-business-flow-Business--40384-filter-businesses-by-status-chromium\error-context.md is missing]]>
+</system-err>
+<error message="Test timeout of 30000ms exceeded while setting up &quot;superAdminPage&quot;." type="Error">
+<![CDATA[  [chromium] › 02-business-flow.spec.ts:130:3 › Business Management › should filter businesses by status 
+
+    Test timeout of 30000ms exceeded while setting up "superAdminPage".
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\02-business-flow-Business--40384-filter-businesses-by-status-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\02-business-flow-Business--40384-filter-businesses-by-status-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Business Management › should paginate business list" classname="02-business-flow.spec.ts" time="31.536">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\02-business-flow-Business--0518f-ould-paginate-business-list-chromium\test-failed-1.png is missing
+Warning: attachment test-results\02-business-flow-Business--0518f-ould-paginate-business-list-chromium\error-context.md is missing]]>
+</system-err>
+<error message="Test timeout of 30000ms exceeded while setting up &quot;superAdminPage&quot;." type="Error">
+<![CDATA[  [chromium] › 02-business-flow.spec.ts:145:3 › Business Management › should paginate business list 
+
+    Test timeout of 30000ms exceeded while setting up "superAdminPage".
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\02-business-flow-Business--0518f-ould-paginate-business-list-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\02-business-flow-Business--0518f-ould-paginate-business-list-chromium\error-context.md
+]]>
+</error>
+</testcase>
+</testsuite>
+<testsuite name="03-subscription-flow.spec.ts" timestamp="2026-12-01T15:53:34.684Z" hostname="chromium" tests="4" failures="0" skipped="0" time="0.006" errors="4">
+<testcase name="Subscription Flow › should assign a plan to a business" classname="03-subscription-flow.spec.ts" time="0.002">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\03-subscription-flow-Subsc-6819a-assign-a-plan-to-a-business-chromium\test-failed-1.png is missing
+Warning: attachment test-results\03-subscription-flow-Subsc-6819a-assign-a-plan-to-a-business-chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 03-subscription-flow.spec.ts:52:3 › Subscription Flow › should assign a plan to a business 
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      19 |   let api: ApiHelper;
+      20 |
+    > 21 |   test.beforeAll(async ({ superAdminPage }) => {
+         |        ^
+      22 |     api = new ApiHelper(superAdminPage);
+      23 |     await api.ensureToken();
+      24 |
+        at C:\Users\user\Desktop\source\tests\e2e\specs\03-subscription-flow.spec.ts:21:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\03-subscription-flow-Subsc-6819a-assign-a-plan-to-a-business-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\03-subscription-flow-Subsc-6819a-assign-a-plan-to-a-business-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Subscription Flow › should suspend a subscription" classname="03-subscription-flow.spec.ts" time="0.002">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\03-subscription-flow-Subsc-fec7d-ould-suspend-a-subscription-chromium\test-failed-1.png is missing
+Warning: attachment test-results\03-subscription-flow-Subsc-fec7d-ould-suspend-a-subscription-chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 03-subscription-flow.spec.ts:65:3 › Subscription Flow › should suspend a subscription 
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      19 |   let api: ApiHelper;
+      20 |
+    > 21 |   test.beforeAll(async ({ superAdminPage }) => {
+         |        ^
+      22 |     api = new ApiHelper(superAdminPage);
+      23 |     await api.ensureToken();
+      24 |
+        at C:\Users\user\Desktop\source\tests\e2e\specs\03-subscription-flow.spec.ts:21:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\03-subscription-flow-Subsc-fec7d-ould-suspend-a-subscription-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\03-subscription-flow-Subsc-fec7d-ould-suspend-a-subscription-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Subscription Flow › should resume a suspended subscription" classname="03-subscription-flow.spec.ts" time="0.001">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\03-subscription-flow-Subsc-60a92-me-a-suspended-subscription-chromium\test-failed-1.png is missing
+Warning: attachment test-results\03-subscription-flow-Subsc-60a92-me-a-suspended-subscription-chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 03-subscription-flow.spec.ts:74:3 › Subscription Flow › should resume a suspended subscription 
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      19 |   let api: ApiHelper;
+      20 |
+    > 21 |   test.beforeAll(async ({ superAdminPage }) => {
+         |        ^
+      22 |     api = new ApiHelper(superAdminPage);
+      23 |     await api.ensureToken();
+      24 |
+        at C:\Users\user\Desktop\source\tests\e2e\specs\03-subscription-flow.spec.ts:21:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\03-subscription-flow-Subsc-60a92-me-a-suspended-subscription-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\03-subscription-flow-Subsc-60a92-me-a-suspended-subscription-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Subscription Flow › should show updated subscription counts on the dashboard" classname="03-subscription-flow.spec.ts" time="0.001">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\03-subscription-flow-Subsc-73d20-ion-counts-on-the-dashboard-chromium\test-failed-1.png is missing
+Warning: attachment test-results\03-subscription-flow-Subsc-73d20-ion-counts-on-the-dashboard-chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 03-subscription-flow.spec.ts:83:3 › Subscription Flow › should show updated subscription counts on the dashboard 
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      19 |   let api: ApiHelper;
+      20 |
+    > 21 |   test.beforeAll(async ({ superAdminPage }) => {
+         |        ^
+      22 |     api = new ApiHelper(superAdminPage);
+      23 |     await api.ensureToken();
+      24 |
+        at C:\Users\user\Desktop\source\tests\e2e\specs\03-subscription-flow.spec.ts:21:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\03-subscription-flow-Subsc-73d20-ion-counts-on-the-dashboard-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\03-subscription-flow-Subsc-73d20-ion-counts-on-the-dashboard-chromium\error-context.md
+]]>
+</error>
+</testcase>
+</testsuite>
+<testsuite name="04-payment-flow.spec.ts" timestamp="2026-12-01T15:53:34.684Z" hostname="chromium" tests="4" failures="0" skipped="0" time="0.008" errors="4">
+<testcase name="Payment Flow › should record a payment and show it as confirmed" classname="04-payment-flow.spec.ts" time="0.002">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\04-payment-flow-Payment-Fl-8cbfe-nt-and-show-it-as-confirmed-chromium\test-failed-1.png is missing
+Warning: attachment test-results\04-payment-flow-Payment-Fl-8cbfe-nt-and-show-it-as-confirmed-chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 04-payment-flow.spec.ts:35:3 › Payment Flow › should record a payment and show it as confirmed 
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      18 |   let api: ApiHelper;
+      19 |
+    > 20 |   test.beforeAll(async ({ superAdminPage }) => {
+         |        ^
+      21 |     api = new ApiHelper(superAdminPage);
+      22 |     await api.ensureToken();
+      23 |
+        at C:\Users\user\Desktop\source\tests\e2e\specs\04-payment-flow.spec.ts:20:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\04-payment-flow-Payment-Fl-8cbfe-nt-and-show-it-as-confirmed-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\04-payment-flow-Payment-Fl-8cbfe-nt-and-show-it-as-confirmed-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Payment Flow › should reverse a recorded payment" classname="04-payment-flow.spec.ts" time="0.002">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\04-payment-flow-Payment-Fl-aa49c--reverse-a-recorded-payment-chromium\test-failed-1.png is missing
+Warning: attachment test-results\04-payment-flow-Payment-Fl-aa49c--reverse-a-recorded-payment-chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 04-payment-flow.spec.ts:53:3 › Payment Flow › should reverse a recorded payment ─────
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      18 |   let api: ApiHelper;
+      19 |
+    > 20 |   test.beforeAll(async ({ superAdminPage }) => {
+         |        ^
+      21 |     api = new ApiHelper(superAdminPage);
+      22 |     await api.ensureToken();
+      23 |
+        at C:\Users\user\Desktop\source\tests\e2e\specs\04-payment-flow.spec.ts:20:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\04-payment-flow-Payment-Fl-aa49c--reverse-a-recorded-payment-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\04-payment-flow-Payment-Fl-aa49c--reverse-a-recorded-payment-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Payment Flow › should reject a duplicate paymentId (idempotency)" classname="04-payment-flow.spec.ts" time="0.002">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\04-payment-flow-Payment-Fl-e318e-cate-paymentId-idempotency--chromium\test-failed-1.png is missing
+Warning: attachment test-results\04-payment-flow-Payment-Fl-e318e-cate-paymentId-idempotency--chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 04-payment-flow.spec.ts:62:3 › Payment Flow › should reject a duplicate paymentId (idempotency) 
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      18 |   let api: ApiHelper;
+      19 |
+    > 20 |   test.beforeAll(async ({ superAdminPage }) => {
+         |        ^
+      21 |     api = new ApiHelper(superAdminPage);
+      22 |     await api.ensureToken();
+      23 |
+        at C:\Users\user\Desktop\source\tests\e2e\specs\04-payment-flow.spec.ts:20:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\04-payment-flow-Payment-Fl-e318e-cate-paymentId-idempotency--chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\04-payment-flow-Payment-Fl-e318e-cate-paymentId-idempotency--chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Payment Flow › should not reverse an already-reversed payment (bounds check)" classname="04-payment-flow.spec.ts" time="0.002">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\04-payment-flow-Payment-Fl-b8a61-ersed-payment-bounds-check--chromium\test-failed-1.png is missing
+Warning: attachment test-results\04-payment-flow-Payment-Fl-b8a61-ersed-payment-bounds-check--chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 04-payment-flow.spec.ts:75:3 › Payment Flow › should not reverse an already-reversed payment (bounds check) 
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      18 |   let api: ApiHelper;
+      19 |
+    > 20 |   test.beforeAll(async ({ superAdminPage }) => {
+         |        ^
+      21 |     api = new ApiHelper(superAdminPage);
+      22 |     await api.ensureToken();
+      23 |
+        at C:\Users\user\Desktop\source\tests\e2e\specs\04-payment-flow.spec.ts:20:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\04-payment-flow-Payment-Fl-b8a61-ersed-payment-bounds-check--chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\04-payment-flow-Payment-Fl-b8a61-ersed-payment-bounds-check--chromium\error-context.md
+]]>
+</error>
+</testcase>
+</testsuite>
+<testsuite name="05-admin-management.spec.ts" timestamp="2026-12-01T15:53:34.684Z" hostname="chromium" tests="5" failures="0" skipped="0" time="0.008" errors="5">
+<testcase name="Admin Management › should create a new admin" classname="05-admin-management.spec.ts" time="0.002">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\05-admin-management-Admin--5f8ed-t-should-create-a-new-admin-chromium\test-failed-1.png is missing
+Warning: attachment test-results\05-admin-management-Admin--5f8ed-t-should-create-a-new-admin-chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 05-admin-management.spec.ts:32:3 › Admin Management › should create a new admin ─────
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      18 |   let superAdminUid: string;
+      19 |
+    > 20 |   test.beforeAll(async ({ superAdminPage }) => {
+         |        ^
+      21 |     api = new ApiHelper(superAdminPage);
+      22 |     await api.ensureToken();
+      23 |
+        at C:\Users\user\Desktop\source\tests\e2e\specs\05-admin-management.spec.ts:20:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\05-admin-management-Admin--5f8ed-t-should-create-a-new-admin-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\05-admin-management-Admin--5f8ed-t-should-create-a-new-admin-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Admin Management › should edit an admin (role and status)" classname="05-admin-management.spec.ts" time="0.002">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\05-admin-management-Admin--2c6b8-t-an-admin-role-and-status--chromium\test-failed-1.png is missing
+Warning: attachment test-results\05-admin-management-Admin--2c6b8-t-an-admin-role-and-status--chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 05-admin-management.spec.ts:46:3 › Admin Management › should edit an admin (role and status) 
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      18 |   let superAdminUid: string;
+      19 |
+    > 20 |   test.beforeAll(async ({ superAdminPage }) => {
+         |        ^
+      21 |     api = new ApiHelper(superAdminPage);
+      22 |     await api.ensureToken();
+      23 |
+        at C:\Users\user\Desktop\source\tests\e2e\specs\05-admin-management.spec.ts:20:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\05-admin-management-Admin--2c6b8-t-an-admin-role-and-status--chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\05-admin-management-Admin--2c6b8-t-an-admin-role-and-status--chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Admin Management › should delete an admin with re-authentication" classname="05-admin-management.spec.ts" time="0.002">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\05-admin-management-Admin--ad098-dmin-with-re-authentication-chromium\test-failed-1.png is missing
+Warning: attachment test-results\05-admin-management-Admin--ad098-dmin-with-re-authentication-chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 05-admin-management.spec.ts:57:3 › Admin Management › should delete an admin with re-authentication 
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      18 |   let superAdminUid: string;
+      19 |
+    > 20 |   test.beforeAll(async ({ superAdminPage }) => {
+         |        ^
+      21 |     api = new ApiHelper(superAdminPage);
+      22 |     await api.ensureToken();
+      23 |
+        at C:\Users\user\Desktop\source\tests\e2e\specs\05-admin-management.spec.ts:20:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\05-admin-management-Admin--ad098-dmin-with-re-authentication-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\05-admin-management-Admin--ad098-dmin-with-re-authentication-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Admin Management › should not allow deleting the last active Super Admin (API)" classname="05-admin-management.spec.ts" time="0.001">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\05-admin-management-Admin--05b20-ast-active-Super-Admin-API--chromium\test-failed-1.png is missing
+Warning: attachment test-results\05-admin-management-Admin--05b20-ast-active-Super-Admin-API--chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 05-admin-management.spec.ts:65:3 › Admin Management › should not allow deleting the last active Super Admin (API) 
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      18 |   let superAdminUid: string;
+      19 |
+    > 20 |   test.beforeAll(async ({ superAdminPage }) => {
+         |        ^
+      21 |     api = new ApiHelper(superAdminPage);
+      22 |     await api.ensureToken();
+      23 |
+        at C:\Users\user\Desktop\source\tests\e2e\specs\05-admin-management.spec.ts:20:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\05-admin-management-Admin--05b20-ast-active-Super-Admin-API--chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\05-admin-management-Admin--05b20-ast-active-Super-Admin-API--chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Admin Management › should not allow disabling the last active Super Admin (API)" classname="05-admin-management.spec.ts" time="0.001">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\05-admin-management-Admin--82658-ast-active-Super-Admin-API--chromium\test-failed-1.png is missing
+Warning: attachment test-results\05-admin-management-Admin--82658-ast-active-Super-Admin-API--chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 05-admin-management.spec.ts:83:3 › Admin Management › should not allow disabling the last active Super Admin (API) 
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      18 |   let superAdminUid: string;
+      19 |
+    > 20 |   test.beforeAll(async ({ superAdminPage }) => {
+         |        ^
+      21 |     api = new ApiHelper(superAdminPage);
+      22 |     await api.ensureToken();
+      23 |
+        at C:\Users\user\Desktop\source\tests\e2e\specs\05-admin-management.spec.ts:20:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\05-admin-management-Admin--82658-ast-active-Super-Admin-API--chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\05-admin-management-Admin--82658-ast-active-Super-Admin-API--chromium\error-context.md
+]]>
+</error>
+</testcase>
+</testsuite>
+<testsuite name="06-sensitive-actions.spec.ts" timestamp="2026-12-01T15:53:34.684Z" hostname="chromium" tests="3" failures="0" skipped="0" time="0.007" errors="3">
+<testcase name="Sensitive Actions › delete admin requires re-authentication" classname="06-sensitive-actions.spec.ts" time="0.001">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\06-sensitive-actions-Sensi-f222e--requires-re-authentication-chromium\test-failed-1.png is missing
+Warning: attachment test-results\06-sensitive-actions-Sensi-f222e--requires-re-authentication-chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 06-sensitive-actions.spec.ts:41:3 › Sensitive Actions › delete admin requires re-authentication 
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      18 |   const adminEmail = `admin_sens_${generateId()}@test.com`;
+      19 |
+    > 20 |   test.beforeAll(async ({ superAdminPage }) => {
+         |        ^
+      21 |     const businesses = new BusinessesPage(superAdminPage);
+      22 |     await businesses.goto();
+      23 |     await businesses.createBusiness({
+        at C:\Users\user\Desktop\source\tests\e2e\specs\06-sensitive-actions.spec.ts:20:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\06-sensitive-actions-Sensi-f222e--requires-re-authentication-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\06-sensitive-actions-Sensi-f222e--requires-re-authentication-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Sensitive Actions › cancelling re-authentication aborts the delete" classname="06-sensitive-actions.spec.ts" time="0.003">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\06-sensitive-actions-Sensi-352f8-ntication-aborts-the-delete-chromium\test-failed-1.png is missing
+Warning: attachment test-results\06-sensitive-actions-Sensi-352f8-ntication-aborts-the-delete-chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 06-sensitive-actions.spec.ts:57:3 › Sensitive Actions › cancelling re-authentication aborts the delete 
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      18 |   const adminEmail = `admin_sens_${generateId()}@test.com`;
+      19 |
+    > 20 |   test.beforeAll(async ({ superAdminPage }) => {
+         |        ^
+      21 |     const businesses = new BusinessesPage(superAdminPage);
+      22 |     await businesses.goto();
+      23 |     await businesses.createBusiness({
+        at C:\Users\user\Desktop\source\tests\e2e\specs\06-sensitive-actions.spec.ts:20:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\06-sensitive-actions-Sensi-352f8-ntication-aborts-the-delete-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\06-sensitive-actions-Sensi-352f8-ntication-aborts-the-delete-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Sensitive Actions › business transfer completes via the transfer modal" classname="06-sensitive-actions.spec.ts" time="0.003">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\06-sensitive-actions-Sensi-a2252-etes-via-the-transfer-modal-chromium\test-failed-1.png is missing
+Warning: attachment test-results\06-sensitive-actions-Sensi-a2252-etes-via-the-transfer-modal-chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 06-sensitive-actions.spec.ts:86:3 › Sensitive Actions › business transfer completes via the transfer modal 
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      18 |   const adminEmail = `admin_sens_${generateId()}@test.com`;
+      19 |
+    > 20 |   test.beforeAll(async ({ superAdminPage }) => {
+         |        ^
+      21 |     const businesses = new BusinessesPage(superAdminPage);
+      22 |     await businesses.goto();
+      23 |     await businesses.createBusiness({
+        at C:\Users\user\Desktop\source\tests\e2e\specs\06-sensitive-actions.spec.ts:20:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\06-sensitive-actions-Sensi-a2252-etes-via-the-transfer-modal-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\06-sensitive-actions-Sensi-a2252-etes-via-the-transfer-modal-chromium\error-context.md
+]]>
+</error>
+</testcase>
+</testsuite>
+<testsuite name="07-security.spec.ts" timestamp="2026-12-01T15:53:34.684Z" hostname="chromium" tests="5" failures="0" skipped="0" time="0.02" errors="5">
+<testcase name="Security / Capability-based Access › sub admin cannot see the Create plan control (no plan.write)" classname="07-security.spec.ts" time="0.002">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\07-security-Security-Capab-43fd4-plan-control-no-plan-write--chromium\test-failed-1.png is missing
+Warning: attachment test-results\07-security-Security-Capab-43fd4-plan-control-no-plan-write--chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 07-security.spec.ts:21:3 › Security / Capability-based Access › sub admin cannot see the Create plan control (no plan.write) 
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      14 |   let api: ApiHelper;
+      15 |
+    > 16 |   test.beforeAll(async ({ subAdminPage }) => {
+         |        ^
+      17 |     api = new ApiHelper(subAdminPage);
+      18 |     await api.ensureToken();
+      19 |   });
+        at C:\Users\user\Desktop\source\tests\e2e\specs\07-security.spec.ts:16:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.subAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:75:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\07-security-Security-Capab-43fd4-plan-control-no-plan-write--chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\07-security-Security-Capab-43fd4-plan-control-no-plan-write--chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Security / Capability-based Access › sub admin cannot see the Create admin control (no admin.manage)" classname="07-security.spec.ts" time="0.001">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\07-security-Security-Capab-e9d54-in-control-no-admin-manage--chromium\test-failed-1.png is missing
+Warning: attachment test-results\07-security-Security-Capab-e9d54-in-control-no-admin-manage--chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 07-security.spec.ts:28:3 › Security / Capability-based Access › sub admin cannot see the Create admin control (no admin.manage) 
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      14 |   let api: ApiHelper;
+      15 |
+    > 16 |   test.beforeAll(async ({ subAdminPage }) => {
+         |        ^
+      17 |     api = new ApiHelper(subAdminPage);
+      18 |     await api.ensureToken();
+      19 |   });
+        at C:\Users\user\Desktop\source\tests\e2e\specs\07-security.spec.ts:16:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.subAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:75:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\07-security-Security-Capab-e9d54-in-control-no-admin-manage--chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\07-security-Security-Capab-e9d54-in-control-no-admin-manage--chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Security / Capability-based Access › sub admin can list businesses (has business.read)" classname="07-security.spec.ts" time="0.002">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\07-security-Security-Capab-d880a-sinesses-has-business-read--chromium\test-failed-1.png is missing
+Warning: attachment test-results\07-security-Security-Capab-d880a-sinesses-has-business-read--chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 07-security.spec.ts:35:3 › Security / Capability-based Access › sub admin can list businesses (has business.read) 
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      14 |   let api: ApiHelper;
+      15 |
+    > 16 |   test.beforeAll(async ({ subAdminPage }) => {
+         |        ^
+      17 |     api = new ApiHelper(subAdminPage);
+      18 |     await api.ensureToken();
+      19 |   });
+        at C:\Users\user\Desktop\source\tests\e2e\specs\07-security.spec.ts:16:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.subAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:75:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\07-security-Security-Capab-d880a-sinesses-has-business-read--chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\07-security-Security-Capab-d880a-sinesses-has-business-read--chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Security / Capability-based Access › sub admin receives 403 when creating a plan (no plan.write)" classname="07-security.spec.ts" time="0.003">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\07-security-Security-Capab-77002-ating-a-plan-no-plan-write--chromium\test-failed-1.png is missing
+Warning: attachment test-results\07-security-Security-Capab-77002-ating-a-plan-no-plan-write--chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 07-security.spec.ts:41:3 › Security / Capability-based Access › sub admin receives 403 when creating a plan (no plan.write) 
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      14 |   let api: ApiHelper;
+      15 |
+    > 16 |   test.beforeAll(async ({ subAdminPage }) => {
+         |        ^
+      17 |     api = new ApiHelper(subAdminPage);
+      18 |     await api.ensureToken();
+      19 |   });
+        at C:\Users\user\Desktop\source\tests\e2e\specs\07-security.spec.ts:16:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.subAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:75:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\07-security-Security-Capab-77002-ating-a-plan-no-plan-write--chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\07-security-Security-Capab-77002-ating-a-plan-no-plan-write--chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Security / Capability-based Access › sub admin receives 403 when creating an admin (no admin.manage)" classname="07-security.spec.ts" time="0.012">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\07-security-Security-Capab-1b0be-g-an-admin-no-admin-manage--chromium\test-failed-1.png is missing
+Warning: attachment test-results\07-security-Security-Capab-1b0be-g-an-admin-no-admin-manage--chromium\error-context.md is missing]]>
+</system-err>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 07-security.spec.ts:57:3 › Security / Capability-based Access › sub admin receives 403 when creating an admin (no admin.manage) 
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      14 |   let api: ApiHelper;
+      15 |
+    > 16 |   test.beforeAll(async ({ subAdminPage }) => {
+         |        ^
+      17 |     api = new ApiHelper(subAdminPage);
+      18 |     await api.ensureToken();
+      19 |   });
+        at C:\Users\user\Desktop\source\tests\e2e\specs\07-security.spec.ts:16:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.subAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:75:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\07-security-Security-Capab-1b0be-g-an-admin-no-admin-manage--chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\07-security-Security-Capab-1b0be-g-an-admin-no-admin-manage--chromium\error-context.md
+]]>
+</error>
+</testcase>
+</testsuite>
+<testsuite name="08-dashboard.spec.ts" timestamp="2026-12-01T15:53:34.684Z" hostname="chromium" tests="3" failures="0" skipped="0" time="107.738" errors="3">
+<testcase name="Dashboard › should display subscription stats metric cards" classname="08-dashboard.spec.ts" time="35.861">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\08-dashboard-Dashboard-sho-e5ae3-cription-stats-metric-cards-chromium\test-failed-1.png is missing
+Warning: attachment test-results\08-dashboard-Dashboard-sho-e5ae3-cription-stats-metric-cards-chromium\error-context.md is missing]]>
+</system-err>
+<error message="Test timeout of 30000ms exceeded while setting up &quot;superAdminPage&quot;." type="Error">
+<![CDATA[  [chromium] › 08-dashboard.spec.ts:12:3 › Dashboard › should display subscription stats metric cards 
+
+    Test timeout of 30000ms exceeded while setting up "superAdminPage".
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\08-dashboard-Dashboard-sho-e5ae3-cription-stats-metric-cards-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\08-dashboard-Dashboard-sho-e5ae3-cription-stats-metric-cards-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Dashboard › should show numeric subscription counts" classname="08-dashboard.spec.ts" time="35.849">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\08-dashboard-Dashboard-sho-18b3f-numeric-subscription-counts-chromium\test-failed-1.png is missing
+Warning: attachment test-results\08-dashboard-Dashboard-sho-18b3f-numeric-subscription-counts-chromium\error-context.md is missing]]>
+</system-err>
+<error message="Test timeout of 30000ms exceeded while setting up &quot;superAdminPage&quot;." type="Error">
+<![CDATA[  [chromium] › 08-dashboard.spec.ts:25:3 › Dashboard › should show numeric subscription counts ─────
+
+    Test timeout of 30000ms exceeded while setting up "superAdminPage".
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\08-dashboard-Dashboard-sho-18b3f-numeric-subscription-counts-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\08-dashboard-Dashboard-sho-18b3f-numeric-subscription-counts-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Dashboard › should persist stats across navigation" classname="08-dashboard.spec.ts" time="36.028">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\08-dashboard-Dashboard-sho-b5547-ist-stats-across-navigation-chromium\test-failed-1.png is missing
+Warning: attachment test-results\08-dashboard-Dashboard-sho-b5547-ist-stats-across-navigation-chromium\error-context.md is missing]]>
+</system-err>
+<error message="Test timeout of 30000ms exceeded while setting up &quot;superAdminPage&quot;." type="Error">
+<![CDATA[  [chromium] › 08-dashboard.spec.ts:34:3 › Dashboard › should persist stats across navigation ──────
+
+    Test timeout of 30000ms exceeded while setting up "superAdminPage".
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\08-dashboard-Dashboard-sho-b5547-ist-stats-across-navigation-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\08-dashboard-Dashboard-sho-b5547-ist-stats-across-navigation-chromium\error-context.md
+]]>
+</error>
+</testcase>
+</testsuite>
+<testsuite name="09-plan-management.spec.ts" timestamp="2026-12-01T15:53:34.684Z" hostname="chromium" tests="2" failures="0" skipped="0" time="69.861" errors="2">
+<testcase name="Plan Management › should create a new plan" classname="09-plan-management.spec.ts" time="34.633">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\09-plan-management-Plan-Management-should-create-a-new-plan-chromium\test-failed-1.png is missing
+Warning: attachment test-results\09-plan-management-Plan-Management-should-create-a-new-plan-chromium\error-context.md is missing]]>
+</system-err>
+<error message="Test timeout of 30000ms exceeded while setting up &quot;superAdminPage&quot;." type="Error">
+<![CDATA[  [chromium] › 09-plan-management.spec.ts:14:3 › Plan Management › should create a new plan ────────
+
+    Test timeout of 30000ms exceeded while setting up "superAdminPage".
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\09-plan-management-Plan-Management-should-create-a-new-plan-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\09-plan-management-Plan-Management-should-create-a-new-plan-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Plan Management › should create a new plan version" classname="09-plan-management.spec.ts" time="35.228">
+<system-err>
+<![CDATA[
+Warning: attachment test-results\09-plan-management-Plan-Ma-ccae4-d-create-a-new-plan-version-chromium\test-failed-1.png is missing
+Warning: attachment test-results\09-plan-management-Plan-Ma-ccae4-d-create-a-new-plan-version-chromium\error-context.md is missing]]>
+</system-err>
+<error message="Test timeout of 30000ms exceeded while setting up &quot;superAdminPage&quot;." type="Error">
+<![CDATA[  [chromium] › 09-plan-management.spec.ts:28:3 › Plan Management › should create a new plan version 
+
+    Test timeout of 30000ms exceeded while setting up "superAdminPage".
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\09-plan-management-Plan-Ma-ccae4-d-create-a-new-plan-version-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\09-plan-management-Plan-Ma-ccae4-d-create-a-new-plan-version-chromium\error-context.md
+]]>
+</error>
+</testcase>
+</testsuite>
+<testsuite name="10-audit-logs.spec.ts" timestamp="2026-12-01T15:53:34.684Z" hostname="chromium" tests="4" failures="0" skipped="0" time="0.005" errors="4">
+<testcase name="Audit Logs › should load the audit logs page" classname="10-audit-logs.spec.ts" time="0.002">
+<system-out>
+<![CDATA[
+[[ATTACHMENT|test-results\10-audit-logs-Audit-Logs-should-load-the-audit-logs-page-chromium\test-failed-1.png]]
+
+[[ATTACHMENT|test-results\10-audit-logs-Audit-Logs-should-load-the-audit-logs-page-chromium\error-context.md]]
+]]>
+</system-out>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 10-audit-logs.spec.ts:33:3 › Audit Logs › should load the audit logs page ───────────
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      15 |   let api: ApiHelper;
+      16 |
+    > 17 |   test.beforeAll(async ({ superAdminPage }) => {
+         |        ^
+      18 |     api = new ApiHelper(superAdminPage);
+      19 |     await api.ensureToken();
+      20 |
+        at C:\Users\user\Desktop\source\tests\e2e\specs\10-audit-logs.spec.ts:17:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\10-audit-logs-Audit-Logs-should-load-the-audit-logs-page-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\10-audit-logs-Audit-Logs-should-load-the-audit-logs-page-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Audit Logs › should filter audit logs by action" classname="10-audit-logs.spec.ts" time="0.001">
+<system-out>
+<![CDATA[
+[[ATTACHMENT|test-results\10-audit-logs-Audit-Logs-should-filter-audit-logs-by-action-chromium\test-failed-1.png]]
+
+[[ATTACHMENT|test-results\10-audit-logs-Audit-Logs-should-filter-audit-logs-by-action-chromium\error-context.md]]
+]]>
+</system-out>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 10-audit-logs.spec.ts:39:3 › Audit Logs › should filter audit logs by action ────────
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      15 |   let api: ApiHelper;
+      16 |
+    > 17 |   test.beforeAll(async ({ superAdminPage }) => {
+         |        ^
+      18 |     api = new ApiHelper(superAdminPage);
+      19 |     await api.ensureToken();
+      20 |
+        at C:\Users\user\Desktop\source\tests\e2e\specs\10-audit-logs.spec.ts:17:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\10-audit-logs-Audit-Logs-should-filter-audit-logs-by-action-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\10-audit-logs-Audit-Logs-should-filter-audit-logs-by-action-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Audit Logs › should filter audit logs by actor" classname="10-audit-logs.spec.ts" time="0.001">
+<system-out>
+<![CDATA[
+[[ATTACHMENT|test-results\10-audit-logs-Audit-Logs-should-filter-audit-logs-by-actor-chromium\test-failed-1.png]]
+
+[[ATTACHMENT|test-results\10-audit-logs-Audit-Logs-should-filter-audit-logs-by-actor-chromium\error-context.md]]
+]]>
+</system-out>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 10-audit-logs.spec.ts:48:3 › Audit Logs › should filter audit logs by actor ─────────
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      15 |   let api: ApiHelper;
+      16 |
+    > 17 |   test.beforeAll(async ({ superAdminPage }) => {
+         |        ^
+      18 |     api = new ApiHelper(superAdminPage);
+      19 |     await api.ensureToken();
+      20 |
+        at C:\Users\user\Desktop\source\tests\e2e\specs\10-audit-logs.spec.ts:17:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\10-audit-logs-Audit-Logs-should-filter-audit-logs-by-actor-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\10-audit-logs-Audit-Logs-should-filter-audit-logs-by-actor-chromium\error-context.md
+]]>
+</error>
+</testcase>
+<testcase name="Audit Logs › audit logs should capture entries including IP address" classname="10-audit-logs.spec.ts" time="0.001">
+<system-out>
+<![CDATA[
+[[ATTACHMENT|test-results\10-audit-logs-Audit-Logs-a-4db83-ntries-including-IP-address-chromium\test-failed-1.png]]
+
+[[ATTACHMENT|test-results\10-audit-logs-Audit-Logs-a-4db83-ntries-including-IP-address-chromium\error-context.md]]
+]]>
+</system-out>
+<error message="&quot;beforeAll&quot; hook timeout of 30000ms exceeded." type="Error">
+<![CDATA[  [chromium] › 10-audit-logs.spec.ts:56:3 › Audit Logs › audit logs should capture entries including IP address 
+
+    "beforeAll" hook timeout of 30000ms exceeded.
+
+      15 |   let api: ApiHelper;
+      16 |
+    > 17 |   test.beforeAll(async ({ superAdminPage }) => {
+         |        ^
+      18 |     api = new ApiHelper(superAdminPage);
+      19 |     await api.ensureToken();
+      20 |
+        at C:\Users\user\Desktop\source\tests\e2e\specs\10-audit-logs.spec.ts:17:8
+
+    Error: page.fill: Test ended.
+    Call log:
+      - waiting for locator('input[type="password"]')
+
+
+       at ..\fixtures\auth.ts:24
+
+      22 |   // Fill login form
+      23 |   await page.fill('input[type="email"]', email);
+    > 24 |   await page.fill('input[type="password"]', password);
+         |              ^
+      25 |   
+      26 |   // Click sign in
+      27 |   await page.click('button[type="submit"]');
+        at login (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:24:14)
+        at Object.superAdminPage (C:\Users\user\Desktop\source\tests\e2e\fixtures\auth.ts:64:5)
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\test-results\10-audit-logs-Audit-Logs-a-4db83-ntries-including-IP-address-chromium\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\test-results\10-audit-logs-Audit-Logs-a-4db83-ntries-including-IP-address-chromium\error-context.md
+]]>
+</error>
+</testcase>
+</testsuite>
 </testsuites>

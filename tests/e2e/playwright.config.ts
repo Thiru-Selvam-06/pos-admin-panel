@@ -37,18 +37,10 @@ export default defineConfig({
     },
   ],
 
-  webServer: [
-    {
-      command: 'cd ../../apps/api && npm run dev',
-      url: 'http://localhost:8787/health',
-      reuseExistingServer: !process.env.CI,
-      timeout: 120000,
-    },
-    {
-      command: 'cd ../../apps/admin-web && npm run dev',
-      url: 'http://localhost:5173',
-      reuseExistingServer: !process.env.CI,
-      timeout: 120000,
-    },
-  ],
+  webServer: {
+    command: 'cd ../../admin-web && npm run dev',
+    url: 'http://localhost:5173',
+    reuseExistingServer: !process.env.CI,
+    timeout: 120000,
+  },
 });

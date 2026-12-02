@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { callAdmin, type AdminCallable } from '../lib/api';
+import { apiClient } from '../lib/api-client';
+import type { Admin, Business, Subscription, Plan, Payment, Stats, AuditLog } from '@pos-admin/shared';
 
-export interface AdminCallState<T> {
+export interface ApiCallState<T> {
   data: T | null;
   loading: boolean;
   error: string | null;
@@ -9,21 +10,16 @@ export interface AdminCallState<T> {
 }
 
 /**
- * The single hook for admin reads. Every request is an awaited callable, and a
- * failed request is surfaced as an error rather than rendered as an empty/zero dataset.
+ * Generic hook wrapper around any async fetch function.
+ * Provides { data, loading, error, reload } with cancellation safety.
  */
-export function useAdminCall<T>(
-  name: AdminCallable,
-  payload: object,
-  enabled = true,
-): AdminCallState<T> {
+function useApiCall<T>(fetchFn: () => Promise<T>, enabled = true): ApiCallState<T> {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
-  const serialized = JSON.stringify(payload);
 
-  const reload = useCallback(() => setRevision((value) => value + 1), []);
+  const reload = useCallback(() => setRevision((v) => v + 1), []);
 
   useEffect(() => {
     if (!enabled) {
@@ -36,7 +32,7 @@ export function useAdminCall<T>(
 
     const load = async (): Promise<void> => {
       try {
-        const result = await callAdmin<object, T>(name, JSON.parse(serialized) as object);
+        const result = await fetchFn();
         if (active) setData(result);
       } catch (callError: unknown) {
         if (active) {
@@ -50,7 +46,75 @@ export function useAdminCall<T>(
 
     void load();
     return () => { active = false; };
-  }, [name, serialized, enabled, revision]);
+  }, [fetchFn, enabled, revision]);
 
   return { data, loading, error, reload };
+}
+
+// ==================== Stats ====================
+
+export function useStats(): ApiCallState<Stats> {
+  return useApiCall(() => apiClient.getStats());
+}
+
+// ==================== Businesses ====================
+
+export function useBusinesses(params?: {
+  pageSize?: number;
+  cursor?: string;
+  status?: 'ACTIVE' | 'SUSPENDED';
+}): ApiCallState<{ businesses: Business[]; nextCursor?: string }> {
+  return useApiCall(() => apiClient.listBusinesses(params));
+}
+
+export function useBusiness(businessId: string | null | undefined): ApiCallState<Business> {
+  return useApiCall(
+    () => apiClient.getBusiness(businessId!),
+    !!businessId,
+  );
+}
+
+// ==================== Admins ====================
+
+export function useAdmins(params?: {
+  pageSize?: number;
+  cursor?: string;
+}): ApiCallState<{ admins: Admin[]; nextCursor?: string }> {
+  return useApiCall(() => apiClient.listAdmins(params));
+}
+
+// ==================== Plans ====================
+
+export function usePlans(): ApiCallState<{ plans: Plan[] }> {
+  return useApiCall(() => apiClient.listPlans());
+}
+
+// ==================== Subscriptions ====================
+
+export function useSubscription(businessId: string | null | undefined): ApiCallState<Subscription> {
+  return useApiCall(
+    () => apiClient.getSubscription(businessId!),
+    !!businessId,
+  );
+}
+
+// ==================== Payments ====================
+
+export function usePayments(params?: {
+  businessId?: string;
+  pageSize?: number;
+  cursor?: string;
+}): ApiCallState<{ payments: Payment[]; nextCursor?: string }> {
+  return useApiCall(() => apiClient.listPayments(params));
+}
+
+// ==================== Audit Logs ====================
+
+export function useAuditLogs(params?: {
+  pageSize?: number;
+  cursor?: string;
+  action?: string;
+  actor?: string;
+}): ApiCallState<{ logs: AuditLog[]; nextCursor?: string }> {
+  return useApiCall(() => apiClient.listAuditLogs(params));
 }
