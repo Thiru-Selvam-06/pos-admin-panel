@@ -20,7 +20,7 @@ const BASE = opt('--base', 'origin/main');
 // ---- configuration (change only via the orchestrator) ---------------------
 const OWNERSHIP = {
   a: ['apps/api/', 'firebase/pos-control/', 'docs/evidence/', 'docs/requests/'],
-  b: ['pos-admin/admin-web/', 'apps/android-kit/', 'tests/e2e/', 'docs/evidence/', 'docs/requests/'],
+  b: ['pos-admin/admin-web/', 'tests/e2e/', 'docs/evidence/', 'docs/requests/'],
   o: ['contract/', 'packages/shared/', 'docs/', 'scripts/', '.github/', 'CODEOWNERS'],
 };
 // Contract operations intentionally not built in V1 (METHOD path). Everything else must exist.
