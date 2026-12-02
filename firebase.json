@@ -1,12 +1,4 @@
 {
-  "functions": [
-    {
-      "source": "functions",
-      "codebase": "default",
-      "runtime": "nodejs20",
-      "predeploy": ["npm --prefix \"$RESOURCE_DIR\" run build"]
-    }
-  ],
   "firestore": [
     {
       "database": "(default)",
@@ -24,7 +16,6 @@
   },
   "emulators": {
     "auth": { "port": 9099 },
-    "functions": { "port": 5001 },
     "firestore": {
       "host": "localhost",
       "port": 8080
