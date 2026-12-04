@@ -36,6 +36,7 @@ export function AddSubscriptionModal({
   const [planId, setPlanId] = useState<string>('MONTHLY');
   const [startDate, setStartDate] = useState(today);
   const [durationDays, setDurationDays] = useState<string>('30');
+  const [trialDays, setTrialDays] = useState<string>('0');
   const [planVersion, setPlanVersion] = useState<string>('1');
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -116,8 +117,13 @@ export function AddSubscriptionModal({
     }
 
     const version = Number(planVersion) || 1;
+    const trialCount = Number(trialDays);
     const start = startDate ? new Date(`${startDate}T00:00:00.000Z`) : new Date();
     const expires = new Date(start.getTime() + Math.floor(days) * 86_400_000);
+    const trialEndsAt =
+      Number.isFinite(trialCount) && trialCount > 0
+        ? new Date(start.getTime() + Math.min(Math.floor(trialCount), Math.floor(days)) * 86_400_000).toISOString()
+        : undefined;
 
     setSubmitting(true);
     try {
@@ -127,8 +133,10 @@ export function AddSubscriptionModal({
         planVersion: version,
         startsAt: start.toISOString(),
         expiresAt: expires.toISOString(),
+        trialEndsAt,
       });
-      toast.success(`Assigned "${planId}" plan successfully`);
+      const selectedPlan = planOptions.find((p) => p.id === planId);
+      toast.success(`Assigned "${selectedPlan?.label || planId}" successfully`);
       notifyNotificationsUpdated();
       onSaved();
     } catch (error) {
@@ -164,7 +172,17 @@ export function AddSubscriptionModal({
           <label htmlFor="assign-business">
             Business <b>*</b>
           </label>
-          {businesses.length > 0 && !initialBusinessId ? (
+          {initialBusinessId ? (
+            <input
+              id="assign-business"
+              value={(() => {
+                const match = businesses.find((b) => b.id === initialBusinessId);
+                return match ? `${formatBusinessLabel(match)} — ${match.id}` : initialBusinessId;
+              })()}
+              disabled
+              readOnly
+            />
+          ) : businesses.length > 0 ? (
             <select
               id="assign-business"
               value={businessId}
@@ -187,7 +205,7 @@ export function AddSubscriptionModal({
               value={businessId}
               onChange={(e) => setBusinessId(e.target.value)}
               placeholder="Enter Business ID"
-              disabled={submitting || Boolean(initialBusinessId)}
+              disabled={submitting}
               required
             />
           )}
@@ -251,6 +269,20 @@ export function AddSubscriptionModal({
             onChange={(e) => setDurationDays(e.target.value)}
             disabled={submitting}
             required
+          />
+        </div>
+
+        <div className="form-field full">
+          <label htmlFor="assign-trial-days">
+            Trial Period (days, optional — leave 0 for immediate active plan)
+          </label>
+          <input
+            id="assign-trial-days"
+            type="number"
+            min="0"
+            value={trialDays}
+            onChange={(e) => setTrialDays(e.target.value)}
+            disabled={submitting}
           />
         </div>
       </form>

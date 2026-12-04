@@ -35,6 +35,7 @@ export interface BusinessDoc {
   ownerEmail: string;
   ownerUid?: string;
   accountId?: string;
+  planTier?: string;
   status: 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
   createdAt: string;
   updatedAt: string;
@@ -89,10 +90,12 @@ export interface SubscriptionDoc {
   id: string; // = businessId
   businessId: string;
   planId: string;
+  planName?: string;
   planVersion: number;
   startsAt: string;
   expiresAt: string;
   trialEndsAt?: string;
+  isUnassignedTrial?: boolean;
   createdAt: string;
   updatedAt: string;
   createdBy: string;

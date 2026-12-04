@@ -20,6 +20,7 @@ import {
 import { CapabilityGate } from '../components/CapabilityGate';
 import { LastAdminWarning } from '../components/LastAdminWarning';
 import { RecentAuthModal } from '../components/RecentAuthModal';
+import { useAuth } from '../auth/AuthProvider';
 import { useToast } from '../components/Toast';
 import { FilterPanel, useFilters, type Filter } from '../components/FilterPanel';
 
@@ -94,6 +95,7 @@ export function AdminManagement(): React.JSX.Element {
   const createAdmin = useCreateAdmin();
   const updateAdmin = useUpdateAdmin();
   const deleteAdmin = useDeleteAdmin();
+  const auth = useAuth();
   const toast = useToast();
 
   const filterConfig: Filter[] = [
@@ -287,27 +289,33 @@ export function AdminManagement(): React.JSX.Element {
       render: (admin) => {
         const last = isLastSuperAdmin(admin.id);
         const protectedRoot = isProtectedDefaultAdmin(admin);
-        const deleteBlocked = last || protectedRoot;
+        const isSelf = Boolean(
+          auth.email && admin.email.trim().toLowerCase() === auth.email.trim().toLowerCase(),
+        );
+        const canDelete = !protectedRoot && !isSelf && !last;
         return (
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
             <CapabilityGate capability="admin.manage">
               <button className="text-action" onClick={() => openEditModal(admin)}>
                 Edit
               </button>
-              <button
-                className="text-action text-danger"
-                onClick={() => setDeleting(admin)}
-                disabled={deleteBlocked}
-                title={
-                  protectedRoot
-                    ? 'Default root Super Admin cannot be deleted'
-                    : last
-                      ? 'Cannot delete the last active Super Admin'
-                      : 'Delete admin'
-                }
-              >
-                Delete
-              </button>
+              {canDelete ? (
+                <button
+                  className="text-action text-danger"
+                  onClick={() => setDeleting(admin)}
+                  title="Delete admin"
+                >
+                  Delete
+                </button>
+              ) : protectedRoot ? (
+                <span className="muted" style={{ fontSize: '0.78rem' }}>
+                  Protected root
+                </span>
+              ) : isSelf ? (
+                <span className="muted" style={{ fontSize: '0.78rem' }}>
+                  Current session
+                </span>
+              ) : null}
             </CapabilityGate>
             {last && !protectedRoot ? (
               <LastAdminWarning isLastSuperAdmin={true} adminEmail={admin.email} />

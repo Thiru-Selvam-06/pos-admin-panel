@@ -105,4 +105,49 @@ describe('Admin action buttons and visible modals', () => {
     expect(dialog).toBeInTheDocument();
     expect(dialog.parentElement).toHaveAttribute('aria-hidden', 'false');
   });
+
+  it('opens Create plan preset modal from Subscriptions page', () => {
+    renderWithProviders(<Subscriptions />);
+    fireEvent.click(screen.getByRole('button', { name: /Create plan preset/i }));
+    const dialog = screen.getByRole('dialog', { name: 'Create plan preset' });
+    expect(dialog).toBeInTheDocument();
+    expect(dialog.parentElement).toHaveAttribute('aria-hidden', 'false');
+  });
+
+  it('never renders a Delete button for the protected default root Super Admin', async () => {
+    const api = await import('../lib/api-client');
+    vi.mocked(api.listAdmins).mockResolvedValueOnce({
+      admins: [
+        {
+          id: 'root_uid',
+          email: 'aidhuntinformatics@gmail.com',
+          role: 'SUPER_ADMIN',
+          capabilities: ['*'],
+          status: 'ACTIVE',
+          isDefaultSuperAdmin: true,
+          createdAt: '2026-12-04T07:50:05.229Z',
+          updatedAt: '2026-12-04T07:50:05.229Z',
+          createdBy: 'root_uid',
+          version: 1,
+        },
+        {
+          id: 'other_uid',
+          email: 'second-super@example.com',
+          role: 'SUPER_ADMIN',
+          capabilities: ['*'],
+          status: 'ACTIVE',
+          isDefaultSuperAdmin: false,
+          createdAt: '2026-12-04T08:00:00.000Z',
+          updatedAt: '2026-12-04T08:00:00.000Z',
+          createdBy: 'root_uid',
+          version: 1,
+        },
+      ],
+    });
+    renderWithProviders(<AdminManagement />);
+    await screen.findByText('aidhuntinformatics@gmail.com');
+    expect(screen.getByText('Protected root')).toBeInTheDocument();
+    const deleteButtons = screen.getAllByRole('button', { name: 'Delete' });
+    expect(deleteButtons).toHaveLength(1);
+  });
 });

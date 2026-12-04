@@ -10,7 +10,7 @@ import {
 import { writeAuditLog } from './audit-service';
 import { auth, db } from './firebase-admin';
 
-function toIsoString(value: any, fallbackMs?: any): string {
+export function toIsoString(value: any, fallbackMs?: any): string {
   if (typeof value === 'string' && value.trim()) return value;
   if (value && typeof value.toDate === 'function') {
     return value.toDate().toISOString();
@@ -121,6 +121,7 @@ function normalizeBusiness(
     ownerEmail,
     ownerUid,
     accountId: raw.accountId || undefined,
+    planTier: typeof raw.planTier === 'string' && raw.planTier.trim() ? raw.planTier.trim() : undefined,
     status: raw.status || 'ACTIVE',
     createdAt: toIsoString(raw.createdAt, raw.createdAtMs),
     updatedAt: toIsoString(raw.updatedAt ?? raw.createdAt, raw.updatedAtMs ?? raw.createdAtMs),

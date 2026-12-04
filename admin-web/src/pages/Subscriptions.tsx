@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   useBusinesses,
+  useCreatePlan,
+  usePlans,
   useRenewSubscription,
   useResumeSubscription,
   useSubscriptions,
@@ -16,6 +18,7 @@ import {
   ErrorState,
   LoadingRows,
   Modal,
+  Notice,
   SortableTable,
   type Column,
 } from '../components/ui';
@@ -25,6 +28,7 @@ import { BulkActionsBar, useBulkSelection, type BulkAction } from '../components
 import { AddSubscriptionModal } from '../components/AddSubscriptionModal';
 import { ChangePlanModal } from '../components/ChangePlanModal';
 import { CapabilityGate } from '../components/CapabilityGate';
+import { notifyNotificationsUpdated } from '../components/NotificationBell';
 
 const STATUS_TABS = ['ALL', 'PAID', 'TRIAL', 'EXPIRING', 'FROZEN'] as const;
 type StatusTab = (typeof STATUS_TABS)[number];
@@ -36,6 +40,17 @@ export function Subscriptions(): React.JSX.Element {
   const [cursorStack, setCursorStack] = useState<(string | undefined)[]>([undefined]);
   const [pageIndex, setPageIndex] = useState(0);
   const [adding, setAdding] = useState(false);
+  const [assignBusinessId, setAssignBusinessId] = useState('');
+  const [creatingPreset, setCreatingPreset] = useState(false);
+  const [presetId, setPresetId] = useState('');
+  const [presetName, setPresetName] = useState('');
+  const [presetDesc, setPresetDesc] = useState('');
+  const [presetDays, setPresetDays] = useState('30');
+  const [presetPriceInr, setPresetPriceInr] = useState('499');
+  const [presetDeviceLimit, setPresetDeviceLimit] = useState('2');
+  const [presetUserLimit, setPresetUserLimit] = useState('5');
+  const [presetVisibility, setPresetVisibility] = useState<'PUBLIC' | 'EXCLUSIVE'>('PUBLIC');
+  const [seedingPresets, setSeedingPresets] = useState(false);
   const [viewing, setViewing] = useState<Subscription | null>(null);
   const [changingPlan, setChangingPlan] = useState<Subscription | null>(null);
   const [renewing, setRenewing] = useState<Subscription | null>(null);
@@ -51,6 +66,8 @@ export function Subscriptions(): React.JSX.Element {
     status: activeTab !== 'ALL' ? (activeTab as SubscriptionStatus) : undefined,
   });
   const businesses = useBusinesses({ limit: 100 });
+  const plans = usePlans();
+  const createPlan = useCreatePlan();
 
   const suspendSub = useSuspendSubscription();
   const resumeSub = useResumeSubscription();
@@ -84,9 +101,11 @@ export function Subscriptions(): React.JSX.Element {
     if (search) {
       result = result.filter((s) => {
         const bizName = (businessMap.get(s.businessId) || '').toLowerCase();
+        const planLabel = (s.planName || s.planId || '').toLowerCase();
         return (
           s.businessId.toLowerCase().includes(search) ||
           s.planId.toLowerCase().includes(search) ||
+          planLabel.includes(search) ||
           bizName.includes(search)
         );
       });
@@ -94,7 +113,11 @@ export function Subscriptions(): React.JSX.Element {
 
     const planFilter = String(filterValues.planId || '').trim().toLowerCase();
     if (planFilter) {
-      result = result.filter((s) => s.planId.toLowerCase().includes(planFilter));
+      result = result.filter(
+        (s) =>
+          s.planId.toLowerCase().includes(planFilter) ||
+          (s.planName || '').toLowerCase().includes(planFilter),
+      );
     }
 
     return result;
@@ -151,6 +174,98 @@ export function Subscriptions(): React.JSX.Element {
       subscriptions.reload();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to renew subscription');
+    }
+  };
+
+  const handleCreatePreset = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const id = presetId.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '_');
+    if (!id || !presetName.trim()) {
+      toast.warning('Plan ID and Plan Name are required');
+      return;
+    }
+    const billingCycleDays = Math.max(1, Number(presetDays) || 30);
+    const priceInr = Math.max(0, Number(presetPriceInr) || 0);
+    const priceMinor = Math.round(priceInr * 100);
+
+    try {
+      await createPlan.mutate({
+        planId: id,
+        name: presetName.trim(),
+        description: presetDesc.trim() || `${presetName.trim()} (${billingCycleDays} days)`,
+        currency: 'INR',
+        billingCycleDays,
+        priceMinor,
+        visibility: presetVisibility,
+        exclusiveBusinessIds: [],
+        version: {
+          version: 1,
+          capabilities: { 'pos.billing': true, 'pos.offline': true },
+          limits: {
+            businessLimit: 1,
+            deviceLimit: Math.max(1, Number(presetDeviceLimit) || 2),
+            userLimit: Math.max(1, Number(presetUserLimit) || 5),
+          },
+          priceMinor,
+          priceDisplay: `₹${priceInr.toLocaleString('en-IN')}`,
+          billingCycleDays,
+          createdAt: new Date().toISOString(),
+        },
+      });
+      toast.success(`Plan preset "${presetName.trim()}" created`);
+      setCreatingPreset(false);
+      setPresetId('');
+      setPresetName('');
+      setPresetDesc('');
+      notifyNotificationsUpdated();
+      plans.reload();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to create plan preset');
+    }
+  };
+
+  const handleSeedDefaultPresets = async () => {
+    const existingIds = new Set((plans.data?.plans ?? []).map((p) => p.planId));
+    const defaults = [
+      { planId: 'MONTHLY', name: 'Monthly Plan', days: 30, priceMinor: 99900, priceDisplay: '₹999', deviceLimit: 2, userLimit: 5 },
+      { planId: 'QUARTERLY', name: 'Quarterly Plan', days: 90, priceMinor: 269900, priceDisplay: '₹2,699', deviceLimit: 4, userLimit: 10 },
+      { planId: 'YEARLY', name: 'Yearly Plan', days: 365, priceMinor: 999900, priceDisplay: '₹9,999', deviceLimit: 10, userLimit: 25 },
+    ].filter((d) => !existingIds.has(d.planId));
+
+    if (defaults.length === 0) {
+      toast.info('Default plan presets already exist.');
+      return;
+    }
+    setSeedingPresets(true);
+    try {
+      for (const preset of defaults) {
+        await createPlan.mutate({
+          planId: preset.planId,
+          name: preset.name,
+          description: `${preset.days}-day POS subscription`,
+          currency: 'INR',
+          billingCycleDays: preset.days,
+          priceMinor: preset.priceMinor,
+          visibility: 'PUBLIC',
+          exclusiveBusinessIds: [],
+          version: {
+            version: 1,
+            capabilities: { 'pos.billing': true, 'pos.offline': true, 'pos.reports': preset.planId !== 'MONTHLY' },
+            limits: { businessLimit: 1, deviceLimit: preset.deviceLimit, userLimit: preset.userLimit },
+            priceMinor: preset.priceMinor,
+            priceDisplay: preset.priceDisplay,
+            billingCycleDays: preset.days,
+            createdAt: new Date().toISOString(),
+          },
+        });
+      }
+      toast.success(`Created ${defaults.length} default plan preset(s)`);
+      notifyNotificationsUpdated();
+      plans.reload();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to seed plan presets');
+    } finally {
+      setSeedingPresets(false);
     }
   };
 
@@ -245,11 +360,22 @@ export function Subscriptions(): React.JSX.Element {
       key: 'planId',
       label: 'PLAN',
       sortable: true,
-      render: (s) => (
-        <span>
-          <strong>{s.planId}</strong> <small className="muted">v{s.planVersion}</small>
-        </span>
-      ),
+      render: (s) =>
+        s.isUnassignedTrial ? (
+          <div>
+            <strong>Free Trial</strong>
+            <div>
+              <small className="muted">No plan assigned ({s.planId})</small>
+            </div>
+          </div>
+        ) : (
+          <div>
+            <strong>{s.planName || s.planId}</strong>
+            <div>
+              <small className="muted">{s.planId} · v{s.planVersion}</small>
+            </div>
+          </div>
+        ),
     },
     {
       key: 'status',
@@ -273,49 +399,68 @@ export function Subscriptions(): React.JSX.Element {
       key: 'actions',
       label: 'ACTIONS',
       sortable: false,
-      render: (sub) => (
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-          <button className="text-action" onClick={() => setViewing(sub)}>
-            View
-          </button>
-          {sub.status !== 'FROZEN' ? (
-            <CapabilityGate capability="sub.suspend">
+      render: (sub) =>
+        sub.isUnassignedTrial ? (
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <CapabilityGate capability="sub.assign">
               <button
-                className="text-action text-danger"
-                onClick={() => void handleSuspend(sub.businessId)}
+                className="text-action"
+                style={{ fontWeight: 700 }}
+                onClick={() => {
+                  setAssignBusinessId(sub.businessId);
+                  setAdding(true);
+                }}
               >
-                Suspend
+                Assign plan
               </button>
             </CapabilityGate>
-          ) : (
-            <CapabilityGate capability="sub.resume">
-              <button
-                className="text-action text-success"
-                onClick={() => void handleResume(sub.businessId)}
-              >
-                Resume
+            <button className="text-action" onClick={() => navigate(`/businesses/${sub.businessId}`)}>
+              Details
+            </button>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <button className="text-action" onClick={() => setViewing(sub)}>
+              View
+            </button>
+            {sub.status !== 'FROZEN' ? (
+              <CapabilityGate capability="sub.suspend">
+                <button
+                  className="text-action text-danger"
+                  onClick={() => void handleSuspend(sub.businessId)}
+                >
+                  Suspend
+                </button>
+              </CapabilityGate>
+            ) : (
+              <CapabilityGate capability="sub.resume">
+                <button
+                  className="text-action text-success"
+                  onClick={() => void handleResume(sub.businessId)}
+                >
+                  Resume
+                </button>
+              </CapabilityGate>
+            )}
+            <CapabilityGate capability="sub.assign">
+              <button className="text-action" onClick={() => setChangingPlan(sub)}>
+                Change plan
               </button>
             </CapabilityGate>
-          )}
-          <CapabilityGate capability="sub.assign">
-            <button className="text-action" onClick={() => setChangingPlan(sub)}>
-              Change plan
-            </button>
-          </CapabilityGate>
-          <CapabilityGate capability="sub.renew">
-            <button
-              className="text-action"
-              onClick={() => {
-                setExtensionDays('30');
-                setRenewNote('');
-                setRenewing(sub);
-              }}
-            >
-              Extend / Renew
-            </button>
-          </CapabilityGate>
-        </div>
-      ),
+            <CapabilityGate capability="sub.renew">
+              <button
+                className="text-action"
+                onClick={() => {
+                  setExtensionDays('30');
+                  setRenewNote('');
+                  setRenewing(sub);
+                }}
+              >
+                Extend / Renew
+              </button>
+            </CapabilityGate>
+          </div>
+        ),
     },
   ];
 
@@ -338,13 +483,81 @@ export function Subscriptions(): React.JSX.Element {
           <button className="button button-secondary" onClick={() => navigate('/phone-search')}>
             ⌕ Phone search
           </button>
+          <CapabilityGate capability="plan.write">
+            <button className="button button-secondary" onClick={() => setCreatingPreset(true)}>
+              ＋ Create plan preset
+            </button>
+            <button className="button button-secondary" onClick={() => navigate('/plan-editor')}>
+              Plan editor
+            </button>
+          </CapabilityGate>
           <CapabilityGate capability="sub.assign">
-            <button className="button button-primary" onClick={() => setAdding(true)}>
+            <button
+              className="button button-primary"
+              onClick={() => {
+                setAssignBusinessId('');
+                setAdding(true);
+              }}
+            >
               ＋ Assign subscription
             </button>
           </CapabilityGate>
         </div>
       </div>
+
+      <article className="panel" style={{ marginBottom: 'var(--space-4)', padding: 'var(--space-4)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.5rem' }}>
+          <div>
+            <strong>Available Plan Presets</strong>{' '}
+            <small className="muted">
+              Create presets before assigning plans to trial or paid businesses.
+            </small>
+          </div>
+          <CapabilityGate capability="plan.write">
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              {(plans.data?.plans ?? []).length === 0 ? (
+                <button
+                  className="button button-secondary"
+                  onClick={() => void handleSeedDefaultPresets()}
+                  disabled={seedingPresets}
+                >
+                  {seedingPresets ? 'Creating defaults…' : 'Seed default presets'}
+                </button>
+              ) : null}
+              <button className="button button-secondary" onClick={() => setCreatingPreset(true)}>
+                ＋ New preset
+              </button>
+            </div>
+          </CapabilityGate>
+        </div>
+        {(plans.data?.plans ?? []).length > 0 ? (
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            {(plans.data?.plans ?? []).map((p) => (
+              <span
+                key={p.planId}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.4rem',
+                  padding: '0.35rem 0.65rem',
+                  borderRadius: '999px',
+                  border: '1px solid var(--color-border)',
+                  fontSize: '0.82rem',
+                  background: 'var(--color-canvas)',
+                }}
+              >
+                <strong>{p.name}</strong>
+                <span className="muted">({p.planId} · {p.billingCycleDays}d · v{p.currentVersion})</span>
+                {p.visibility === 'EXCLUSIVE' ? <Badge value="EXCLUSIVE" /> : null}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+            No custom plan presets yet. Click <strong>Seed default presets</strong> or <strong>＋ Create plan preset</strong> above.
+          </p>
+        )}
+      </article>
 
       {subscriptions.error ? (
         <ErrorState message={subscriptions.error} onRetry={subscriptions.reload} />
@@ -466,13 +679,130 @@ export function Subscriptions(): React.JSX.Element {
 
       {adding ? (
         <AddSubscriptionModal
+          initialBusinessId={assignBusinessId}
           businesses={businesses.data?.items}
-          onClose={() => setAdding(false)}
+          onClose={() => {
+            setAdding(false);
+            setAssignBusinessId('');
+          }}
           onSaved={() => {
             setAdding(false);
+            setAssignBusinessId('');
             subscriptions.reload();
           }}
         />
+      ) : null}
+
+      {creatingPreset ? (
+        <Modal
+          title="Create plan preset"
+          subtitle="Create a reusable subscription plan preset (also editable in Plan Editor)."
+          onClose={() => setCreatingPreset(false)}
+          footer={
+            <>
+              <button className="button button-secondary" onClick={() => setCreatingPreset(false)}>
+                Cancel
+              </button>
+              <button
+                className="button button-primary"
+                onClick={() => void handleCreatePreset()}
+                disabled={createPlan.loading}
+              >
+                {createPlan.loading ? 'Creating…' : 'Create preset'}
+              </button>
+            </>
+          }
+        >
+          <form onSubmit={(e) => void handleCreatePreset(e)} className="form-grid">
+            <div className="form-field">
+              <label htmlFor="sub-preset-id">Plan ID <b>*</b></label>
+              <input
+                id="sub-preset-id"
+                value={presetId}
+                onChange={(e) => setPresetId(e.target.value)}
+                placeholder="PRO_MONTHLY"
+                required
+              />
+            </div>
+            <div className="form-field">
+              <label htmlFor="sub-preset-name">Plan Name <b>*</b></label>
+              <input
+                id="sub-preset-name"
+                value={presetName}
+                onChange={(e) => setPresetName(e.target.value)}
+                placeholder="Pro Monthly"
+                required
+              />
+            </div>
+            <div className="form-field">
+              <label htmlFor="sub-preset-days">Billing Cycle (days) <b>*</b></label>
+              <input
+                id="sub-preset-days"
+                type="number"
+                min="1"
+                value={presetDays}
+                onChange={(e) => setPresetDays(e.target.value)}
+                required
+              />
+            </div>
+            <div className="form-field">
+              <label htmlFor="sub-preset-price">Price (INR) <b>*</b></label>
+              <input
+                id="sub-preset-price"
+                type="number"
+                min="0"
+                value={presetPriceInr}
+                onChange={(e) => setPresetPriceInr(e.target.value)}
+                required
+              />
+            </div>
+            <div className="form-field">
+              <label htmlFor="sub-preset-devices">Device Limit</label>
+              <input
+                id="sub-preset-devices"
+                type="number"
+                min="1"
+                value={presetDeviceLimit}
+                onChange={(e) => setPresetDeviceLimit(e.target.value)}
+              />
+            </div>
+            <div className="form-field">
+              <label htmlFor="sub-preset-users">User Limit</label>
+              <input
+                id="sub-preset-users"
+                type="number"
+                min="1"
+                value={presetUserLimit}
+                onChange={(e) => setPresetUserLimit(e.target.value)}
+              />
+            </div>
+            <div className="form-field">
+              <label htmlFor="sub-preset-visibility">Visibility</label>
+              <select
+                id="sub-preset-visibility"
+                value={presetVisibility}
+                onChange={(e) => setPresetVisibility(e.target.value as 'PUBLIC' | 'EXCLUSIVE')}
+              >
+                <option value="PUBLIC">PUBLIC (All businesses)</option>
+                <option value="EXCLUSIVE">EXCLUSIVE (Set in Plan Editor)</option>
+              </select>
+            </div>
+            <div className="form-field full">
+              <label htmlFor="sub-preset-desc">Description</label>
+              <input
+                id="sub-preset-desc"
+                value={presetDesc}
+                onChange={(e) => setPresetDesc(e.target.value)}
+                placeholder="Short description shown on plan"
+              />
+            </div>
+            <div className="form-field full">
+              <Notice>
+                Need advanced capabilities or exclusive business restrictions? Open <strong>Plan editor</strong> after creating the preset.
+              </Notice>
+            </div>
+          </form>
+        </Modal>
       ) : null}
 
       {viewing ? (

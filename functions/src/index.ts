@@ -6,6 +6,7 @@ import { authenticate } from './middleware/auth';
 import { rateLimit } from './middleware/rate-limit';
 import { db } from './lib/firebase-admin';
 import { computeStatus } from './lib/subscription-service';
+import { getCachedStats, setCachedStats } from './lib/stats-cache';
 import { getPublicTicketJwks } from './lib/ticket-service';
 import businessesRouter from './routes/businesses';
 import accountsRouter from './routes/accounts';
@@ -115,27 +116,19 @@ app.get('/me', authenticate, rateLimit({ keyPrefix: 'me', maxRequests: 60 }), (r
   res.json({ success: true, data: req.admin });
 });
 
-const STATS_CACHE_TTL_MS = 30_000;
-let statsCache: {
-  expiresAtMs: number;
-  data: {
-    subscriptionCounts: { TRIAL: number; PAID: number; EXPIRING: number; FROZEN: number; total: number };
-    revenue: Record<string, number>;
-    computedAt: string;
-  };
-} | null = null;
-
 // Aggregated dashboard stats (field-projected + short warm-instance cache)
 app.get('/stats', authenticate, rateLimit({ keyPrefix: 'stats', maxRequests: 30 }), async (_req, res) => {
   try {
     const now = Date.now();
-    if (statsCache && now < statsCache.expiresAtMs) {
-      res.json({ success: true, data: statsCache.data });
+    const cached = getCachedStats(now);
+    if (cached) {
+      res.json({ success: true, data: cached });
       return;
     }
 
-    const [subsSnap, paymentsSnap] = await Promise.all([
+    const [subsSnap, bizSnap, paymentsSnap] = await Promise.all([
       db.collection('subscriptions').select('status', 'expiresAt', 'trialEndsAt').get(),
+      db.collection('businesses').select('status').get(),
       db.collection('subscriptionPayments').select('currency', 'amountMinor').get(),
     ]);
 
@@ -147,10 +140,20 @@ app.get('/stats', authenticate, rateLimit({ keyPrefix: 'stats', maxRequests: 30 
       total: 0,
     };
 
+    const existingSubIds = new Set<string>();
     for (const doc of subsSnap.docs) {
+      existingSubIds.add(doc.id);
       const status = computeStatus(doc.data() as any);
       subscriptionCounts.total += 1;
       subscriptionCounts[status] += 1;
+    }
+
+    for (const bizDoc of bizSnap.docs) {
+      if (existingSubIds.has(bizDoc.id)) continue;
+      const bizStatus = (bizDoc.data() as any)?.status;
+      if (bizStatus === 'ARCHIVED') continue;
+      subscriptionCounts.total += 1;
+      subscriptionCounts.TRIAL += 1;
     }
 
     const revenue: Record<string, number> = {};
@@ -166,7 +169,7 @@ app.get('/stats', authenticate, rateLimit({ keyPrefix: 'stats', maxRequests: 30 
       revenue,
       computedAt: new Date(now).toISOString(),
     };
-    statsCache = { expiresAtMs: now + STATS_CACHE_TTL_MS, data };
+    setCachedStats(data, now);
 
     res.json({
       success: true,

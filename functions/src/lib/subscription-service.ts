@@ -9,9 +9,66 @@ import {
   FilterParams,
 } from '../types';
 import { writeAuditLog } from './audit-service';
+import { toIsoString } from './business-service';
 import { createAdminNotification } from './notification-service';
 import { assertPlanAccessibleForBusiness } from './plan-service';
+import { invalidateStatsCache } from './stats-cache';
 import { db } from './firebase-admin';
+
+const BUILTIN_PLAN_NAMES: Record<string, string> = {
+  MONTHLY: 'Monthly Plan',
+  QUARTERLY: 'Quarterly Plan',
+  YEARLY: 'Yearly Plan',
+  FREE: 'Free Trial',
+};
+
+async function getPlanNameMap(): Promise<Map<string, string>> {
+  const map = new Map<string, string>(Object.entries(BUILTIN_PLAN_NAMES));
+  try {
+    const snap = await db.collection('plans').select('planId', 'name').get();
+    for (const doc of snap.docs) {
+      const d = doc.data() as any;
+      const key = String(d.planId || doc.id);
+      if (typeof d.name === 'string' && d.name.trim()) {
+        map.set(key, d.name.trim());
+      }
+    }
+  } catch {
+    // Fallback to built-in names if plans query fails
+  }
+  return map;
+}
+
+export function buildUnassignedTrialSubscription(
+  businessId: string,
+  rawBiz: any,
+): SubscriptionDoc & { status: SubscriptionStatus } {
+  const createdIso = toIsoString(rawBiz?.createdAt, rawBiz?.createdAtMs);
+  const updatedIso = toIsoString(rawBiz?.updatedAt ?? rawBiz?.createdAt, rawBiz?.updatedAtMs ?? rawBiz?.createdAtMs);
+  const startMs = new Date(createdIso).getTime();
+  const safeStartMs = Number.isFinite(startMs) && startMs > 0 ? startMs : Date.now();
+  const trialEndsIso = new Date(safeStartMs + 7 * 24 * 60 * 60 * 1000).toISOString();
+  const planTier =
+    typeof rawBiz?.planTier === 'string' && rawBiz.planTier.trim()
+      ? rawBiz.planTier.trim()
+      : 'FREE';
+
+  return {
+    id: businessId,
+    businessId,
+    planId: planTier,
+    planName: 'Free Trial (No Plan Assigned)',
+    planVersion: 1,
+    startsAt: new Date(safeStartMs).toISOString(),
+    expiresAt: trialEndsIso,
+    trialEndsAt: trialEndsIso,
+    status: 'TRIAL',
+    isUnassignedTrial: true,
+    createdAt: createdIso,
+    updatedAt: updatedIso,
+    createdBy: String(rawBiz?.ownerUserId || rawBiz?.ownerUid || 'system'),
+  };
+}
 
 /**
  * Compute subscription status dynamically
@@ -42,58 +99,116 @@ export function computeStatus(sub: SubscriptionDoc): SubscriptionStatus {
 }
 
 /**
- * List subscriptions with pagination and filters
+ * List subscriptions with pagination and filters.
+ * Includes businesses without an explicit subscription doc as TRIAL entries.
  */
-export async function listSubscriptions(params: PaginationParams & FilterParams): Promise<ListResponse<SubscriptionDoc & { status: SubscriptionStatus }>> {
+export async function listSubscriptions(
+  params: PaginationParams & FilterParams,
+): Promise<ListResponse<SubscriptionDoc & { status: SubscriptionStatus }>> {
   const { limit = 50, cursor, status } = params;
+  const planNames = await getPlanNameMap();
 
-  let query = db.collection('subscriptions').orderBy('createdAt', 'desc');
-
-  // Apply pagination
   if (cursor) {
+    let query = db.collection('subscriptions').orderBy('createdAt', 'desc');
     const cursorDoc = await db.collection('subscriptions').doc(cursor).get();
     if (cursorDoc.exists) {
       query = query.startAfter(cursorDoc) as any;
     }
+    query = query.limit(limit + 1) as any;
+
+    const snapshot = await query.get();
+    let items = snapshot.docs.slice(0, limit).map((doc) => {
+      const data = doc.data() as SubscriptionDoc;
+      return {
+        ...data,
+        id: doc.id,
+        planName: data.planName || planNames.get(data.planId) || data.planId,
+        isUnassignedTrial: false,
+        status: computeStatus(data),
+      };
+    });
+
+    if (status) {
+      items = items.filter((item) => item.status === status);
+    }
+
+    const hasMore = snapshot.docs.length > limit;
+    const nextCursor = hasMore ? snapshot.docs[limit - 1].id : undefined;
+    return { items, hasMore, cursor: nextCursor };
   }
 
-  query = query.limit(limit + 1) as any;
+  const [subSnap, bizSnap] = await Promise.all([
+    db.collection('subscriptions').orderBy('createdAt', 'desc').get(),
+    !status || status === 'TRIAL'
+      ? db.collection('businesses').get()
+      : Promise.resolve(null),
+  ]);
 
-  const snapshot = await query.get();
-  let items = snapshot.docs.slice(0, limit).map(doc => {
+  const existingIds = new Set<string>();
+  const realSubs: (SubscriptionDoc & { status: SubscriptionStatus })[] = subSnap.docs.map((doc) => {
     const data = doc.data() as SubscriptionDoc;
+    existingIds.add(doc.id);
     return {
       ...data,
       id: doc.id,
+      planName: data.planName || planNames.get(data.planId) || data.planId,
+      isUnassignedTrial: false,
       status: computeStatus(data),
     };
   });
 
-  // Apply status filter (client-side since status is computed)
-  if (status) {
-    items = items.filter(item => item.status === status);
+  const unassignedTrials: (SubscriptionDoc & { status: SubscriptionStatus })[] = [];
+  if (bizSnap) {
+    for (const bizDoc of bizSnap.docs) {
+      if (existingIds.has(bizDoc.id)) continue;
+      const raw = bizDoc.data() as any;
+      if (raw?.status === 'ARCHIVED') continue;
+      unassignedTrials.push(buildUnassignedTrialSubscription(bizDoc.id, raw));
+    }
   }
 
-  const hasMore = snapshot.docs.length > limit;
-  const nextCursor = hasMore ? snapshot.docs[limit - 1].id : undefined;
+  let combined = [...realSubs, ...unassignedTrials].sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+  );
+
+  if (status) {
+    combined = combined.filter((item) => item.status === status);
+  }
+
+  const items = combined.slice(0, limit);
+  const hasMore = realSubs.length > limit;
+  const nextCursor = hasMore && subSnap.docs[limit - 1] ? subSnap.docs[limit - 1].id : undefined;
 
   return { items, hasMore, cursor: nextCursor };
 }
 
 /**
- * Get subscription by business ID
+ * Get subscription by business ID (falls back to virtual TRIAL if business has no subscription doc yet)
  */
 export async function getSubscription(businessId: string): Promise<(SubscriptionDoc & { status: SubscriptionStatus }) | null> {
-  const doc = await db.collection('subscriptions').doc(businessId).get();
-  
+  const [doc, planNames] = await Promise.all([
+    db.collection('subscriptions').doc(businessId).get(),
+    getPlanNameMap(),
+  ]);
+
   if (!doc.exists) {
-    return null;
+    const bizDoc = await db.collection('businesses').doc(businessId).get();
+    if (!bizDoc.exists) {
+      return null;
+    }
+    const raw = bizDoc.data() as any;
+    if (raw?.status === 'ARCHIVED') {
+      return null;
+    }
+    return buildUnassignedTrialSubscription(bizDoc.id, raw);
   }
 
   const data = doc.data() as SubscriptionDoc;
   return {
     ...data,
     id: doc.id,
+    planName: data.planName || planNames.get(data.planId) || data.planId,
+    isUnassignedTrial: false,
     status: computeStatus(data),
   };
 }
@@ -128,11 +243,15 @@ export async function assignSubscription(
   // Enforce plan availability & exclusivity
   await assertPlanAccessibleForBusiness(planId, businessId);
 
+  const planNames = await getPlanNameMap();
+  const planName = planNames.get(planId) || planId;
+
   const now = new Date().toISOString();
   const subscription: SubscriptionDoc = {
     id: businessId,
     businessId,
     planId,
+    planName,
     planVersion,
     startsAt: startsAt || now,
     expiresAt,
@@ -143,6 +262,7 @@ export async function assignSubscription(
   };
 
   await db.collection('subscriptions').doc(businessId).set(subscription);
+  invalidateStatsCache();
 
   // Write audit log
   await writeAuditLog({
@@ -154,18 +274,20 @@ export async function assignSubscription(
     after: subscription,
   });
 
-  const bizName = (businessDoc.data()?.name as string) || businessId;
+  const bizRaw = businessDoc.data() as any;
+  const bizName = bizRaw?.displayName || bizRaw?.name || bizRaw?.businessPhone || businessId;
   await createAdminNotification({
     type: 'PLAN_ASSIGNED',
-    title: `Plan assigned: ${planId}`,
-    message: `${bizName} was assigned to ${planId} (v${planVersion}) until ${new Date(expiresAt).toLocaleDateString('en-IN')}.`,
+    title: `Plan assigned: ${planName}`,
+    message: `${bizName} was assigned to ${planName} (${planId} v${planVersion}) until ${new Date(expiresAt).toLocaleDateString('en-IN')}.`,
     link: `/businesses/${businessId}`,
     actorEmail: adminEmail,
-    metadata: { businessId, planId, planVersion },
+    metadata: { businessId, planId, planName, planVersion },
   });
 
   return {
     ...subscription,
+    isUnassignedTrial: false,
     status: computeStatus(subscription),
   };
 }
@@ -194,6 +316,7 @@ export async function suspendSubscription(
   };
 
   await subRef.update(updates);
+  invalidateStatsCache();
 
   const after = { ...before, ...updates };
 
@@ -240,6 +363,7 @@ export async function resumeSubscription(
   };
 
   await subRef.update(updates);
+  invalidateStatsCache();
 
   const after = { ...before, ...updates };
 
@@ -296,6 +420,7 @@ export async function renewSubscription(
   };
 
   await subRef.update(updates);
+  invalidateStatsCache();
 
   const after = { ...before, ...updates };
 
@@ -352,14 +477,19 @@ export async function changeSubscriptionPlan(
     newExpiresAt = new Date(baseMs + extensionDays * 24 * 60 * 60 * 1000).toISOString();
   }
 
+  const planNames = await getPlanNameMap();
+  const planName = planNames.get(planId) || planId;
+
   const updates = {
     planId,
+    planName,
     planVersion,
     expiresAt: newExpiresAt,
     updatedAt: new Date(now).toISOString(),
   };
 
   await subRef.update(updates);
+  invalidateStatsCache();
   const after = { ...before, ...updates };
 
   await writeAuditLog({
@@ -370,22 +500,24 @@ export async function changeSubscriptionPlan(
     resourceId: businessId,
     before,
     after,
-    metadata: { planId, planVersion, extensionDays, note },
+    metadata: { planId, planName, planVersion, extensionDays, note },
   });
 
   const bizSnap = await db.collection('businesses').doc(businessId).get();
-  const bizName = (bizSnap.data()?.name as string) || businessId;
+  const bizRaw = bizSnap.data() as any;
+  const bizName = bizRaw?.displayName || bizRaw?.name || bizRaw?.businessPhone || businessId;
   await createAdminNotification({
     type: 'PLAN_CHANGED',
     title: `Plan changed: ${bizName}`,
-    message: `Moved from ${before.planId} to ${planId} (v${planVersion}).`,
+    message: `Moved from ${before.planName || before.planId} to ${planName} (${planId} v${planVersion}).`,
     link: `/businesses/${businessId}`,
     actorEmail: adminEmail,
-    metadata: { businessId, fromPlan: before.planId, toPlan: planId, planVersion },
+    metadata: { businessId, fromPlan: before.planId, toPlan: planId, planName, planVersion },
   });
 
   return {
     ...after,
+    isUnassignedTrial: false,
     status: computeStatus(after),
   };
 }

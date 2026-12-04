@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 import { hashPhone, hashPhoneLegacy, isValidE164 } from '../src/lib/phone-hash';
-import { computeStatus } from '../src/lib/subscription-service';
+import { buildUnassignedTrialSubscription, computeStatus } from '../src/lib/subscription-service';
 import { requireCapability, requireSuperAdmin } from '../src/middleware/auth';
 import { isDefaultSuperAdminDoc } from '../src/lib/admin-service';
 import { getPublicTicketJwks } from '../src/lib/ticket-service';
@@ -181,6 +181,23 @@ describe('Functions Core Security & Logic', () => {
           process.env.TICKET_ES256_PRIVATE_KEY = prev;
         }
       }
+    });
+  });
+
+  describe('unassigned trial fallback', () => {
+    it('represents a business without a subscription doc as TRIAL', () => {
+      const sub = buildUnassignedTrialSubscription('biz_android_1', {
+        displayName: 'First Cry',
+        businessPhone: '8925624885',
+        planTier: 'FREE',
+        status: 'ACTIVE',
+        createdAt: { _seconds: 1796060174, _nanoseconds: 0 },
+      });
+      expect(sub.businessId).to.equal('biz_android_1');
+      expect(sub.status).to.equal('TRIAL');
+      expect(sub.planId).to.equal('FREE');
+      expect(sub.isUnassignedTrial).to.equal(true);
+      expect(sub.planName).to.include('Trial');
     });
   });
 });

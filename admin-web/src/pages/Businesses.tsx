@@ -3,9 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import {
   useBusinesses,
   useResumeBusiness,
+  useSubscriptions,
   useSuspendBusiness,
 } from '../data/useAdminData';
-import type { Business, BusinessStatus } from '../types/api';
+import type { Business, BusinessStatus, Subscription } from '../types/api';
 import { formatBusinessName, formatDate } from '../lib/format';
 import { reportingTimeZone } from '../lib/firebase';
 import {
@@ -68,6 +69,15 @@ export function Businesses(): React.JSX.Element {
     cursor: currentCursor,
     status: activeStatus,
   });
+  const subscriptions = useSubscriptions({ limit: 100 });
+
+  const subscriptionMap = useMemo(() => {
+    const map = new Map<string, Subscription>();
+    for (const sub of subscriptions.data?.items ?? []) {
+      map.set(sub.businessId, sub);
+    }
+    return map;
+  }, [subscriptions.data?.items]);
 
   const items = businesses.data?.items ?? [];
   const hasMore = Boolean(businesses.data?.hasMore && businesses.data?.cursor);
@@ -223,6 +233,32 @@ export function Businesses(): React.JSX.Element {
       label: 'STATUS',
       sortable: true,
       render: (biz) => <Badge value={biz.status} />,
+    },
+    {
+      key: 'planTier',
+      label: 'PLAN / TRIAL',
+      sortable: false,
+      render: (biz) => {
+        const sub = subscriptionMap.get(biz.id);
+        if (sub && !sub.isUnassignedTrial) {
+          return (
+            <div>
+              <strong>{sub.planName || sub.planId}</strong>
+              <div style={{ marginTop: '0.2rem' }}>
+                <Badge value={sub.status} />
+              </div>
+            </div>
+          );
+        }
+        return (
+          <div>
+            <Badge value="TRIAL" label="TRIAL" />
+            <div>
+              <small className="muted">No plan ({biz.planTier || 'FREE'})</small>
+            </div>
+          </div>
+        );
+      },
     },
     {
       key: 'createdAt',

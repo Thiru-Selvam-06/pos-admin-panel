@@ -25,6 +25,7 @@ export interface Business {
   ownerEmail: string;
   ownerUid?: string;
   accountId?: string;
+  planTier?: string;
   status: BusinessStatus;
   createdAt: string;
   updatedAt: string;
@@ -74,10 +75,12 @@ export interface Subscription {
   id: string;
   businessId: string;
   planId: string;
+  planName?: string;
   planVersion: number;
   startsAt: string;
   expiresAt: string;
   trialEndsAt?: string;
+  isUnassignedTrial?: boolean;
   status: SubscriptionStatus;
   createdAt: string;
   updatedAt: string;

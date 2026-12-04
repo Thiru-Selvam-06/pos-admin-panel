@@ -60,6 +60,7 @@ export function BusinessDetails(): React.JSX.Element {
   const biz = business.data;
   const acc = account.data;
   const sub = subscription.data;
+  const hasAssignedPlan = Boolean(sub && !sub.isUnassignedTrial);
 
   const handleSuspendBusiness = async () => {
     if (!biz || !confirm(`Suspend "${formatBusinessName(biz)}"? POS access will be blocked.`)) return;
@@ -323,7 +324,7 @@ export function BusinessDetails(): React.JSX.Element {
             title="Subscription"
             subtitle="Active plan and validity window"
             action={
-              sub ? (
+              hasAssignedPlan && sub ? (
                 <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                   <CapabilityGate capability="sub.assign">
                     <button className="button button-secondary" onClick={() => setChangingPlanSub(true)}>
@@ -352,7 +353,7 @@ export function BusinessDetails(): React.JSX.Element {
               ) : (
                 <CapabilityGate capability="sub.assign">
                   <button className="button button-primary" onClick={() => setAssigningSub(true)}>
-                    ＋ Assign subscription
+                    ＋ Assign plan
                   </button>
                 </CapabilityGate>
               )
@@ -366,7 +367,14 @@ export function BusinessDetails(): React.JSX.Element {
               <div className="form-grid" style={{ padding: 'var(--space-4)' }}>
                 <div className="form-field">
                   <label>Plan</label>
-                  <strong>{sub.planId} (v{sub.planVersion})</strong>
+                  {sub.isUnassignedTrial ? (
+                    <span>
+                      <strong>Free Trial</strong>{' '}
+                      <small className="muted">(No plan assigned yet)</small>
+                    </span>
+                  ) : (
+                    <strong>{sub.planName || sub.planId} ({sub.planId} v{sub.planVersion})</strong>
+                  )}
                 </div>
                 <div className="form-field">
                   <label>Status</label>
