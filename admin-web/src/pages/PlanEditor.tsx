@@ -80,16 +80,16 @@ export function PlanEditor(): React.JSX.Element {
 
   const bizItems = businesses.data?.items ?? [];
   const items = plans.data?.plans ?? [];
-  const catalogGroups = catalog.data?.groups ?? [];
+  const catalogGroups = Array.isArray(catalog.data?.groups) ? catalog.data.groups : [];
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return items;
     return items.filter(
       (p) =>
-        p.planId.toLowerCase().includes(q) ||
-        p.name.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q),
+        (p.planId || '').toLowerCase().includes(q) ||
+        (p.name || '').toLowerCase().includes(q) ||
+        (p.description || '').toLowerCase().includes(q),
     );
   }, [items, search]);
 
@@ -575,13 +575,13 @@ export function PlanEditor(): React.JSX.Element {
                     <td>
                       <Badge value={plan.visibility === 'EXCLUSIVE' ? 'EXCLUSIVE' : 'PUBLIC'} />
                       {plan.visibility === 'EXCLUSIVE' ? (
-                        <div><small className="muted">{plan.exclusiveBusinessIds.length} business(es)</small></div>
+                        <div><small className="muted">{(plan.exclusiveBusinessIds || []).length} business(es)</small></div>
                       ) : null}
                     </td>
                     <td>{plan.billingCycleDays}d</td>
                     <td><Badge value={`v${plan.currentVersion}`} /></td>
-                    <td><Badge value={plan.status} /></td>
-                    <td>{formatDate(new Date(plan.createdAt).getTime(), reportingTimeZone)}</td>
+                    <td><Badge value={plan.status || 'ACTIVE'} /></td>
+                    <td>{formatDate(plan.createdAt ? new Date(plan.createdAt).getTime() : 0, reportingTimeZone)}</td>
                     <td>
                       <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                         <CapabilityGate capability="plan.write">
@@ -692,8 +692,8 @@ export function PlanEditor(): React.JSX.Element {
                 {(managingVersions.versions || []).map((v) => (
                   <tr key={v.version}>
                     <td><strong>v{v.version}</strong> {v.version === managingVersions.currentVersion ? <Badge value="ACTIVE" /> : null}</td>
-                    <td>{v.priceDisplay}</td>
-                    <td>{v.limits.businessLimit} / {v.limits.deviceLimit} / {v.limits.userLimit}</td>
+                    <td>{v.priceDisplay || '—'}</td>
+                    <td>{v.limits?.businessLimit ?? 1} / {v.limits?.deviceLimit ?? 1} / {v.limits?.userLimit ?? 1}</td>
                     <td><Badge value={v.status || 'PUBLISHED'} /></td>
                     <td>
                       <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>

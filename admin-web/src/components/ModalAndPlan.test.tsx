@@ -150,4 +150,33 @@ describe('Admin action buttons and visible modals', () => {
     const deleteButtons = screen.getAllByRole('button', { name: 'Delete' });
     expect(deleteButtons).toHaveLength(1);
   });
+
+  it('renders PlanEditor safely even with partial plan fields', async () => {
+    const api = await import('../lib/api-client');
+    vi.mocked(api.listPlans).mockResolvedValueOnce({
+      plans: [
+        {
+          id: 'PRO',
+          planId: 'PRO',
+          name: 'Pro Plan',
+          description: undefined as unknown as string,
+          currency: 'INR',
+          billingCycleDays: 30,
+          priceMinor: 99900,
+          status: 'ACTIVE',
+          visibility: 'EXCLUSIVE',
+          exclusiveBusinessIds: undefined as unknown as string[],
+          currentVersion: 1,
+          versions: [],
+          features: [],
+          createdBy: 'admin_1',
+          createdAt: '2026-12-04T08:00:00.000Z',
+          updatedAt: '2026-12-04T08:00:00.000Z',
+        },
+      ],
+    });
+    renderWithProviders(<PlanEditor />);
+    await screen.findByText('Pro Plan');
+    expect(screen.getByText('PRO')).toBeInTheDocument();
+  });
 });
