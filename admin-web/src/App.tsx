@@ -1,20 +1,22 @@
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { memo } from 'react';
+import { lazy, memo, Suspense } from 'react';
 import { useAuth } from './auth/AuthProvider';
 import { AppShell } from './components/AppShell';
-import { Dashboard } from './pages/Dashboard';
-import { Businesses } from './pages/Businesses';
-import { BusinessDetails } from './pages/BusinessDetails';
-import { Subscriptions } from './pages/Subscriptions';
-import { PhoneSearch } from './pages/PhoneSearch';
-import { Payments } from './pages/Payments';
-import { Activity } from './pages/Activity';
-import { AdminManagement } from './pages/AdminManagement';
-import { PlanEditor } from './pages/PlanEditor';
-import { AuditLogs } from './pages/AuditLogs';
-import { Tickets } from './pages/Tickets';
 import { Login } from './pages/Login';
 import type { PageId } from './lib/types';
+
+// Lazy-load route components for code splitting
+const Dashboard = lazy(() => import('./pages/Dashboard').then(m => ({ default: m.Dashboard })));
+const Businesses = lazy(() => import('./pages/Businesses').then(m => ({ default: m.Businesses })));
+const BusinessDetails = lazy(() => import('./pages/BusinessDetails').then(m => ({ default: m.BusinessDetails })));
+const Subscriptions = lazy(() => import('./pages/Subscriptions').then(m => ({ default: m.Subscriptions })));
+const PhoneSearch = lazy(() => import('./pages/PhoneSearch').then(m => ({ default: m.PhoneSearch })));
+const Payments = lazy(() => import('./pages/Payments').then(m => ({ default: m.Payments })));
+const Activity = lazy(() => import('./pages/Activity').then(m => ({ default: m.Activity })));
+const AdminManagement = lazy(() => import('./pages/AdminManagement').then(m => ({ default: m.AdminManagement })));
+const PlanEditor = lazy(() => import('./pages/PlanEditor').then(m => ({ default: m.PlanEditor })));
+const AuditLogs = lazy(() => import('./pages/AuditLogs').then(m => ({ default: m.AuditLogs })));
+const Tickets = lazy(() => import('./pages/Tickets').then(m => ({ default: m.Tickets })));
 
 function resolvePageId(pathname: string): PageId {
   if (pathname === '/' || pathname === '/dashboard') return 'dashboard';
@@ -37,6 +39,14 @@ const LoadingScreen = memo(function LoadingScreen(): React.JSX.Element {
         <div className="brand-name">mark<span>OS</span></div>
         <p>Checking administrator access…</p>
       </div>
+    </div>
+  );
+});
+
+const RouteLoadingFallback = memo(function RouteLoadingFallback(): React.JSX.Element {
+  return (
+    <div style={{ padding: '2rem', textAlign: 'center', color: '#6b7280' }}>
+      <p>Loading…</p>
     </div>
   );
 });
@@ -104,18 +114,18 @@ export function App(): React.JSX.Element {
       <Route path="/login" element={<Login />} />
       <Route element={<ProtectedLayout />}>
         <Route element={<Layout />}>
-          <Route index element={<Dashboard />} />
-          <Route path="dashboard" element={<Dashboard />} />
-          <Route path="businesses" element={<Businesses />} />
-          <Route path="businesses/:id" element={<BusinessDetails />} />
-          <Route path="subscriptions" element={<Subscriptions />} />
-          <Route path="phone-search" element={<PhoneSearch />} />
-          <Route path="payments" element={<Payments />} />
-          <Route path="audit-logs" element={<AuditLogs />} />
-          <Route path="activity" element={<Activity />} />
-          <Route path="admin-management" element={<AdminManagement />} />
-          <Route path="plan-editor" element={<PlanEditor />} />
-          <Route path="tickets" element={<Tickets />} />
+          <Route index element={<Suspense fallback={<RouteLoadingFallback />}><Dashboard /></Suspense>} />
+          <Route path="dashboard" element={<Suspense fallback={<RouteLoadingFallback />}><Dashboard /></Suspense>} />
+          <Route path="businesses" element={<Suspense fallback={<RouteLoadingFallback />}><Businesses /></Suspense>} />
+          <Route path="businesses/:id" element={<Suspense fallback={<RouteLoadingFallback />}><BusinessDetails /></Suspense>} />
+          <Route path="subscriptions" element={<Suspense fallback={<RouteLoadingFallback />}><Subscriptions /></Suspense>} />
+          <Route path="phone-search" element={<Suspense fallback={<RouteLoadingFallback />}><PhoneSearch /></Suspense>} />
+          <Route path="payments" element={<Suspense fallback={<RouteLoadingFallback />}><Payments /></Suspense>} />
+          <Route path="audit-logs" element={<Suspense fallback={<RouteLoadingFallback />}><AuditLogs /></Suspense>} />
+          <Route path="activity" element={<Suspense fallback={<RouteLoadingFallback />}><Activity /></Suspense>} />
+          <Route path="admin-management" element={<Suspense fallback={<RouteLoadingFallback />}><AdminManagement /></Suspense>} />
+          <Route path="plan-editor" element={<Suspense fallback={<RouteLoadingFallback />}><PlanEditor /></Suspense>} />
+          <Route path="tickets" element={<Suspense fallback={<RouteLoadingFallback />}><Tickets /></Suspense>} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

@@ -21,8 +21,27 @@ import notificationsRouter from './routes/notifications';
 
 const app = express();
 
-// Middleware
-app.use(cors({ origin: true }));
+// Middleware - CORS restricted to admin panel origins only
+const allowedOrigins = [
+  'http://localhost:5173', // Local dev
+  'http://localhost:4173', // Vite preview
+  'https://pos-development-7fa10.web.app', // Firebase Hosting
+  'https://pos-development-7fa10.firebaseapp.com', // Firebase Hosting alt domain
+];
+
+app.use(cors({
+  origin: (origin, callback) => {
+    // Allow requests with no origin (mobile apps, Postman, etc.)
+    if (!origin) return callback(null, true);
+    
+    if (allowedOrigins.includes(origin)) {
+      callback(null, true);
+    } else {
+      callback(new Error('Not allowed by CORS'));
+    }
+  },
+  credentials: true,
+}));
 app.use(express.json());
 
 // Public health check endpoint (no auth required)
