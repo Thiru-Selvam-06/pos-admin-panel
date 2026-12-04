@@ -2,7 +2,7 @@ import { db } from './firebase-admin';
 
 export interface AdminNotificationDoc {
   id: string;
-  type: 'PLAN_CREATED' | 'PLAN_ASSIGNED' | 'PLAN_CHANGED' | 'PLAN_PUBLISHED' | 'SYSTEM';
+  type: 'PLAN_CREATED' | 'PLAN_ASSIGNED' | 'PLAN_CHANGED' | 'PLAN_PUBLISHED' | 'PLAN_DELETED' | 'SYSTEM';
   title: string;
   message: string;
   link?: string;

@@ -232,4 +232,30 @@ router.patch(
   },
 );
 
+/**
+ * DELETE /plans/:planId
+ * Delete a plan (only if no active subscriptions exist)
+ */
+router.delete('/:planId', requireCapability('plan.write'), async (req: AuthenticatedRequest, res) => {
+  try {
+    if (!req.admin || !req.adminUid) {
+      res.status(401).json({ success: false, error: 'Not authenticated' });
+      return;
+    }
+
+    await planService.deletePlan(req.params.planId, req.adminUid, req.admin.email);
+    res.status(204).send();
+  } catch (error) {
+    console.error('Delete plan error:', error);
+    const msg = error instanceof Error ? error.message : 'Failed to delete plan';
+    if (msg.includes('not found')) {
+      res.status(404).json({ success: false, error: msg });
+    } else if (msg.includes('active subscription')) {
+      res.status(409).json({ success: false, error: msg });
+    } else {
+      res.status(400).json({ success: false, error: msg });
+    }
+  }
+});
+
 export default router;

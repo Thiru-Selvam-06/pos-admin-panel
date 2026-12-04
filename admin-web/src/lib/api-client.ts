@@ -369,6 +369,10 @@ export function updateEntitlementCatalog(catalog: EntitlementCatalog): Promise<E
   return functionsApiClient.updateEntitlementCatalog(catalog);
 }
 
+export function deletePlan(planId: string): Promise<void> {
+  return functionsApiClient.deletePlan(planId);
+}
+
 // ==================== Offline POS Tickets ====================
 
 export function issueTicket(businessId: string): Promise<OfflineTicket> {
@@ -438,6 +442,7 @@ export const apiClient = {
   listPlans,
   createPlan,
   updatePlan,
+  deletePlan,
   createPlanVersion,
   updatePlanVersion,
   publishPlanVersion,

@@ -9,6 +9,7 @@ import {
   createPlanVersion,
   deleteAdmin,
   deleteAuditLogs,
+  deletePlan,
   deprecatePlanVersion,
   disableAccount,
   exportData,
@@ -899,6 +900,27 @@ export function useUpdateEntitlementCatalog() {
       return await updateEntitlementCatalog(catalog);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to update entitlement catalog';
+      setError(msg);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  return { mutate, loading, error };
+}
+
+export function useDeletePlan() {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const mutate = useCallback(async (planId: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      await deletePlan(planId);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to delete plan';
       setError(msg);
       throw err;
     } finally {

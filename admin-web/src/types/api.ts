@@ -225,6 +225,7 @@ export interface DynamicPlan {
   createdAt: string;
   updatedAt: string;
   createdBy: string;
+  activeSubscriptionCount?: number;
 }
 
 export interface EntitlementCatalogItem {
@@ -286,7 +287,7 @@ export interface StatsResponse {
 
 export interface AdminNotification {
   id: string;
-  type: 'PLAN_CREATED' | 'PLAN_ASSIGNED' | 'PLAN_CHANGED' | 'PLAN_PUBLISHED' | 'SYSTEM';
+  type: 'PLAN_CREATED' | 'PLAN_ASSIGNED' | 'PLAN_CHANGED' | 'PLAN_PUBLISHED' | 'PLAN_DELETED' | 'SYSTEM';
   title: string;
   message: string;
   link?: string;

@@ -201,6 +201,7 @@ export interface PlanDoc {
   createdAt: string;
   updatedAt: string;
   createdBy: string;
+  activeSubscriptionCount?: number;
 }
 
 // ============================================================================

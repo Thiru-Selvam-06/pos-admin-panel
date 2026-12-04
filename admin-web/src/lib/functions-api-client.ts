@@ -493,6 +493,11 @@ export const functionsApiClient = {
     return apiPut<EntitlementCatalog>('/config/catalog', catalog);
   },
 
+  // Plan deletion
+  deletePlan(planId: string): Promise<void> {
+    return apiDelete<void>(`/plans/${encodeURIComponent(planId)}`);
+  },
+
   // Offline POS Tickets
   issueTicket(businessId: string): Promise<OfflineTicket> {
     return apiPost<OfflineTicket>('/pos/ticket', { businessId });

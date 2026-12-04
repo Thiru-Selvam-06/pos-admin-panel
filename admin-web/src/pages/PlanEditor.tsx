@@ -3,6 +3,7 @@ import {
   useBusinesses,
   useCreatePlan,
   useCreatePlanVersion,
+  useDeletePlan,
   useDeprecatePlanVersion,
   useEntitlementCatalog,
   usePlans,
@@ -70,6 +71,7 @@ export function PlanEditor(): React.JSX.Element {
 
   const createPlan = useCreatePlan();
   const updatePlan = useUpdatePlan();
+  const deletePlan = useDeletePlan();
   const createPlanVersion = useCreatePlanVersion();
   const updatePlanVersion = useUpdatePlanVersion();
   const publishPlanVersion = usePublishPlanVersion();
@@ -168,8 +170,13 @@ export function PlanEditor(): React.JSX.Element {
 
   const handleCreatePlan = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!planId.trim() || !name.trim()) {
-      toast.warning('Plan ID and Name are required');
+    const normalizedId = planId
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    if (normalizedId.length < 2 || !name.trim()) {
+      toast.warning('Plan ID (at least 2 letters/numbers) and Name are required');
       return;
     }
     if (visibility === 'EXCLUSIVE' && exclusiveBizIds.length === 0) {
@@ -178,7 +185,7 @@ export function PlanEditor(): React.JSX.Element {
     }
     try {
       await createPlan.mutate({
-        planId: planId.trim().toUpperCase(),
+        planId: normalizedId,
         name: name.trim(),
         description: description.trim(),
         currency: currency.trim().toUpperCase() || 'INR',
@@ -402,6 +409,25 @@ export function PlanEditor(): React.JSX.Element {
     }
   };
 
+  const handleDeletePlan = async (plan: DynamicPlan) => {
+    const activeCount = plan.activeSubscriptionCount ?? 0;
+    const warningMessage =
+      activeCount > 0
+        ? `Cannot delete plan "${plan.name}" (${plan.planId}).\n\n${activeCount} active subscription(s) exist. Please change or suspend them first.`
+        : `Delete plan "${plan.name}" (${plan.planId})?\n\nThis action cannot be undone.`;
+    
+    if (!confirm(warningMessage)) return;
+    
+    try {
+      await deletePlan.mutate(plan.planId);
+      toast.success(`Plan "${plan.name}" deleted`);
+      notifyNotificationsUpdated();
+      plans.reload();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to delete plan');
+    }
+  };
+
   const handleAddCatalogCapability = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!catalog.data || !newCapKey.trim() || !newCapLabel.trim()) {
@@ -593,6 +619,18 @@ export function PlanEditor(): React.JSX.Element {
                           </button>
                           <button className="text-action" onClick={() => openNewVersionModal(plan)}>
                             ＋ Version
+                          </button>
+                          <button
+                            className="text-action text-danger"
+                            onClick={() => void handleDeletePlan(plan)}
+                            disabled={deletePlan.loading || (plan.activeSubscriptionCount ?? 0) > 0}
+                            title={
+                              (plan.activeSubscriptionCount ?? 0) > 0
+                                ? `Cannot delete: ${plan.activeSubscriptionCount} active subscription(s)`
+                                : 'Delete this plan'
+                            }
+                          >
+                            Delete
                           </button>
                         </CapabilityGate>
                       </div>

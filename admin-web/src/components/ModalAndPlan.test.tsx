@@ -53,6 +53,7 @@ vi.mock('../lib/api-client', () => ({
   assignSubscription: vi.fn(),
   createAdmin: vi.fn(),
   createPlan: vi.fn(),
+  deletePlan: vi.fn(),
   getStats: vi.fn(),
   getHealthMetrics: vi.fn(),
   exportData: vi.fn(),
@@ -178,5 +179,6 @@ describe('Admin action buttons and visible modals', () => {
     renderWithProviders(<PlanEditor />);
     await screen.findByText('Pro Plan');
     expect(screen.getByText('PRO')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
   });
 });

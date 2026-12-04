@@ -1,6 +1,7 @@
 import { PlanDoc, PlanVersionDoc } from '../types';
 import { writeAuditLog } from './audit-service';
 import { createAdminNotification } from './notification-service';
+import { computeStatus } from './subscription-service';
 import { db } from './firebase-admin';
 
 const DEFAULT_CATALOG = {
@@ -38,7 +39,23 @@ function normalizePlan(id: string, data: any): PlanDoc {
 
 export async function listPlans(): Promise<PlanDoc[]> {
   const snapshot = await db.collection('plans').orderBy('createdAt', 'desc').get();
-  return snapshot.docs.map((doc) => normalizePlan(doc.id, doc.data()));
+  const plans = snapshot.docs.map((doc) => normalizePlan(doc.id, doc.data()));
+  
+  // Fetch active subscription counts for all plans in parallel
+  const countsPromises = plans.map(async (plan) => {
+    const subsSnap = await db.collection('subscriptions').where('planId', '==', plan.planId).get();
+    const activeCount = subsSnap.docs.filter((doc) => computeStatus(doc.data() as any) !== 'FROZEN').length;
+    return { planId: plan.planId, activeCount };
+  });
+  
+  const counts = await Promise.all(countsPromises);
+  const countMap = Object.fromEntries(counts.map((c) => [c.planId, c.activeCount]));
+  
+  // Add activeSubscriptionCount to each plan
+  return plans.map((plan) => ({
+    ...plan,
+    activeSubscriptionCount: countMap[plan.planId] || 0,
+  } as any));
 }
 
 export async function getPlan(planId: string): Promise<PlanDoc | null> {
@@ -556,4 +573,51 @@ export async function updateEntitlementCatalog(
   });
 
   return next;
+}
+
+export async function deletePlan(
+  planId: string,
+  adminUid: string,
+  adminEmail: string,
+): Promise<void> {
+  const planRef = db.collection('plans').doc(planId);
+  const snap = await planRef.get();
+  if (!snap.exists) {
+    throw new Error('Plan not found');
+  }
+
+  const plan = normalizePlan(snap.id, snap.data());
+
+  // Check if plan has active/trial/expiring subscriptions (status is computed dynamically)
+  const subsSnap = await db.collection('subscriptions').where('planId', '==', planId).get();
+  const activeCount = subsSnap.docs.filter((doc) => computeStatus(doc.data() as any) !== 'FROZEN').length;
+
+  if (activeCount > 0) {
+    throw new Error(
+      `Cannot delete plan "${planId}": ${activeCount} active subscription(s) exist. Please change or suspend them first.`,
+    );
+  }
+
+  // Delete the plan
+  await planRef.delete();
+
+  // Write audit log
+  await writeAuditLog({
+    adminUid,
+    adminEmail,
+    action: 'plan.delete',
+    resourceType: 'plan',
+    resourceId: planId,
+    before: plan,
+  });
+
+  // Create notification
+  await createAdminNotification({
+    type: 'PLAN_DELETED',
+    title: `Plan deleted: ${plan.name}`,
+    message: `Plan ${planId} was permanently deleted by ${adminEmail}.`,
+    link: '/plan-editor',
+    actorEmail: adminEmail,
+    metadata: { planId },
+  });
 }

@@ -25,6 +25,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'payment.reverse': 'Payment Reversed',
   'plan.create': 'Plan Created',
   'plan.update': 'Plan Updated',
+  'plan.delete': 'Plan Deleted',
   'plan.version.create': 'Plan Version Created',
   'plan.version.update': 'Plan Version Updated',
   'plan.version.publish': 'Plan Version Published',

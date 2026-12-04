@@ -179,9 +179,13 @@ export function Subscriptions(): React.JSX.Element {
 
   const handleCreatePreset = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    const id = presetId.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '_');
-    if (!id || !presetName.trim()) {
-      toast.warning('Plan ID and Plan Name are required');
+    const id = presetId
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    if (id.length < 2 || !presetName.trim()) {
+      toast.warning('Plan ID (at least 2 letters/numbers) and Plan Name are required');
       return;
     }
     const billingCycleDays = Math.max(1, Number(presetDays) || 30);
