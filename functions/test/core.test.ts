@@ -2,6 +2,7 @@ import { expect } from 'chai';
 import { hashPhone, hashPhoneLegacy, isValidE164 } from '../src/lib/phone-hash';
 import { buildUnassignedTrialSubscription, computeStatus } from '../src/lib/subscription-service';
 import { requireCapability, requireSuperAdmin } from '../src/middleware/auth';
+import { authenticatePosUser } from '../src/middleware/pos-user-auth';
 import { isDefaultSuperAdminDoc } from '../src/lib/admin-service';
 import { getPublicTicketJwks } from '../src/lib/ticket-service';
 import * as crypto from 'crypto';
@@ -113,6 +114,16 @@ describe('Functions Core Security & Logic', () => {
       });
       expect(called).to.equal(false);
       expect(resDenied.statusCode).to.equal(403);
+    });
+
+    it('rejects missing bearer token on POS client auth middleware', async () => {
+      const resDenied = makeRes();
+      let called = false;
+      await authenticatePosUser({ headers: {} } as any, resDenied, () => {
+        called = true;
+      });
+      expect(called).to.equal(false);
+      expect(resDenied.statusCode).to.equal(401);
     });
   });
 

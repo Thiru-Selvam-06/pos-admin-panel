@@ -3,6 +3,7 @@ import { defineSecret } from 'firebase-functions/params';
 import express from 'express';
 import cors from 'cors';
 import { authenticate } from './middleware/auth';
+import { authenticatePosUser } from './middleware/pos-user-auth';
 import { rateLimit } from './middleware/rate-limit';
 import { db } from './lib/firebase-admin';
 import { computeStatus } from './lib/subscription-service';
@@ -10,6 +11,7 @@ import { getCachedStats, setCachedStats } from './lib/stats-cache';
 import { getPublicTicketJwks } from './lib/ticket-service';
 import businessesRouter from './routes/businesses';
 import accountsRouter from './routes/accounts';
+import clientRouter from './routes/client';
 import subscriptionsRouter from './routes/subscriptions';
 import paymentsRouter from './routes/payments';
 import phoneSearchRouter from './routes/phone-search';
@@ -184,7 +186,10 @@ app.get('/stats', authenticate, rateLimit({ keyPrefix: 'stats', maxRequests: 30 
   }
 });
 
-// Mount routers (all require authentication + per-group rate limiting)
+// Android POS User Client routes (regular Firebase Auth business owner/member tokens)
+app.use('/client', authenticatePosUser, rateLimit({ keyPrefix: 'client', maxRequests: 60 }), clientRouter);
+
+// Mount admin routers (all require admin authentication + per-group rate limiting)
 app.use('/businesses', authenticate, rateLimit({ keyPrefix: 'businesses', maxRequests: 60 }), businessesRouter);
 app.use('/businesses', authenticate, rateLimit({ keyPrefix: 'accounts', maxRequests: 30 }), accountsRouter);
 app.use('/subscriptions', authenticate, rateLimit({ keyPrefix: 'subscriptions', maxRequests: 60 }), subscriptionsRouter);

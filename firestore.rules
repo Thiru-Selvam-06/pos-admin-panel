@@ -28,9 +28,22 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.admin == true;
     }
 
-    // Subscriptions: Admin read-only, all writes via Cloud Functions
+    // Subscriptions: Admins and active members/owners of the business can READ; all writes via Cloud Functions
     match /subscriptions/{subscriptionId} {
-      allow read: if isAdmin();
+      allow read: if isAdmin() || (
+        isSignedIn() &&
+        isValidId(subscriptionId) &&
+        (
+          isActiveBusinessMember(subscriptionId) ||
+          get(/databases/$(database)/documents/businesses/$(subscriptionId)).data.ownerUserId == request.auth.uid
+        )
+      );
+      allow write: if false;
+    }
+
+    // Dynamic Plans: Admins can read all; signed-in POS users can read PUBLIC plans; all writes via Cloud Functions
+    match /plans/{planId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.visibility != 'EXCLUSIVE');
       allow write: if false;
     }
 

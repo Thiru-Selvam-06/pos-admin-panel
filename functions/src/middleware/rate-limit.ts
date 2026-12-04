@@ -20,8 +20,8 @@ export function rateLimit(options: {
   const keyPrefix = options.keyPrefix;
 
   return (req: Request, res: Response, next: NextFunction): void => {
-    const authReq = req as AuthenticatedRequest;
-    const identity = authReq.adminUid || req.ip || 'anonymous';
+    const authReq = req as AuthenticatedRequest & { userUid?: string };
+    const identity = authReq.adminUid || authReq.userUid || req.ip || 'anonymous';
     const key = `${keyPrefix}:${identity}`;
     const now = Date.now();
     const cutoff = now - windowMs;

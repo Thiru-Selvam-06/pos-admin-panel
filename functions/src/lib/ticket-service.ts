@@ -106,10 +106,9 @@ function signJwt(payload: OfflineTicketPayload): string {
   return `${signingInput}.${base64UrlEncode(signature)}`;
 }
 
-export async function issueOfflineTicket(
+export async function buildSignedTicketForBusiness(
   businessId: string,
-  adminUid: string,
-  adminEmail: string,
+  options?: { adminUid?: string; adminEmail?: string; writeAudit?: boolean },
 ): Promise<OfflineTicketResponse> {
   const trimmedId = businessId?.trim();
   if (!trimmedId) {
@@ -124,44 +123,76 @@ export async function issueOfflineTicket(
   if (!bizDoc.exists) {
     throw new Error('Business not found');
   }
-  if (!subDoc.exists) {
-    throw new Error('Subscription not found for this business');
-  }
 
-  const subData = subDoc.data() as any;
-  const state = computeStatus(subData);
+  const bizData = bizDoc.data() as any;
+  const isBusinessBlocked = bizData?.status === 'SUSPENDED' || bizData?.status === 'ARCHIVED';
+  const nowMs = Date.now();
 
-  // Load plan version capabilities & limits if plan exists in Firestore
-  let capabilities: Record<string, boolean | number | string> = {
-    'pos.billing': state !== 'FROZEN',
-    'pos.offline': state !== 'FROZEN',
-  };
+  let planId = String(bizData?.planTier || 'FREE');
+  let planVersion = 1;
+  let state: 'TRIAL' | 'PAID' | 'EXPIRING' | 'FROZEN';
+  let capabilities: Record<string, boolean | number | string>;
   let limits: Record<string, number> = {
     businessLimit: 1,
     deviceLimit: 1,
     userLimit: 5,
   };
+  let subExpiryIso: string | null = null;
 
-  if (subData.planId) {
-    const planDoc = await db.collection('plans').doc(String(subData.planId)).get();
-    if (planDoc.exists) {
-      const plan = planDoc.data() as PlanDoc;
-      const versionObj =
-        (plan.versions || []).find((v) => v.version === subData.planVersion) ||
-        (plan.versions || [])[0];
-      if (versionObj) {
-        capabilities = versionObj.capabilities || capabilities;
-        limits = versionObj.limits || limits;
+  if (subDoc.exists) {
+    const subData = subDoc.data() as any;
+    planId = String(subData.planId || planId);
+    planVersion = Number(subData.planVersion || 1);
+    state = isBusinessBlocked ? 'FROZEN' : computeStatus(subData);
+    subExpiryIso = subData.expiresAt || null;
+
+    capabilities = {
+      'pos.billing': !isBusinessBlocked && state !== 'FROZEN',
+      'pos.offline': !isBusinessBlocked && state !== 'FROZEN',
+    };
+
+    if (subData.planId) {
+      const planDoc = await db.collection('plans').doc(String(subData.planId)).get();
+      if (planDoc.exists) {
+        const plan = planDoc.data() as PlanDoc;
+        const versionObj =
+          (plan.versions || []).find((v) => v.version === subData.planVersion) ||
+          (plan.versions || [])[0];
+        if (versionObj) {
+          capabilities = isBusinessBlocked || state === 'FROZEN'
+            ? Object.fromEntries(Object.keys(versionObj.capabilities || capabilities).map((k) => [k, false]))
+            : (versionObj.capabilities || capabilities);
+          limits = versionObj.limits || limits;
+        }
       }
     }
+  } else {
+    // Unassigned Android business starts in default 7-day trial
+    const createdIso =
+      typeof bizData?.createdAt === 'string'
+        ? bizData.createdAt
+        : typeof bizData?.createdAt?._seconds === 'number'
+          ? new Date(bizData.createdAt._seconds * 1000).toISOString()
+          : typeof bizData?.createdAt?.toDate === 'function'
+            ? bizData.createdAt.toDate().toISOString()
+            : new Date(nowMs).toISOString();
+    const createdMs = new Date(createdIso).getTime();
+    const safeStartMs = Number.isFinite(createdMs) && createdMs > 0 ? createdMs : nowMs;
+    subExpiryIso = new Date(safeStartMs + 7 * 24 * 60 * 60 * 1000).toISOString();
+    state = isBusinessBlocked ? 'FROZEN' : 'TRIAL';
+    capabilities = {
+      'pos.billing': !isBusinessBlocked,
+      'pos.offline': !isBusinessBlocked,
+    };
   }
 
-  const nowMs = Date.now();
-  const subExpiryMs = new Date(subData.expiresAt).getTime();
+  const subExpiryMs = subExpiryIso ? new Date(subExpiryIso).getTime() : NaN;
   const maxAllowedMs = nowMs + MAX_OFFLINE_MS;
-  const validUntilMs = Number.isFinite(subExpiryMs)
-    ? Math.max(nowMs, Math.min(subExpiryMs, maxAllowedMs))
-    : maxAllowedMs;
+  const validUntilMs = isBusinessBlocked
+    ? nowMs
+    : Number.isFinite(subExpiryMs)
+      ? Math.max(nowMs, Math.min(subExpiryMs, maxAllowedMs))
+      : maxAllowedMs;
 
   const { kid } = getTicketSigningConfig();
   const issuedAt = new Date(nowMs).toISOString();
@@ -173,34 +204,36 @@ export async function issueOfflineTicket(
     v: 1,
     kid,
     bid: trimmedId,
-    planId: String(subData.planId || 'STANDARD'),
-    planVersion: Number(subData.planVersion || 1),
+    planId,
+    planVersion,
     state,
     capabilities,
     limits,
     issuedAt,
     validUntil,
     mustSyncBefore,
-    freezeAt: subData.expiresAt || null,
+    freezeAt: isBusinessBlocked ? issuedAt : subExpiryIso,
     nonce,
   };
 
   const ticket = signJwt(payload);
 
-  await writeAuditLog({
-    adminUid,
-    adminEmail,
-    action: 'ticket.issue',
-    resourceType: 'ticket',
-    resourceId: trimmedId,
-    metadata: {
-      planId: payload.planId,
-      planVersion: payload.planVersion,
-      state,
-      validUntil,
-      kid,
-    },
-  });
+  if (options?.writeAudit && options.adminUid && options.adminEmail) {
+    await writeAuditLog({
+      adminUid: options.adminUid,
+      adminEmail: options.adminEmail,
+      action: 'ticket.issue',
+      resourceType: 'ticket',
+      resourceId: trimmedId,
+      metadata: {
+        planId: payload.planId,
+        planVersion: payload.planVersion,
+        state,
+        validUntil,
+        kid,
+      },
+    });
+  }
 
   return {
     ticket,
@@ -213,4 +246,16 @@ export async function issueOfflineTicket(
     capabilities,
     limits,
   };
+}
+
+export async function issueOfflineTicket(
+  businessId: string,
+  adminUid: string,
+  adminEmail: string,
+): Promise<OfflineTicketResponse> {
+  return buildSignedTicketForBusiness(businessId, {
+    adminUid,
+    adminEmail,
+    writeAudit: true,
+  });
 }

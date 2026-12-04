@@ -26,6 +26,17 @@ export interface Business {
   ownerUid?: string;
   accountId?: string;
   planTier?: string;
+  lastClientSync?: {
+    at: string;
+    uid: string;
+    email?: string;
+    deviceId: string;
+    appVersion: string;
+    acknowledgedPlanId?: string | null;
+    acknowledgedPlanVersion?: number | null;
+    acknowledgedState?: string | null;
+    acknowledgedBusinessStatus?: string | null;
+  };
   status: BusinessStatus;
   createdAt: string;
   updatedAt: string;

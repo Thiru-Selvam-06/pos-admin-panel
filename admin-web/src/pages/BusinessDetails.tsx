@@ -220,6 +220,19 @@ export function BusinessDetails(): React.JSX.Element {
                 <label>Updated At</label>
                 <span>{formatDate(new Date(biz.updatedAt).getTime(), reportingTimeZone)}</span>
               </div>
+              <div className="form-field full">
+                <label>Last Android App Sync / Ack</label>
+                {biz.lastClientSync ? (
+                  <span>
+                    {formatDate(new Date(biz.lastClientSync.at).getTime(), reportingTimeZone)} ·{' '}
+                    <code>{biz.lastClientSync.deviceId}</code> ({biz.lastClientSync.appVersion}) ·{' '}
+                    <strong>{biz.lastClientSync.acknowledgedPlanId || '—'}</strong>{' '}
+                    <small className="muted">({biz.lastClientSync.acknowledgedState || 'SYNCED'})</small>
+                  </span>
+                ) : (
+                  <span className="muted">No Android client sync recorded yet</span>
+                )}
+              </div>
             </div>
           </Panel>
 

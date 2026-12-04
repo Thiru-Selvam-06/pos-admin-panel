@@ -1,0 +1,138 @@
+# MarkOS Android User App ↔ Admin Panel Integration Contract
+
+**Firebase Project:** `pos-development-7fa10`  
+**Admin Console:** `https://pos-development-7fa10.web.app`  
+**Cloud Functions Base URL:** `https://asia-south1-pos-development-7fa10.cloudfunctions.net/api`  
+**Ready-to-Use Kotlin Helper:** [AdminPanelConnector.kt](apps/android-kit/src/main/kotlin/com/example/androidkit/sync/AdminPanelConnector.kt)
+
+This document is the single source of truth for connecting the **Android POS user app** to the **MarkOS Admin Panel** so the user app:
+1. Understands every monitoring and control function available to admins,
+2. Receives real-time updates whenever an admin assigns/changes a plan, extends expiry, suspends/resumes a business or subscription, or disables an account,
+3. Enforces limits, capabilities, and offline entitlement tickets locally, and
+4. Sends acknowledgments (`POST /client/ack`) back to the Admin Panel so administrators can confirm the user device received and applied their action.
+
+---
+
+## 1. What the Admin Panel Monitors & Controls in Your App
+
+| Admin Panel Action | Backend Effect (Firestore / Auth) | Required Android App Reaction |
+|---|---|---|
+| **Create / Edit Plan Preset** | Writes `plans/{planId}` (versioned capabilities, device/user/business limits, `PUBLIC` or `EXCLUSIVE`) | Re-fetch `/client/entitlements` on version bump or `planId` change to pick up new capabilities & limits. |
+| **Assign Subscription / Change Plan** | Writes `subscriptions/{businessId}` (`planId`, `planName`, `planVersion`, `startsAt`, `expiresAt`, optional `trialEndsAt`) | Real-time Firestore listener on `subscriptions/{businessId}` triggers `GET /client/entitlements` + ticket refresh + `POST /client/ack`. |
+| **Trial → Paid / Trial with Plan** | Moves unassigned business (`isUnassignedTrial = true`, `planTier = "FREE"`) to named plan (`planName`) | Update top plan badge in Android settings/header from **Free Trial** to `planName` (`TRIAL` / `PAID`). |
+| **Rollout Plan Version** | Updates `subscriptions/{businessId}.planVersion` across active customers | Detect `planVersion` mismatch vs cached ticket → refresh `/client/entitlements` & `POST /client/ack`. |
+| **Suspend / Resume Subscription** | Updates `subscriptions/{businessId}.expiresAt` (`FROZEN` or extended `PAID`) | If `FROZEN`: switch app to **Read-Only** (block new sales/inventory edits; allow upload of queued pre-expiry records). On resume: restore full billing. |
+| **Extend / Renew Subscription** | Extends `subscriptions/{businessId}.expiresAt` | Refresh entitlement + ticket and clear expiry warning banner. |
+| **Suspend / Resume Business** | Sets `businesses/{businessId}.status` to `SUSPENDED` or `ACTIVE` | If `SUSPENDED` / `ARCHIVED`: immediately lock POS workspace (`accessMode = BLOCKED`), show admin-suspension screen, stop writes. |
+| **Disable / Update POS Account** | Sets `accounts/{accountId}.status = "DISABLED"` and revokes/disables Firebase Auth user (`disabled: true`) | Force token refresh or `/client/entitlements` returns `403`; sign the user out cleanly and show "Account disabled by administrator". |
+| **Transfer Business Ownership** | Updates `businesses/{businessId}.ownerEmail` / clears old `ownerUid` | Check `businesses/{businessId}/members/{uid}` + `ownerUserId`; revoked users immediately lose access. |
+| **Issue Offline Ticket** | Generates signed `ES256` JWT (max `72h` offline) with `kid`, `capabilities`, `limits`, `freezeAt`, `nonce` | Verify signature locally using `TicketVerifier.fromJwks(...)` from `/pos/jwks` and store encrypted in `TicketStorage`. |
+
+---
+
+## 2. Live API Endpoints for the Android App
+
+All `/client/*` endpoints authenticate **regular signed-in Firebase Auth POS users** (`Authorization: Bearer <firebaseIdToken>`) and check token revocation (`checkRevoked = true`) plus active business membership/ownership.
+
+### A. `GET /pos/jwks` *(Public, Cacheable)*
+Returns the ECDSA P-256 (`ES256`) public verification keyset for `TicketVerifier.fromJwks(...)`.
+```json
+{
+  "success": true,
+  "keys": {
+    "2026-12-v1": {
+      "kty": "EC",
+      "crv": "P-256",
+      "x": "...",
+      "y": "...",
+      "kid": "2026-12-v1",
+      "alg": "ES256",
+      "use": "sig"
+    }
+  },
+  "jwks": [ ... ]
+}
+```
+
+### B. `GET /client/me` *(Auth Required)*
+Returns the user's UID, email, and every business they own or actively belong to along with current status and plan name.
+
+### C. `GET /client/entitlements?businessId=<businessId>` *(Auth Required — Main Boot & Sync Endpoint)*
+Call on app launch, foreground resume, login, and whenever a Firestore snapshot fires.
+
+Response `data`:
+- `business`: `{ id, name, displayName, phone, status, planTier, updatedAt }`
+- `membership`: `{ uid, role, status }`
+- `subscription`: `{ businessId, planId, planName, planVersion, status, isUnassignedTrial, startsAt, expiresAt, trialEndsAt, updatedAt }`
+- `plan`: `{ planId, name, currentVersion, visibility, capabilities, limits }`
+- `enforcement`: `{ accessMode: "FULL" | "EXPIRING_WARNING" | "READ_ONLY" | "BLOCKED", canRead, canWrite, blockReason, daysUntilExpiry }`
+- `ticket`: `{ ticket, expiresAt, mustSyncBefore, businessId, planId, planVersion, state, capabilities, limits }`
+
+### D. `POST /client/ticket` *(Auth Required)*
+Body: `{ "businessId": "<businessId>" }`  
+Refreshes and returns a signed `ES256` offline entitlement JWT (`validUntil <= min(sub.expiresAt, now + 72h)`).
+
+### E. `POST /client/ack` *(Auth Required — Admin Order Acknowledgment)*
+Body:
+```json
+{
+  "businessId": "biz_2afad86e91d64b72",
+  "deviceId": "android-pixel7-01",
+  "appVersion": "1.4.0",
+  "acknowledgedPlanId": "MONTHLY",
+  "acknowledgedPlanVersion": 1,
+  "acknowledgedState": "PAID",
+  "acknowledgedBusinessStatus": "ACTIVE"
+}
+```
+Writes `businesses/{businessId}.lastClientSync` so the **Business Details** screen in the Admin Panel displays the device's latest sync timestamp, app version, plan ID, and acknowledged state.
+
+---
+
+## 3. Real-Time Firestore Listeners (Instant Admin Reflection)
+
+Attach these three Firestore `addSnapshotListener` streams as soon as the user opens a business (`firestore.rules` permits read-only access for active owners/members and blocks client tampering):
+
+1. `businesses/{businessId}`
+   - Watch `status` (`ACTIVE` / `SUSPENDED` / `ARCHIVED`).
+2. `businesses/{businessId}/members/{currentUserUid}`
+   - Watch `status` (`ACTIVE` vs `REVOKED`) and `role` / permissions.
+3. `subscriptions/{businessId}`
+   - Watch `planId`, `planName`, `planVersion`, `expiresAt`, `trialEndsAt`, `updatedAt`.
+   - **Note:** If this document does not exist yet, the business is in default **Free Trial (`isUnassignedTrial = true`)**. As soon as an admin assigns a plan in the Admin Panel, this document is created and your listener fires immediately.
+4. *(Optional)* `plans/{planId}` for `PUBLIC` plan metadata (for `EXCLUSIVE` plans, always read capabilities/limits from `GET /client/entitlements`).
+
+---
+
+## 4. Recommended Android Lifecycle Flow
+
+1. **On Sign-In / App Start:**
+   - Ensure JWKS is cached from `GET /pos/jwks`.
+   - Call `GET /client/me` (or read `/users/{uid}/businessMemberships`) to resolve `businessId`.
+   - Call `GET /client/entitlements?businessId=...`.
+   - Verify the returned JWT with `TicketVerifier` + `ClockDefense`, save to `TicketStorage`, apply `AdminPanelConnector.evaluateAccess(snapshot)` to UI/gates, and call `POST /client/ack`.
+2. **While Online (Real-Time Monitoring):**
+   - Keep Firestore snapshot listeners attached on `businesses/{businessId}`, `businesses/{businessId}/members/{uid}`, and `subscriptions/{businessId}`.
+   - Whenever any snapshot changes (`status`, `planId`, `planVersion`, `expiresAt`, `updatedAt`):
+     1. Re-fetch `GET /client/entitlements?businessId=...`
+     2. Refresh local UI banner / billing lock / plan badge
+     3. Save new offline ticket to `TicketStorage`
+     4. Send `POST /client/ack` so the Admin Panel confirms acknowledgment.
+3. **While Offline (Up to 72 Hours):**
+   - Load cached ticket from `TicketStorage`, verify signature + `mustSyncBefore` + `ClockDefense`, and enforce `StateEnforcer`:
+     - `TRIAL` / `PAID` → Full POS writes
+     - `EXPIRING` → Allow writes + show renewal countdown banner
+     - `FROZEN` → Read-only (block new invoices/edits; permit queued upload once back online)
+     - `mustSyncBefore` exceeded or `ClockRollback` detected → Require online re-sync via `GET /client/entitlements`.
+4. **If Account Disabled / Revoked (`401` / `403`):**
+   - Force `FirebaseAuth.getInstance().currentUser?.getIdToken(true)`; if revoked/disabled, sign out locally and route to login with administrator notice.
+
+---
+
+## 5. Included Kotlin Kit Files (`apps/android-kit`)
+
+- `sync/AdminPanelConnector.kt` — `AdminPanelRoutes`, HTTP methods (`/pos/jwks`, `/client/me`, `/client/entitlements`, `/client/ticket`, `/client/ack`), and `AdminPanelConnector.evaluateAccess(...)` / `hasCapability(...)`.
+- `ticket/TicketVerifier.kt` — Offline `ES256` P-256 JWT verifier (`fromJwks(...)`, replay nonce protection).
+- `state/StateEnforcer.kt` — `TRIAL` / `PAID` / `EXPIRING` / `FROZEN` enforcement.
+- `clock/ClockDefense.kt` — Clock rollback detection.
+- `storage/TicketStorage.kt` — Local offline ticket persistence contract.
