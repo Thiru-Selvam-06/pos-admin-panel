@@ -14,24 +14,14 @@ export default defineConfig(({ mode }) => {
     build: {
       rollupOptions: {
         output: {
-          manualChunks: (id) => {
-            // Split large vendor libraries into separate chunks
-            if (id.includes('node_modules')) {
-              if (id.includes('react') || id.includes('react-dom') || id.includes('react-router')) {
-                return 'vendor-react';
-              }
-              if (id.includes('firebase')) {
-                return 'vendor-firebase';
-              }
-              if (id.includes('recharts')) {
-                return 'vendor-charts';
-              }
-              return 'vendor'; // All other node_modules
-            }
+          manualChunks: {
+            'vendor-react': ['react', 'react-dom', 'react-router-dom'],
+            'vendor-firebase': ['firebase/app', 'firebase/auth', 'firebase/firestore'],
+            'vendor-charts': ['recharts'],
           },
         },
       },
-      chunkSizeWarningLimit: 600, // Warn if any chunk exceeds 600 kB
+      chunkSizeWarningLimit: 600,
     },
   };
 });
