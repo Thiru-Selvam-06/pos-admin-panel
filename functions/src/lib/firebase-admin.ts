@@ -15,4 +15,9 @@ const app = getApps()[0] ?? initializeApp();
 
 // Export safe, pre-initialized instances
 export const db = getFirestore(app);
+try {
+  db.settings({ ignoreUndefinedProperties: true });
+} catch {
+  // Ignore if settings were already applied on this Firestore instance
+}
 export const auth = getAuth(app);

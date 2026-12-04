@@ -1,6 +1,7 @@
 import { expect } from 'chai';
 import { hashPhone, hashPhoneLegacy, isValidE164 } from '../src/lib/phone-hash';
 import { buildUnassignedTrialSubscription, computeStatus } from '../src/lib/subscription-service';
+import { buildAuditLogEntry } from '../src/lib/audit-service';
 import { requireCapability, requireSuperAdmin } from '../src/middleware/auth';
 import { authenticatePosUser } from '../src/middleware/pos-user-auth';
 import { isDefaultSuperAdminDoc } from '../src/lib/admin-service';
@@ -209,6 +210,22 @@ describe('Functions Core Security & Logic', () => {
       expect(sub.planId).to.equal('FREE');
       expect(sub.isUnassignedTrial).to.equal(true);
       expect(sub.planName).to.include('Trial');
+    });
+  });
+
+  describe('audit log entry sanitization', () => {
+    it('omits undefined before/after/metadata properties for Firestore compatibility', () => {
+      const entry = buildAuditLogEntry({
+        adminUid: 'admin_1',
+        adminEmail: 'root@example.com',
+        action: 'plan.delete',
+        resourceType: 'plan',
+        resourceId: 'PRO',
+        before: { planId: 'PRO' },
+      });
+      expect(Object.prototype.hasOwnProperty.call(entry, 'after')).to.equal(false);
+      expect(Object.prototype.hasOwnProperty.call(entry, 'metadata')).to.equal(false);
+      expect(entry.before).to.deep.equal({ planId: 'PRO' });
     });
   });
 });

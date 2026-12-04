@@ -1,6 +1,36 @@
 import { AuditLogDoc } from '../types';
 import { db } from './firebase-admin';
 
+export function buildAuditLogEntry(params: {
+  adminUid: string;
+  adminEmail: string;
+  action: string;
+  resourceType: AuditLogDoc['resourceType'];
+  resourceId: string;
+  before?: any;
+  after?: any;
+  metadata?: Record<string, any>;
+}): AuditLogDoc {
+  const { adminUid, adminEmail, action, resourceType, resourceId, before, after, metadata } = params;
+  const logId = `${Date.now()}_${adminUid}_${action}`;
+
+  const auditLog: AuditLogDoc = {
+    id: logId,
+    timestamp: new Date().toISOString(),
+    adminUid,
+    adminEmail,
+    action,
+    resourceType,
+    resourceId,
+  };
+
+  if (before !== undefined) auditLog.before = before;
+  if (after !== undefined) auditLog.after = after;
+  if (metadata !== undefined) auditLog.metadata = metadata;
+
+  return auditLog;
+}
+
 /**
  * Write audit log entry to Firestore
  */
@@ -14,29 +44,14 @@ export async function writeAuditLog(params: {
   after?: any;
   metadata?: Record<string, any>;
 }): Promise<void> {
-  const { adminUid, adminEmail, action, resourceType, resourceId, before, after, metadata } = params;
-
-  const logId = `${Date.now()}_${adminUid}_${action}`;
-  
-  const auditLog: AuditLogDoc = {
-    id: logId,
-    timestamp: new Date().toISOString(),
-    adminUid,
-    adminEmail,
-    action,
-    resourceType,
-    resourceId,
-    before,
-    after,
-    metadata,
-  };
+  const auditLog = buildAuditLogEntry(params);
 
   await db
     .collection('adminAuditLogs')
-    .doc(logId)
+    .doc(auditLog.id)
     .set(auditLog);
 
-  console.log(`[Audit] ${adminEmail} ${action} ${resourceType}:${resourceId}`);
+  console.log(`[Audit] ${params.adminEmail} ${params.action} ${params.resourceType}:${params.resourceId}`);
 }
 
 /**
