@@ -1,0 +1,283 @@
+export type AdminRole = 'SUPER_ADMIN' | 'SUB_ADMIN' | 'WORKER';
+export type AdminStatus = 'ACTIVE' | 'DISABLED';
+
+export interface AdminProfile {
+  id: string;
+  email: string;
+  role: AdminRole;
+  capabilities: string[];
+  status: AdminStatus;
+  isDefaultSuperAdmin?: boolean;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+  version: number;
+}
+
+export type BusinessStatus = 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
+
+export interface Business {
+  id: string;
+  name: string;
+  displayName?: string;
+  legalName?: string;
+  phone?: string;
+  ownerEmail: string;
+  ownerUid?: string;
+  accountId?: string;
+  status: BusinessStatus;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+}
+
+export interface CreateBusinessPayload {
+  name: string;
+  ownerEmail: string;
+}
+
+export interface UpdateBusinessPayload {
+  name?: string;
+  ownerEmail?: string;
+}
+
+export interface TransferBusinessPayload {
+  newOwnerEmail: string;
+}
+
+export type AccountStatus = 'PENDING' | 'ACTIVE' | 'DISABLED';
+
+export interface Account {
+  id: string;
+  businessId: string;
+  email: string;
+  firebaseUid?: string;
+  status: AccountStatus;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+}
+
+export interface CreateAccountPayload {
+  email: string;
+  password: string;
+}
+
+export interface UpdateAccountPayload {
+  email: string;
+}
+
+export type SubscriptionStatus = 'TRIAL' | 'PAID' | 'EXPIRING' | 'FROZEN';
+export type PlanType = 'MONTHLY' | 'QUARTERLY' | 'YEARLY';
+
+export interface Subscription {
+  id: string;
+  businessId: string;
+  planId: string;
+  planVersion: number;
+  startsAt: string;
+  expiresAt: string;
+  trialEndsAt?: string;
+  status: SubscriptionStatus;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+}
+
+export interface AssignSubscriptionPayload {
+  businessId: string;
+  planId: string;
+  planVersion: number;
+  startsAt?: string;
+  expiresAt: string;
+  trialEndsAt?: string;
+}
+
+export interface ChangeSubscriptionPlanPayload {
+  planId: string;
+  planVersion: number;
+  extensionDays?: number;
+  note?: string;
+}
+
+export interface RenewSubscriptionPayload {
+  extensionDays: number;
+  note?: string;
+}
+
+export type PaymentMethod = 'CASH' | 'UPI' | 'CARD' | 'BANK_TRANSFER' | 'OTHER';
+
+export interface Payment {
+  id: string;
+  businessId: string;
+  subscriptionId: string;
+  amountMinor: number;
+  currency: string;
+  paidAt: string;
+  recordedBy: string;
+  note?: string;
+  reversalOf?: string;
+  isReversal: boolean;
+  createdAt: string;
+}
+
+export interface RecordPaymentPayload {
+  businessId: string;
+  amountMinor: number;
+  currency: string;
+  paidAt?: string;
+  note?: string;
+}
+
+export interface ReversePaymentPayload {
+  reason: string;
+}
+
+export type AuditResourceType =
+  | 'business'
+  | 'account'
+  | 'subscription'
+  | 'payment'
+  | 'admin'
+  | 'plan';
+
+export interface AuditLog {
+  id: string;
+  timestamp: string;
+  adminUid: string;
+  adminEmail: string;
+  action: string;
+  resourceType: AuditResourceType;
+  resourceId: string;
+  before?: unknown;
+  after?: unknown;
+  metadata?: Record<string, unknown>;
+}
+
+export interface PaginatedResponse<T> {
+  items: T[];
+  hasMore: boolean;
+  cursor?: string;
+  total?: number;
+}
+
+export interface AuditLogsResponse {
+  logs: AuditLog[];
+  hasMore: boolean;
+  cursor?: string;
+}
+
+export interface ExportResponse {
+  exportedAt: string;
+  exportedBy?: string;
+  collections: Record<string, unknown[]>;
+  metadata: {
+    totalCollections: number;
+    totalDocuments: number;
+  };
+}
+
+export interface PlanVersion {
+  version: number;
+  capabilities: Record<string, boolean | number | string>;
+  limits: {
+    businessLimit: number;
+    deviceLimit: number;
+    userLimit: number;
+  };
+  priceMinor?: number;
+  priceDisplay: string;
+  billingCycleDays?: number;
+  status?: 'DRAFT' | 'PUBLISHED' | 'DEPRECATED';
+  createdAt: string;
+  publishedAt?: string;
+  deprecatedAt?: string | null;
+}
+
+export interface DynamicPlan {
+  id: string;
+  planId: string;
+  name: string;
+  description: string;
+  currency: string;
+  billingCycleDays: number;
+  priceMinor: number;
+  currentVersion: number;
+  versions: PlanVersion[];
+  features: string[];
+  visibility: 'PUBLIC' | 'EXCLUSIVE';
+  exclusiveBusinessIds: string[];
+  status: 'ACTIVE' | 'DEPRECATED';
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+}
+
+export interface EntitlementCatalogItem {
+  key: string;
+  label: string;
+  type: 'boolean' | 'number' | 'string';
+  defaultValue: boolean | number | string;
+}
+
+export interface EntitlementCatalogGroup {
+  id: string;
+  label: string;
+  capabilities: EntitlementCatalogItem[];
+}
+
+export interface EntitlementCatalog {
+  version: string;
+  groups: EntitlementCatalogGroup[];
+}
+
+export interface OfflineTicket {
+  ticket: string;
+  expiresAt: string;
+  mustSyncBefore: string;
+  businessId: string;
+  planId: string;
+  planVersion: number;
+  state: SubscriptionStatus;
+  capabilities: Record<string, boolean | number | string>;
+  limits: Record<string, number>;
+}
+
+export interface HealthMetrics {
+  status: string;
+  runtime: string;
+  region: string;
+  firestoreLatencyMs: number;
+  memoryMb: number;
+  counts: {
+    businesses: number;
+    subscriptions: number;
+    payments: number;
+    admins: number;
+  };
+  timestamp: string;
+}
+
+export interface StatsResponse {
+  subscriptionCounts: {
+    TRIAL: number;
+    PAID: number;
+    EXPIRING: number;
+    FROZEN: number;
+    total: number;
+  };
+  revenue: Record<string, number>;
+  computedAt: string;
+}
+
+export interface AdminNotification {
+  id: string;
+  type: 'PLAN_CREATED' | 'PLAN_ASSIGNED' | 'PLAN_CHANGED' | 'PLAN_PUBLISHED' | 'SYSTEM';
+  title: string;
+  message: string;
+  link?: string;
+  read: boolean;
+  actorEmail: string;
+  createdAt: string;
+  metadata?: Record<string, unknown>;
+}

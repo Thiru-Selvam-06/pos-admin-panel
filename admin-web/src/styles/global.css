@@ -22,20 +22,8 @@ body {
   min-height: 100vh;
 }
 
-/* Font loading - fonts are preconnected in index.html */
-@font-face {
-  font-family: 'Manrope';
-  font-weight: 600 800;
-  font-display: swap;
-  src: url('https://fonts.gstatic.com/s/manrope/v13/xn7fYHE41ni1AdIR6AuZuw.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'DM Sans';
-  font-weight: 400 700;
-  font-display: swap;
-  src: url('https://fonts.gstatic.com/s/dmsans/v12/rP2Hp2ywxg089UriCZ2IHTRl.woff2') format('woff2');
-}
+/* Fonts loaded via Google Fonts API in index.html (preconnect + link) */
+/* @font-face declarations removed - using CSS variables for font families instead */
 
 /* Scrollbar styling */
 ::-webkit-scrollbar {

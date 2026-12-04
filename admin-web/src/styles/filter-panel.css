@@ -1,0 +1,178 @@
+/* Filter Panel Styles */
+
+.filter-panel {
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  margin-bottom: var(--space-4);
+  overflow: hidden;
+  transition: all var(--transition-normal);
+}
+
+.filter-panel-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: var(--space-3) var(--space-5);
+  background-color: var(--color-canvas);
+  border: none;
+  cursor: pointer;
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-main-text);
+  transition: background-color var(--transition-fast);
+}
+
+.filter-panel-toggle:hover {
+  background-color: var(--color-border);
+}
+
+.filter-badge {
+  background-color: var(--color-primary-purple);
+  color: #FFFFFF;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-bold);
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  min-width: 20px;
+  text-align: center;
+}
+
+.toggle-icon {
+  font-size: var(--font-size-xs);
+  color: var(--color-secondary-text);
+  transition: transform var(--transition-fast);
+}
+
+.filter-panel.collapsed .filter-panel-content {
+  display: none;
+}
+
+.filter-panel-content {
+  padding: var(--space-4) var(--space-5);
+  animation: filter-panel-slide var(--transition-normal) ease-out;
+}
+
+@keyframes filter-panel-slide {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.filter-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.filter-item label {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-main-text);
+}
+
+.filter-item input,
+.filter-item select {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  color: var(--color-main-text);
+  background-color: var(--color-surface);
+  transition: all var(--transition-fast);
+  width: 100%;
+}
+
+.filter-item input:focus,
+.filter-item select:focus {
+  outline: none;
+  border-color: var(--color-primary-purple);
+  box-shadow: 0 0 0 3px var(--color-primary-purple-light);
+}
+
+.filter-item-daterange .date-range-inputs,
+.filter-item-number .number-range-inputs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.filter-item-daterange input,
+.filter-item-number input {
+  flex: 1;
+}
+
+.filter-item-daterange span,
+.filter-item-number span {
+  color: var(--color-secondary-text);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+
+.filter-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.filter-actions .button {
+  min-width: 120px;
+}
+
+.filter-panel.has-filters .filter-panel-toggle {
+  background-color: var(--color-primary-purple-light);
+  border-bottom: 1px solid var(--color-primary-purple);
+}
+
+.filter-panel.has-filters .filter-badge {
+  background-color: var(--color-primary-purple);
+}
+
+/* Mobile adjustments */
+@media (max-width: 768px) {
+  .filter-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .filter-item-daterange .date-range-inputs,
+  .filter-item-number .number-range-inputs {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+  }
+
+  .filter-item-daterange span,
+  .filter-item-number span {
+    display: none;
+  }
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .filter-panel,
+  .filter-panel-toggle,
+  .filter-panel-content {
+    transition: none;
+    animation: none;
+  }
+
+  .toggle-icon {
+    transition: none;
+  }
+}

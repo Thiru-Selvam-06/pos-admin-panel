@@ -1,0 +1,295 @@
+import { Request } from 'express';
+
+// ============================================================================
+// Admin & Authentication
+// ============================================================================
+
+export interface AdminDoc {
+  id: string;
+  email: string;
+  role: 'SUPER_ADMIN' | 'SUB_ADMIN' | 'WORKER';
+  capabilities: string[];
+  status: 'ACTIVE' | 'DISABLED';
+  isDefaultSuperAdmin?: boolean;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+  version: number;
+}
+
+export interface AuthenticatedRequest extends Request {
+  admin?: AdminDoc;
+  adminUid?: string;
+}
+
+// ============================================================================
+// Business
+// ============================================================================
+
+export interface BusinessDoc {
+  id: string;
+  name: string;
+  displayName?: string;
+  legalName?: string;
+  phone?: string;
+  ownerEmail: string;
+  ownerUid?: string;
+  accountId?: string;
+  status: 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+}
+
+export interface CreateBusinessPayload {
+  name: string;
+  ownerEmail: string;
+}
+
+export interface UpdateBusinessPayload {
+  name?: string;
+  ownerEmail?: string;
+}
+
+export interface TransferBusinessPayload {
+  newOwnerEmail: string;
+}
+
+// ============================================================================
+// Account
+// ============================================================================
+
+export interface AccountDoc {
+  id: string;
+  businessId: string;
+  email: string;
+  firebaseUid?: string;
+  status: 'PENDING' | 'ACTIVE' | 'DISABLED';
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+}
+
+export interface CreateAccountPayload {
+  email: string;
+  password: string;
+}
+
+export interface UpdateAccountPayload {
+  email?: string;
+}
+
+// ============================================================================
+// Subscription
+// ============================================================================
+
+export type SubscriptionStatus = 'TRIAL' | 'PAID' | 'EXPIRING' | 'FROZEN';
+
+export interface SubscriptionDoc {
+  id: string; // = businessId
+  businessId: string;
+  planId: string;
+  planVersion: number;
+  startsAt: string;
+  expiresAt: string;
+  trialEndsAt?: string;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+}
+
+export interface AssignSubscriptionPayload {
+  businessId: string;
+  planId: string;
+  planVersion: number;
+  startsAt?: string;
+  expiresAt: string;
+  trialEndsAt?: string;
+}
+
+export interface ChangeSubscriptionPlanPayload {
+  planId: string;
+  planVersion: number;
+  extensionDays?: number;
+  note?: string;
+}
+
+export interface RenewSubscriptionPayload {
+  extensionDays: number;
+  note?: string;
+}
+
+// ============================================================================
+// Payment
+// ============================================================================
+
+export interface PaymentDoc {
+  id: string;
+  businessId: string;
+  subscriptionId: string;
+  amountMinor: number;
+  currency: string;
+  paidAt: string;
+  recordedBy: string;
+  note?: string;
+  reversalOf?: string;
+  isReversal: boolean;
+  createdAt: string;
+}
+
+export interface RecordPaymentPayload {
+  businessId: string;
+  amountMinor: number;
+  currency: string;
+  paidAt?: string;
+  note?: string;
+}
+
+export interface ReversePaymentPayload {
+  reason: string;
+}
+
+// ============================================================================
+// Plan
+// ============================================================================
+
+export interface PlanVersionDoc {
+  version: number;
+  capabilities: Record<string, boolean | number | string>;
+  limits: {
+    businessLimit: number;
+    deviceLimit: number;
+    userLimit: number;
+  };
+  priceMinor: number;
+  priceDisplay: string;
+  billingCycleDays: number;
+  status: 'DRAFT' | 'PUBLISHED' | 'DEPRECATED';
+  createdAt: string;
+  publishedAt?: string;
+  deprecatedAt?: string | null;
+}
+
+export interface PlanDoc {
+  id: string;
+  planId: string;
+  name: string;
+  description: string;
+  currency: string;
+  billingCycleDays: number;
+  priceMinor: number;
+  currentVersion: number;
+  versions: PlanVersionDoc[];
+  features: string[];
+  visibility: 'PUBLIC' | 'EXCLUSIVE';
+  exclusiveBusinessIds: string[];
+  status: 'ACTIVE' | 'DEPRECATED';
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+}
+
+// ============================================================================
+// Offline Entitlement Ticket
+// ============================================================================
+
+export interface OfflineTicketPayload {
+  v: 1;
+  kid: string;
+  bid: string;
+  planId: string;
+  planVersion: number;
+  state: SubscriptionStatus;
+  capabilities: Record<string, boolean | number | string>;
+  limits: Record<string, number>;
+  issuedAt: string;
+  validUntil: string;
+  mustSyncBefore: string;
+  freezeAt?: string | null;
+  nonce: string;
+}
+
+export interface OfflineTicketResponse {
+  ticket: string;
+  expiresAt: string;
+  mustSyncBefore: string;
+  businessId: string;
+  planId: string;
+  planVersion: number;
+  state: SubscriptionStatus;
+  capabilities: Record<string, boolean | number | string>;
+  limits: Record<string, number>;
+}
+
+// ============================================================================
+// Migration
+// ============================================================================
+
+export interface MigrationDoc {
+  id: string;
+  type: 'OWNER_TRANSFER';
+  sourceBusinessId: string;
+  targetOwnerEmail: string;
+  reason: string;
+  status: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'FAILED';
+  processedCount: number;
+  totalCount: number;
+  lastCheckpoint?: string;
+  error?: string;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+}
+
+// ============================================================================
+// Audit Log
+// ============================================================================
+
+export interface AuditLogDoc {
+  id: string;
+  timestamp: string;
+  adminUid: string;
+  adminEmail: string;
+  action: string;
+  resourceType:
+    | 'business'
+    | 'account'
+    | 'subscription'
+    | 'payment'
+    | 'admin'
+    | 'plan'
+    | 'ticket'
+    | 'migration'
+    | 'config';
+  resourceId: string;
+  before?: any;
+  after?: any;
+  metadata?: Record<string, any>;
+}
+
+// ============================================================================
+// API Responses
+// ============================================================================
+
+export interface ApiResponse<T = any> {
+  success: boolean;
+  data?: T;
+  error?: string;
+}
+
+export interface ListResponse<T> {
+  items: T[];
+  hasMore: boolean;
+  cursor?: string;
+  total?: number;
+}
+
+export interface PaginationParams {
+  limit?: number;
+  cursor?: string;
+}
+
+export interface FilterParams {
+  status?: string;
+  [key: string]: any;
+}

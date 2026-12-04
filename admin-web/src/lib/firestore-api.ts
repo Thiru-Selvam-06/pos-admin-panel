@@ -21,6 +21,9 @@ import {
   orderBy,
   limit as firestoreLimit,
   runTransaction,
+  setDoc,
+  updateDoc,
+  deleteDoc,
   type Firestore,
   type DocumentData,
   type QueryConstraint,
@@ -543,4 +546,144 @@ export async function getSubscriptionById(subscriptionId: string): Promise<Admin
   }
 
   return toAdminRow(docSnap.id, docSnap.data());
+}
+
+// ============================================================================
+// ADMIN MANAGEMENT (Firestore direct)
+// ============================================================================
+
+export interface AdminDoc {
+  id: string;
+  email: string;
+  role: 'SUPER_ADMIN' | 'SUB_ADMIN' | 'WORKER';
+  capabilities: string[];
+  status: 'ACTIVE' | 'DISABLED';
+  parentAdminId: string | null;
+  createdAtMs: number;
+  createdAt: string;
+  version: number;
+}
+
+export async function listAdmins(): Promise<AdminDoc[]> {
+  await ensureAdmin();
+  const db = getDb();
+
+  const q = query(collection(db, 'admins'), orderBy('createdAtMs', 'desc'));
+  const snapshot = await getDocs(q);
+  return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as AdminDoc[];
+}
+
+export async function createAdmin(data: {
+  uid: string;
+  email: string;
+  role: 'SUPER_ADMIN' | 'SUB_ADMIN' | 'WORKER';
+  capabilities: string[];
+}): Promise<AdminDoc> {
+  const adminUid = await ensureAdmin();
+  const db = getDb();
+  const now = Date.now();
+
+  const adminRef = doc(db, 'admins', data.uid);
+  await setDoc(adminRef, {
+    email: data.email,
+    role: data.role,
+    capabilities: data.capabilities,
+    status: 'ACTIVE',
+    parentAdminId: adminUid,
+    createdAtMs: now,
+    createdAt: new Date(now).toISOString(),
+    version: 1,
+  });
+
+  // Audit log
+  const auditRef = doc(collection(db, 'adminAuditLogs'));
+  await setDoc(auditRef, {
+    id: auditRef.id,
+    action: 'ADMIN_CREATED',
+    actorUid: adminUid,
+    actorAdminUid: adminUid,
+    actorRole: 'ADMIN',
+    summary: `Created ${data.role} admin ${data.email}`,
+    targetSubscriptionId: null,
+    targetBusinessId: null,
+    targetPaymentId: null,
+    targetPhoneHash: null,
+    changes: { role: data.role, capabilities: data.capabilities },
+    timestampMs: now,
+    timestamp: new Date(now).toISOString(),
+  });
+
+  return { id: data.uid, ...data, parentAdminId: adminUid, createdAtMs: now, createdAt: new Date(now).toISOString(), version: 1, status: 'ACTIVE' };
+}
+
+export async function updateAdmin(uid: string, data: {
+  version: number;
+  role?: 'SUPER_ADMIN' | 'SUB_ADMIN' | 'WORKER';
+  capabilities?: string[];
+  status?: 'ACTIVE' | 'DISABLED';
+}): Promise<void> {
+  const adminUid = await ensureAdmin();
+  const db = getDb();
+  const now = Date.now();
+
+  const adminRef = doc(db, 'admins', uid);
+  const adminSnap = await getDoc(adminRef);
+
+  if (!adminSnap.exists()) {
+    throw new Error('Admin not found');
+  }
+
+  const current = adminSnap.data();
+  const newVersion = current.version + 1;
+
+  const updates: Record<string, unknown> = { version: newVersion, updatedAtMs: now };
+  if (data.role) updates.role = data.role;
+  if (data.capabilities) updates.capabilities = data.capabilities;
+  if (data.status) updates.status = data.status;
+
+  await updateDoc(adminRef, updates);
+
+  // Audit log
+  const auditRef = doc(collection(db, 'adminAuditLogs'));
+  await setDoc(auditRef, {
+    id: auditRef.id,
+    action: 'ADMIN_UPDATED',
+    actorUid: adminUid,
+    actorAdminUid: adminUid,
+    actorRole: 'ADMIN',
+    summary: `Updated admin ${uid}`,
+    targetSubscriptionId: null,
+    targetBusinessId: null,
+    targetPaymentId: null,
+    targetPhoneHash: null,
+    changes: { ...data, previousVersion: current.version },
+    timestampMs: now,
+    timestamp: new Date(now).toISOString(),
+  });
+}
+
+export async function deleteAdmin(uid: string): Promise<void> {
+  const adminUid = await ensureAdmin();
+  const db = getDb();
+
+  const adminRef = doc(db, 'admins', uid);
+  await deleteDoc(adminRef);
+
+  // Audit log
+  const auditRef = doc(collection(db, 'adminAuditLogs'));
+  await setDoc(auditRef, {
+    id: auditRef.id,
+    action: 'ADMIN_DELETED',
+    actorUid: adminUid,
+    actorAdminUid: adminUid,
+    actorRole: 'ADMIN',
+    summary: `Deleted admin ${uid}`,
+    targetSubscriptionId: null,
+    targetBusinessId: null,
+    targetPaymentId: null,
+    targetPhoneHash: null,
+    changes: {},
+    timestampMs: Date.now(),
+    timestamp: new Date().toISOString(),
+  });
 }

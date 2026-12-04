@@ -1,116 +1,269 @@
-import { useState } from 'react';
-import { callAdmin } from '../lib/api';
-import { validateSubscriptionForm, type FormErrors } from '../lib/form';
+import { useEffect, useState } from 'react';
+import {
+  assignSubscription,
+  listBusinesses,
+  listPlans,
+  type Business,
+  type DynamicPlan,
+} from '../lib/api-client';
 import { Modal, Notice } from './ui';
+import { formatBusinessLabel } from '../lib/format';
+import { notifyNotificationsUpdated } from './NotificationBell';
+import { useToast } from './Toast';
 
-const DURATIONS = [
-  { value: '30', label: '1 month (30 days)' },
-  { value: '90', label: '3 months (90 days)' },
-  { value: '180', label: '6 months (180 days)' },
-  { value: '365', label: '12 months (365 days)' },
-  { value: 'custom', label: 'Custom expiry date' },
+const DEFAULT_PLANS = [
+  { id: 'MONTHLY', label: 'Monthly (30 days)', days: 30, version: 1 },
+  { id: 'QUARTERLY', label: 'Quarterly (90 days)', days: 90, version: 1 },
+  { id: 'YEARLY', label: 'Yearly (365 days)', days: 365, version: 1 },
 ];
 
-export function AddSubscriptionModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }): React.JSX.Element {
+export function AddSubscriptionModal({
+  initialBusinessId = '',
+  businesses: propBusinesses,
+  onClose,
+  onSaved,
+}: {
+  initialBusinessId?: string;
+  businesses?: Business[];
+  onClose: () => void;
+  onSaved: () => void;
+}): React.JSX.Element {
   const today = new Date().toISOString().slice(0, 10);
-  const [phone, setPhone] = useState('');
-  const [plan, setPlan] = useState('');
-  const [duration, setDuration] = useState('');
+  const [businesses, setBusinesses] = useState<Business[]>(propBusinesses ?? []);
+  const [dynamicPlans, setDynamicPlans] = useState<DynamicPlan[]>([]);
+  const [loadingBusinesses, setLoadingBusinesses] = useState(!propBusinesses && !initialBusinessId);
+  const [businessId, setBusinessId] = useState(initialBusinessId);
+  const [planId, setPlanId] = useState<string>('MONTHLY');
   const [startDate, setStartDate] = useState(today);
-  const [customExpiry, setCustomExpiry] = useState('');
-  const [amountCharged, setAmountCharged] = useState('');
-  const [amountReceived, setAmountReceived] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('');
-  const [paymentReference, setPaymentReference] = useState('');
-  const [note, setNote] = useState('');
-  const [errors, setErrors] = useState<FormErrors>({});
+  const [durationDays, setDurationDays] = useState<string>('30');
+  const [planVersion, setPlanVersion] = useState<string>('1');
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  const toast = useToast();
 
-  const submit = async () => {
-    const result = validateSubscriptionForm({ phone, plan, duration, startDate, customExpiry, amountCharged, amountReceived });
-    setErrors(result.errors);
+  useEffect(() => {
+    let active = true;
+    listPlans()
+      .then((res) => {
+        if (active) setDynamicPlans(res.plans.filter((p) => p.status === 'ACTIVE'));
+      })
+      .catch(() => {
+        // Built-in presets remain available if catalog fetch fails
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (propBusinesses) {
+      setBusinesses(propBusinesses);
+      return;
+    }
+    if (initialBusinessId) return;
+
+    let active = true;
+    setLoadingBusinesses(true);
+    listBusinesses({ limit: 100 })
+      .then((res) => {
+        if (active) setBusinesses(res.items);
+      })
+      .catch(() => {
+        // Fallback: user can still enter business ID manually
+      })
+      .finally(() => {
+        if (active) setLoadingBusinesses(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [propBusinesses, initialBusinessId]);
+
+  const planOptions = [
+    ...dynamicPlans
+      .filter((p) => p.visibility !== 'EXCLUSIVE' || (businessId && p.exclusiveBusinessIds.includes(businessId)))
+      .map((p) => ({
+        id: p.planId,
+        label: `${p.name}${p.visibility === 'EXCLUSIVE' ? ' [EXCLUSIVE]' : ''} (${p.billingCycleDays} days, v${p.currentVersion})`,
+        days: p.billingCycleDays || 30,
+        version: p.currentVersion || 1,
+      })),
+    ...DEFAULT_PLANS.filter((d) => !dynamicPlans.some((p) => p.planId === d.id)),
+  ];
+
+  const handlePlanChange = (nextPlan: string) => {
+    setPlanId(nextPlan);
+    const preset = planOptions.find((p) => p.id === nextPlan);
+    if (preset) {
+      setDurationDays(String(preset.days));
+      setPlanVersion(String(preset.version));
+    }
+  };
+
+  const submit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     setServerError(null);
-    if (!result.payload) return;
+
+    if (!businessId.trim()) {
+      setServerError('Please select a business.');
+      return;
+    }
+
+    const days = Number(durationDays);
+    if (!Number.isFinite(days) || days < 1) {
+      setServerError('Duration must be at least 1 day.');
+      return;
+    }
+
+    const version = Number(planVersion) || 1;
+    const start = startDate ? new Date(`${startDate}T00:00:00.000Z`) : new Date();
+    const expires = new Date(start.getTime() + Math.floor(days) * 86_400_000);
+
     setSubmitting(true);
     try {
-      await callAdmin('createSubscription', {
-        ...result.payload,
-        paymentMethod,
-        paymentReference,
-        note,
+      await assignSubscription({
+        businessId: businessId.trim(),
+        planId,
+        planVersion: version,
+        startsAt: start.toISOString(),
+        expiresAt: expires.toISOString(),
       });
+      toast.success(`Assigned "${planId}" plan successfully`);
+      notifyNotificationsUpdated();
       onSaved();
     } catch (error) {
-      setServerError(error instanceof Error ? error.message : 'Unable to save the subscription.');
+      const msg = error instanceof Error ? error.message : 'Unable to assign subscription.';
+      setServerError(msg);
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <Modal title="Add subscription" subtitle="Assign a plan to a verified mobile number." onClose={onClose}
-      footer={<>
-        <button className="button button-secondary" onClick={onClose} disabled={submitting}>Cancel</button>
-        <button className="button button-primary" onClick={() => void submit()} disabled={submitting}>
-          {submitting ? 'Saving…' : 'Save subscription'}
-        </button>
-      </>}>
-      <div className="form-grid">
+    <Modal
+      title="Assign subscription"
+      subtitle="Assign a subscription plan to a registered business."
+      onClose={onClose}
+      footer={
+        <>
+          <button className="button button-secondary" onClick={onClose} disabled={submitting}>
+            Cancel
+          </button>
+          <button
+            className="button button-primary"
+            onClick={() => void submit()}
+            disabled={submitting}
+          >
+            {submitting ? 'Assigning…' : 'Assign subscription'}
+          </button>
+        </>
+      }
+    >
+      <form onSubmit={(e) => void submit(e)} className="form-grid">
         <div className="form-field full">
-          <label>Customer mobile number <b>*</b></label>
-          <div className="phone-input"><span>🇮🇳 +91</span><input value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="Enter 10-digit mobile number" /></div>
-          {errors.phone ? <small className="field-error">{errors.phone}</small> : <small>Use the number the customer will verify in the Mark OS app.</small>}
+          <label htmlFor="assign-business">
+            Business <b>*</b>
+          </label>
+          {businesses.length > 0 && !initialBusinessId ? (
+            <select
+              id="assign-business"
+              value={businessId}
+              onChange={(e) => setBusinessId(e.target.value)}
+              disabled={submitting || loadingBusinesses}
+              required
+            >
+              <option value="">
+                {loadingBusinesses ? 'Loading businesses…' : 'Select a business'}
+              </option>
+              {businesses.map((biz) => (
+                <option key={biz.id} value={biz.id}>
+                  {formatBusinessLabel(biz)}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              id="assign-business"
+              value={businessId}
+              onChange={(e) => setBusinessId(e.target.value)}
+              placeholder="Enter Business ID"
+              disabled={submitting || Boolean(initialBusinessId)}
+              required
+            />
+          )}
         </div>
+
         <div className="form-field">
-          <label>Plan <b>*</b></label>
-          <select value={plan} onChange={(event) => setPlan(event.target.value)}>
-            <option value="">Select a plan</option><option>PRO</option><option>ENTERPRISE</option><option>TRIAL</option>
+          <label htmlFor="assign-plan">
+            Plan <b>*</b>
+          </label>
+          <select
+            id="assign-plan"
+            value={planId}
+            onChange={(e) => handlePlanChange(e.target.value)}
+            disabled={submitting}
+          >
+            {planOptions.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
           </select>
-          {errors.plan ? <small className="field-error">{errors.plan}</small> : null}
         </div>
+
         <div className="form-field">
-          <label>Subscription duration <b>*</b></label>
-          <select value={duration} onChange={(event) => setDuration(event.target.value)}>
-            <option value="">Select duration</option>{DURATIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-          </select>
-          {errors.duration ? <small className="field-error">{errors.duration}</small> : null}
+          <label htmlFor="assign-version">
+            Plan Version <b>*</b>
+          </label>
+          <input
+            id="assign-version"
+            type="number"
+            min="1"
+            value={planVersion}
+            onChange={(e) => setPlanVersion(e.target.value)}
+            disabled={submitting}
+          />
         </div>
+
         <div className="form-field">
-          <label>Start date <b>*</b></label>
-          <input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} />
-          {errors.startDate ? <small className="field-error">{errors.startDate}</small> : null}
+          <label htmlFor="assign-start-date">
+            Start Date <b>*</b>
+          </label>
+          <input
+            id="assign-start-date"
+            type="date"
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+            disabled={submitting}
+            required
+          />
         </div>
-        {duration === 'custom' ? (
-          <div className="form-field"><label>Custom expiry date <b>*</b></label><input type="date" value={customExpiry} onChange={(event) => setCustomExpiry(event.target.value)} /></div>
-        ) : null}
+
         <div className="form-field">
-          <label>Amount charged (₹)</label>
-          <div className="currency-input"><span>₹</span><input value={amountCharged} onChange={(event) => setAmountCharged(event.target.value)} placeholder="0.00" inputMode="decimal" /></div>
-          {errors.amountCharged ? <small className="field-error">{errors.amountCharged}</small> : null}
+          <label htmlFor="assign-duration">
+            Duration (days) <b>*</b>
+          </label>
+          <input
+            id="assign-duration"
+            type="number"
+            min="1"
+            value={durationDays}
+            onChange={(e) => setDurationDays(e.target.value)}
+            disabled={submitting}
+            required
+          />
         </div>
-        <div className="form-field">
-          <label>Amount received (₹)</label>
-          <div className="currency-input"><span>₹</span><input value={amountReceived} onChange={(event) => setAmountReceived(event.target.value)} placeholder="0.00" inputMode="decimal" /></div>
-          {errors.amountReceived ? <small className="field-error">{errors.amountReceived}</small> : null}
+      </form>
+
+      {serverError ? (
+        <div className="field-error" role="alert" style={{ marginTop: '0.75rem' }}>
+          {serverError}
         </div>
-        <div className="form-field">
-          <label>Payment method</label>
-          <select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}>
-            <option value="">Not recorded</option><option>Cash</option><option>Bank transfer</option><option>UPI</option><option>Other</option>
-          </select>
-        </div>
-        <div className="form-field">
-          <label>Payment reference</label>
-          <input value={paymentReference} onChange={(event) => setPaymentReference(event.target.value)} placeholder="Optional receipt or transaction ID" />
-        </div>
-        <div className="form-field full">
-          <label>Internal note</label>
-          <textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="Optional note for administrators" />
-        </div>
-      </div>
-      {serverError ? <div className="field-error" role="alert">{serverError}</div> : null}
-      <Notice>The subscription can be created before the customer registers. Access activates only after the same mobile number is verified in the app and linked to an eligible business.</Notice>
+      ) : null}
+
+      <Notice>
+        A business can hold one active subscription record. Use Renew or Resume on existing subscriptions.
+      </Notice>
     </Modal>
   );
 }

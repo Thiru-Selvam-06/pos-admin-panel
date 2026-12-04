@@ -24,3 +24,48 @@ export function formatDate(epochMs: unknown, timeZone: string): string {
     minute: '2-digit',
   }).format(new Date(ms));
 }
+
+export interface BusinessDisplayFields {
+  id: string;
+  name?: string;
+  displayName?: string;
+  legalName?: string;
+  phone?: string;
+  ownerEmail?: string;
+}
+
+export function formatBusinessName(biz: BusinessDisplayFields | null | undefined, fallbackId?: string): string {
+  if (!biz) return fallbackId || '—';
+  const primary = [biz.displayName, biz.name, biz.legalName]
+    .map((v) => (typeof v === 'string' ? v.trim() : ''))
+    .find((v) => v.length > 0);
+  if (primary) return primary;
+
+  const phone = typeof biz.phone === 'string' ? biz.phone.trim() : '';
+  if (phone) return phone;
+
+  const email = typeof biz.ownerEmail === 'string' ? biz.ownerEmail.trim() : '';
+  if (email) return email;
+
+  return biz.id || fallbackId || '—';
+}
+
+export function formatBusinessContact(biz: BusinessDisplayFields | null | undefined): string {
+  if (!biz) return '';
+  const phone = typeof biz.phone === 'string' ? biz.phone.trim() : '';
+  const email = typeof biz.ownerEmail === 'string' ? biz.ownerEmail.trim() : '';
+  return [phone, email].filter(Boolean).join(' · ');
+}
+
+export function formatBusinessLabel(biz: BusinessDisplayFields | null | undefined): string {
+  if (!biz) return '—';
+  const primary = formatBusinessName(biz);
+  const phone = typeof biz.phone === 'string' ? biz.phone.trim() : '';
+  const email = typeof biz.ownerEmail === 'string' ? biz.ownerEmail.trim() : '';
+
+  const details: string[] = [];
+  if (phone && phone !== primary) details.push(phone);
+  if (email && email !== primary) details.push(email);
+
+  return details.length > 0 ? `${primary} (${details.join(' · ')})` : primary;
+}

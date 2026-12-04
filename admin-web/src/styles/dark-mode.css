@@ -1,0 +1,586 @@
+/* Dark Mode Styles */
+
+[data-theme='dark'] {
+  /* Color tokens - Dark mode */
+  --color-navy-sidebar: #0F1220;
+  --color-sidebar-selected: #1E2340;
+  --color-canvas: #141828;
+  --color-surface: #1E2340;
+  --color-main-text: #E8EBF1;
+  --color-secondary-text: #8490A5;
+  --color-border: #2D3348;
+  --color-primary-purple: #8B82F0;
+  --color-primary-purple-hover: #7A6FE8;
+  --color-primary-purple-light: #2D2B5E;
+  --color-success-green: #3FD0A0;
+  --color-success-green-light: #1A3D34;
+  --color-info-blue: #6BA8F5;
+  --color-info-blue-light: #1A2D4A;
+  --color-warning-amber: #F5B84A;
+  --color-warning-amber-light: #3D321A;
+  --color-error-red: #F87070;
+  --color-error-red-light: #3D1A1A;
+
+  /* Scrollbar */
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--color-border);
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--color-secondary-text);
+  }
+
+  /* Focus */
+  :focus-visible {
+    outline: 2px solid var(--color-primary-purple);
+    outline-offset: 2px;
+  }
+
+  /* Selection */
+  ::selection {
+    background-color: var(--color-primary-purple-light);
+    color: var(--color-primary-purple);
+  }
+
+  /* Inputs */
+  .search-box input,
+  .form-field input,
+  .form-field select,
+  .form-field textarea,
+  .filter-item input,
+  .filter-item select,
+  .pagination-jump input {
+    background-color: var(--color-surface);
+    border-color: var(--color-border);
+    color: var(--color-main-text);
+  }
+
+  .search-box input:focus,
+  .form-field input:focus,
+  .form-field select:focus,
+  .form-field textarea:focus,
+  .filter-item input:focus,
+  .filter-item select:focus,
+  .pagination-jump input:focus {
+    border-color: var(--color-primary-purple);
+    box-shadow: 0 0 0 3px var(--color-primary-purple-light);
+  }
+
+  .search-box input::placeholder,
+  .form-field input::placeholder,
+  .form-field textarea::placeholder {
+    color: var(--color-secondary-text);
+  }
+
+  /* Tables */
+  .table-wrap th {
+    background-color: var(--color-canvas);
+    color: var(--color-secondary-text);
+    border-bottom-color: var(--color-border);
+  }
+
+  .table-wrap td {
+    border-bottom-color: var(--color-border);
+    color: var(--color-main-text);
+  }
+
+  .table-wrap tbody tr:hover td {
+    background-color: var(--color-navy-sidebar);
+  }
+
+  .table-empty {
+    color: var(--color-secondary-text);
+  }
+
+  .empty-symbol {
+    color: var(--color-border);
+  }
+
+  .table-empty strong {
+    color: var(--color-main-text);
+  }
+
+  .table-empty span {
+    color: var(--color-secondary-text);
+  }
+
+  /* Metric cards */
+  .metric-card {
+    background-color: var(--color-surface);
+    border-color: var(--color-border);
+  }
+
+  .metric-top span:first-child {
+    color: var(--color-secondary-text);
+  }
+
+  .metric-value {
+    color: var(--color-main-text);
+  }
+
+  .metric-foot {
+    color: var(--color-secondary-text);
+  }
+
+  /* Panels */
+  .panel {
+    background-color: var(--color-surface);
+    border-color: var(--color-border);
+  }
+
+  .panel-heading {
+    border-bottom-color: var(--color-border);
+  }
+
+  .panel-heading h2 {
+    color: var(--color-main-text);
+  }
+
+  .panel-heading p {
+    color: var(--color-secondary-text);
+  }
+
+  /* Buttons */
+  .button-secondary {
+    background-color: var(--color-surface);
+    color: var(--color-main-text);
+    border-color: var(--color-border);
+  }
+
+  .button-secondary:hover:not(:disabled) {
+    background-color: var(--color-canvas);
+    border-color: var(--color-secondary-text);
+  }
+
+  .quiet-button {
+    color: var(--color-secondary-text);
+  }
+
+  .quiet-button:hover {
+    color: var(--color-main-text);
+  }
+
+  .text-action {
+    color: var(--color-primary-purple);
+  }
+
+  .text-action:hover {
+    text-decoration: underline;
+  }
+
+  .close-button {
+    color: var(--color-secondary-text);
+  }
+
+  .close-button:hover {
+    background-color: var(--color-canvas);
+    color: var(--color-main-text);
+  }
+
+  .pagination-btn {
+    background-color: var(--color-surface);
+    border-color: var(--color-border);
+    color: var(--color-secondary-text);
+  }
+
+  .pagination-btn:hover:not(:disabled) {
+    background-color: var(--color-canvas);
+    color: var(--color-main-text);
+    border-color: var(--color-secondary-text);
+  }
+
+  .pagination-btn:disabled {
+    opacity: 0.4;
+  }
+
+  .pagination-btn.active {
+    background-color: var(--color-primary-purple);
+    border-color: var(--color-primary-purple);
+    color: #FFFFFF;
+  }
+
+  .pagination-btn.active:hover {
+    background-color: var(--color-primary-purple-hover);
+    border-color: var(--color-primary-purple-hover);
+  }
+
+  .pagination-ellipsis {
+    color: var(--color-secondary-text);
+  }
+
+  /* Table footer */
+  .table-footer {
+    border-top-color: var(--color-border);
+    color: var(--color-secondary-text);
+  }
+
+  .table-footer b {
+    color: var(--color-main-text);
+  }
+
+  .table-footer button {
+    background-color: var(--color-surface);
+    border-color: var(--color-border);
+    color: var(--color-secondary-text);
+  }
+
+  .table-footer button:hover:not(:disabled) {
+    background-color: var(--color-canvas);
+    color: var(--color-main-text);
+  }
+
+  /* Summary strip */
+  .summary-strip {
+    background-color: var(--color-surface);
+    border-color: var(--color-border);
+  }
+
+  .summary-strip span {
+    color: var(--color-secondary-text);
+  }
+
+  .summary-strip strong {
+    color: var(--color-main-text);
+  }
+
+  /* Form fields */
+  .form-field label {
+    color: var(--color-main-text);
+  }
+
+  .form-field small {
+    color: var(--color-secondary-text);
+  }
+
+  .phone-input span {
+    background-color: var(--color-canvas);
+    border-color: var(--color-border);
+    color: var(--color-secondary-text);
+  }
+
+  .currency-input span {
+    color: var(--color-secondary-text);
+  }
+
+  /* Modal */
+  .modal-backdrop {
+    background-color: rgba(0, 0, 0, 0.6);
+  }
+
+  .modal {
+    background-color: var(--color-surface);
+  }
+
+  .modal-head {
+    border-bottom-color: var(--color-border);
+  }
+
+  .modal-head h2 {
+    color: var(--color-main-text);
+  }
+
+  .modal-head p {
+    color: var(--color-secondary-text);
+  }
+
+  .modal-footer {
+    border-top-color: var(--color-border);
+  }
+
+  .required-note {
+    color: var(--color-secondary-text);
+  }
+
+  /* Status badges */
+  .status-badge {
+    /* Keep original colors for status */
+  }
+
+  /* Notice */
+  .notice {
+    background-color: var(--color-info-blue-light);
+    border-color: var(--color-info-blue);
+  }
+
+  .notice p {
+    color: var(--color-info-blue);
+  }
+
+  .notice strong {
+    color: var(--color-main-text);
+  }
+
+  /* Footer */
+  .footer-note {
+    border-top-color: var(--color-border);
+    color: var(--color-secondary-text);
+  }
+
+  /* Filter panel */
+  .filter-panel {
+    background-color: var(--color-surface);
+    border-color: var(--color-border);
+  }
+
+  .filter-panel-toggle {
+    background-color: var(--color-canvas);
+    color: var(--color-main-text);
+  }
+
+  .filter-panel-toggle:hover {
+    background-color: var(--color-border);
+  }
+
+  .filter-panel.collapsed .filter-panel-content {
+    display: none;
+  }
+
+  .filter-panel-content {
+    background-color: var(--color-surface);
+  }
+
+  .filter-item input,
+  .filter-item select {
+    background-color: var(--color-surface);
+    border-color: var(--color-border);
+    color: var(--color-main-text);
+  }
+
+  .filter-actions {
+    border-top-color: var(--color-border);
+  }
+
+  .filter-panel.has-filters .filter-panel-toggle {
+    background-color: var(--color-primary-purple-light);
+    border-bottom-color: var(--color-primary-purple);
+  }
+
+  /* Bulk actions bar */
+  .bulk-actions-bar {
+    background-color: var(--color-surface);
+    border-color: var(--color-border);
+  }
+
+  .bulk-count {
+    color: var(--color-main-text);
+  }
+
+  /* Loading rows */
+  .loading-row {
+    background: linear-gradient(
+      90deg,
+      var(--color-canvas) 25%,
+      var(--color-border) 50%,
+      var(--color-canvas) 75%
+    );
+  }
+
+  /* Skeleton */
+  .skeleton {
+    background: linear-gradient(
+      90deg,
+      var(--color-canvas) 25%,
+      var(--color-border) 50%,
+      var(--color-canvas) 75%
+    );
+  }
+
+  /* Toast */
+  .toast {
+    background-color: var(--color-surface);
+    border-color: var(--color-border);
+  }
+
+  .toast-message {
+    color: var(--color-main-text);
+  }
+
+  .toast-close {
+    color: var(--color-secondary-text);
+  }
+
+  .toast-close:hover {
+    background-color: var(--color-border);
+    color: var(--color-main-text);
+  }
+
+  /* Nav items */
+  .nav-item {
+    color: rgba(232, 235, 241, 0.7);
+  }
+
+  .nav-item:hover {
+    background-color: rgba(255, 255, 255, 0.04);
+    color: #FFFFFF;
+  }
+
+  .nav-item.active {
+    background-color: var(--color-sidebar-selected);
+    color: #FFFFFF;
+  }
+
+  .support-card {
+    background-color: rgba(255, 255, 255, 0.04);
+  }
+
+  .admin-mini:hover {
+    background-color: rgba(255, 255, 255, 0.04);
+  }
+
+  /* Topbar */
+  .topbar {
+    background-color: var(--color-surface);
+    border-bottom-color: var(--color-border);
+  }
+
+  .breadcrumb {
+    color: var(--color-secondary-text);
+  }
+
+  .breadcrumb strong {
+    color: var(--color-main-text);
+  }
+
+  .breadcrumb b {
+    color: var(--color-border);
+  }
+
+  .icon-button:hover {
+    background-color: var(--color-canvas);
+    color: var(--color-main-text);
+  }
+
+  /* Live pill */
+  .live-pill {
+    background-color: var(--color-warning-amber-light);
+    color: var(--color-warning-amber);
+  }
+
+  .preview-pill {
+    background-color: var(--color-warning-amber-light);
+    color: var(--color-warning-amber);
+  }
+
+  /* Tab filters */
+  .tab-filters {
+    border-bottom-color: var(--color-border);
+  }
+
+  .filter-tab {
+    color: var(--color-secondary-text);
+  }
+
+  .filter-tab:hover {
+    color: var(--color-main-text);
+  }
+
+  .filter-tab.active {
+    color: var(--color-primary-purple);
+    border-bottom-color: var(--color-primary-purple);
+  }
+
+  /* Brand */
+  .brand-name span {
+    color: var(--color-primary-purple);
+  }
+
+  .brand-caption {
+    color: rgba(232, 235, 241, 0.5);
+  }
+
+  .workspace-label {
+    color: rgba(232, 235, 241, 0.35);
+  }
+
+  .support-icon {
+    background-color: var(--color-primary-purple-light);
+    color: var(--color-primary-purple);
+  }
+
+  .support-card strong {
+    color: var(--color-main-text);
+  }
+
+  .support-card span {
+    color: rgba(232, 235, 241, 0.55);
+  }
+
+  /* Avatar */
+  .avatar {
+    background-color: var(--color-primary-purple);
+    color: #FFFFFF;
+  }
+
+  .admin-copy strong {
+    color: var(--color-main-text);
+  }
+
+  .admin-copy span {
+    color: rgba(232, 235, 241, 0.55);
+  }
+
+  /* Page heading */
+  .eyebrow {
+    color: var(--color-secondary-text);
+  }
+
+  .page-heading h1 {
+    color: var(--color-main-text);
+  }
+
+  .page-heading p {
+    color: var(--color-secondary-text);
+  }
+
+  /* Enhanced pagination */
+  .pagination-info {
+    color: var(--color-secondary-text);
+  }
+
+  .pagination-info b {
+    color: var(--color-main-text);
+  }
+
+  /* Keyboard shortcuts modal */
+  .shortcut-key {
+    color: var(--color-primary-purple);
+    background-color: var(--color-primary-purple-light);
+  }
+
+  .shortcut-description {
+    color: var(--color-main-text);
+  }
+
+  .shortcut-category {
+    color: var(--color-secondary-text);
+    border-bottom-color: var(--color-border);
+  }
+
+  .shortcut-item {
+    background-color: var(--color-canvas);
+  }
+
+  .shortcut-item:hover {
+    background-color: var(--color-border);
+  }
+}
+
+/* Theme transition */
+[data-theme] {
+  transition: background-color var(--transition-normal), color var(--transition-normal);
+}
+
+[data-theme] * {
+  transition: background-color var(--transition-normal), border-color var(--transition-normal), color var(--transition-normal);
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  [data-theme] {
+    transition: none;
+  }
+
+  [data-theme] * {
+    transition: none;
+  }
+}

@@ -1,0 +1,158 @@
+import * as functions from 'firebase-functions';
+import express from 'express';
+import cors from 'cors';
+import { authenticate } from './middleware/auth';
+import { rateLimit } from './middleware/rate-limit';
+import { db } from './lib/firebase-admin';
+import { computeStatus } from './lib/subscription-service';
+import businessesRouter from './routes/businesses';
+import accountsRouter from './routes/accounts';
+import subscriptionsRouter from './routes/subscriptions';
+import paymentsRouter from './routes/payments';
+import phoneSearchRouter from './routes/phone-search';
+import auditRouter from './routes/audit';
+import exportRouter from './routes/export';
+import adminsRouter from './routes/admins';
+import plansRouter from './routes/plans';
+import ticketsRouter from './routes/tickets';
+import configRouter from './routes/config';
+import migrationsRouter from './routes/migrations';
+import notificationsRouter from './routes/notifications';
+
+const app = express();
+
+// Middleware
+app.use(cors({ origin: true }));
+app.use(express.json());
+
+// Public health check endpoint (no auth required)
+app.get('/health', rateLimit({ keyPrefix: 'health', maxRequests: 60 }), (_req, res) => {
+  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+// Authenticated health metrics endpoint
+app.get(
+  '/health/metrics',
+  authenticate,
+  rateLimit({ keyPrefix: 'health-metrics', maxRequests: 30 }),
+  async (_req, res) => {
+    try {
+      const start = Date.now();
+      const [bizCount, subCount, payCount, adminCount] = await Promise.all([
+        db.collection('businesses').count().get(),
+        db.collection('subscriptions').count().get(),
+        db.collection('subscriptionPayments').count().get(),
+        db.collection('admins').count().get(),
+      ]);
+      const latencyMs = Date.now() - start;
+      const mem = process.memoryUsage();
+
+      res.json({
+        success: true,
+        data: {
+          status: 'healthy',
+          runtime: process.version,
+          region: 'asia-south1',
+          firestoreLatencyMs: latencyMs,
+          memoryMb: Math.round(mem.rss / (1024 * 1024)),
+          counts: {
+            businesses: bizCount.data().count,
+            subscriptions: subCount.data().count,
+            payments: payCount.data().count,
+            admins: adminCount.data().count,
+          },
+          timestamp: new Date().toISOString(),
+        },
+      });
+    } catch (error) {
+      console.error('Health metrics error:', error);
+      res.status(500).json({
+        success: false,
+        error: error instanceof Error ? error.message : 'Failed to collect metrics',
+      });
+    }
+  },
+);
+
+// Current admin profile
+app.get('/me', authenticate, rateLimit({ keyPrefix: 'me', maxRequests: 60 }), (req: any, res) => {
+  res.json({ success: true, data: req.admin });
+});
+
+// Aggregated dashboard stats
+app.get('/stats', authenticate, rateLimit({ keyPrefix: 'stats', maxRequests: 30 }), async (_req, res) => {
+  try {
+    const [subsSnap, paymentsSnap] = await Promise.all([
+      db.collection('subscriptions').get(),
+      db.collection('subscriptionPayments').get(),
+    ]);
+
+    const subscriptionCounts = {
+      TRIAL: 0,
+      PAID: 0,
+      EXPIRING: 0,
+      FROZEN: 0,
+      total: 0,
+    };
+
+    for (const doc of subsSnap.docs) {
+      const status = computeStatus(doc.data() as any);
+      subscriptionCounts.total += 1;
+      subscriptionCounts[status] += 1;
+    }
+
+    const revenue: Record<string, number> = {};
+    for (const doc of paymentsSnap.docs) {
+      const p = doc.data() as any;
+      const currency = String(p.currency || 'INR');
+      const amountMinor = Number(p.amountMinor || 0);
+      revenue[currency] = (revenue[currency] || 0) + amountMinor;
+    }
+
+    res.json({
+      success: true,
+      data: {
+        subscriptionCounts,
+        revenue,
+        computedAt: new Date().toISOString(),
+      },
+    });
+  } catch (error) {
+    console.error('Stats error:', error);
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to compute stats',
+    });
+  }
+});
+
+// Mount routers (all require authentication + per-group rate limiting)
+app.use('/businesses', authenticate, rateLimit({ keyPrefix: 'businesses', maxRequests: 60 }), businessesRouter);
+app.use('/businesses', authenticate, rateLimit({ keyPrefix: 'accounts', maxRequests: 30 }), accountsRouter);
+app.use('/subscriptions', authenticate, rateLimit({ keyPrefix: 'subscriptions', maxRequests: 60 }), subscriptionsRouter);
+app.use('/subscriptions', authenticate, rateLimit({ keyPrefix: 'phone-search', maxRequests: 30 }), phoneSearchRouter);
+app.use('/payments', authenticate, rateLimit({ keyPrefix: 'payments', maxRequests: 30 }), paymentsRouter);
+app.use('/audit', authenticate, rateLimit({ keyPrefix: 'audit', maxRequests: 40 }), auditRouter);
+app.use('/export', authenticate, rateLimit({ keyPrefix: 'export', maxRequests: 5 }), exportRouter);
+app.use('/admins', authenticate, rateLimit({ keyPrefix: 'admins', maxRequests: 20 }), adminsRouter);
+app.use('/plans', authenticate, rateLimit({ keyPrefix: 'plans', maxRequests: 40 }), plansRouter);
+app.use('/pos', authenticate, rateLimit({ keyPrefix: 'tickets', maxRequests: 30 }), ticketsRouter);
+app.use('/config', authenticate, rateLimit({ keyPrefix: 'config', maxRequests: 20 }), configRouter);
+app.use('/migrations', authenticate, rateLimit({ keyPrefix: 'migrations', maxRequests: 15 }), migrationsRouter);
+app.use('/notifications', authenticate, rateLimit({ keyPrefix: 'notifications', maxRequests: 60 }), notificationsRouter);
+
+// 404 handler
+app.use((_req, res) => {
+  res.status(404).json({ success: false, error: 'Endpoint not found' });
+});
+
+// Error handler
+app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error('Unhandled error:', err);
+  res.status(500).json({ success: false, error: 'Internal server error' });
+});
+
+export const api = functions
+  .region('asia-south1')
+  .https
+  .onRequest(app);

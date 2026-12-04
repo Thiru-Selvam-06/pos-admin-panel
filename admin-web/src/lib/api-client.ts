@@ -1,305 +1,392 @@
-/**
- * API Client for POS Admin Panel
- * Connects to Cloudflare Worker API (replaces direct Firestore access)
- */
-
-import { auth } from './firebase';
+import {
+  apiDelete,
+  apiGet,
+  apiPatch,
+  apiPost,
+  apiPut,
+  ApiHttpError,
+  functionsApiClient,
+  setUnauthorizedHandler,
+} from './functions-api-client';
 import type {
-  Admin,
-  Business,
-  Subscription,
-  Plan,
-  Payment,
-  Stats,
+  Account,
+  AdminNotification,
+  AdminProfile,
+  AssignSubscriptionPayload,
   AuditLog,
-  Ticket,
-  ApiError,
-} from '@pos-admin/shared';
+  AuditLogsResponse,
+  Business,
+  ChangeSubscriptionPlanPayload,
+  CreateAccountPayload,
+  CreateBusinessPayload,
+  DynamicPlan,
+  EntitlementCatalog,
+  ExportResponse,
+  HealthMetrics,
+  OfflineTicket,
+  PaginatedResponse,
+  Payment,
+  PaymentMethod,
+  PlanVersion,
+  RecordPaymentPayload,
+  RenewSubscriptionPayload,
+  StatsResponse,
+  Subscription,
+  TransferBusinessPayload,
+  UpdateAccountPayload,
+  UpdateBusinessPayload,
+} from '../types/api';
 
-export class ApiClient {
-  private baseUrl: string;
+export {
+  apiDelete,
+  apiGet,
+  apiPatch,
+  apiPost,
+  apiPut,
+  ApiHttpError,
+  functionsApiClient,
+  setUnauthorizedHandler,
+};
 
-  constructor() {
-    // In development, API runs on localhost:8787
-    // In production, same origin (served by Worker)
-    this.baseUrl = import.meta.env.DEV
-      ? 'http://localhost:8787/api/v1'
-      : '/api/v1';
-  }
+export type AdminDoc = AdminProfile;
+export type Plan = DynamicPlan;
+export type Stats = StatsResponse;
 
-  // ==================== Session ====================
+export type {
+  Account,
+  AdminNotification,
+  AdminProfile,
+  AssignSubscriptionPayload,
+  AuditLog,
+  AuditLogsResponse,
+  Business,
+  ChangeSubscriptionPlanPayload,
+  CreateAccountPayload,
+  CreateBusinessPayload,
+  DynamicPlan,
+  EntitlementCatalog,
+  ExportResponse,
+  HealthMetrics,
+  OfflineTicket,
+  PaginatedResponse,
+  Payment,
+  PaymentMethod,
+  PlanVersion,
+  RecordPaymentPayload,
+  RenewSubscriptionPayload,
+  StatsResponse,
+  Subscription,
+  TransferBusinessPayload,
+  UpdateAccountPayload,
+  UpdateBusinessPayload,
+};
 
-  async getMe(): Promise<Admin> {
-    return this.request<Admin>('GET', '/me');
-  }
+// ==================== Session & Health ====================
 
-  // ==================== Admins ====================
+export function checkHealth(): Promise<{ status: string; timestamp: string }> {
+  return functionsApiClient.checkHealth();
+}
 
-  async listAdmins(params?: { pageSize?: number; cursor?: string }): Promise<{ admins: Admin[]; nextCursor?: string }> {
-    const query = new URLSearchParams();
-    if (params?.pageSize) query.set('pageSize', params.pageSize.toString());
-    if (params?.cursor) query.set('cursor', params.cursor);
-    
-    return this.request<{ admins: Admin[]; nextCursor?: string }>(
-      'GET',
-      `/admins${query.toString() ? `?${query}` : ''}`
-    );
-  }
+export function getHealthMetrics(): Promise<HealthMetrics> {
+  return functionsApiClient.getHealthMetrics();
+}
 
-  async createAdmin(data: {
-    uid: string;
-    email: string;
-    role: string;
-    capabilities: string[];
-  }): Promise<Admin> {
-    return this.request<Admin>('POST', '/admins', data);
-  }
+export function getStats(): Promise<StatsResponse> {
+  return functionsApiClient.getStats();
+}
 
-  async updateAdmin(uid: string, data: {
-    version: number;
-    role?: string;
+export function getMe(): Promise<AdminProfile> {
+  return functionsApiClient.getMe();
+}
+
+// ==================== Businesses ====================
+
+export function listBusinesses(params?: {
+  limit?: number;
+  pageSize?: number;
+  cursor?: string;
+  status?: string;
+}): Promise<PaginatedResponse<Business>> {
+  return functionsApiClient.listBusinesses({
+    limit: params?.limit ?? params?.pageSize,
+    cursor: params?.cursor,
+    status: params?.status,
+  });
+}
+
+export function getBusiness(id: string): Promise<Business> {
+  return functionsApiClient.getBusiness(id);
+}
+
+export function createBusiness(data: CreateBusinessPayload): Promise<Business> {
+  return functionsApiClient.createBusiness(data);
+}
+
+export function updateBusiness(id: string, data: UpdateBusinessPayload): Promise<Business> {
+  return functionsApiClient.updateBusiness(id, data);
+}
+
+export function suspendBusiness(id: string): Promise<Business> {
+  return functionsApiClient.suspendBusiness(id);
+}
+
+export function resumeBusiness(id: string): Promise<Business> {
+  return functionsApiClient.resumeBusiness(id);
+}
+
+export function transferBusiness(id: string, data: TransferBusinessPayload): Promise<Business> {
+  return functionsApiClient.transferBusiness(id, data);
+}
+
+// ==================== Accounts ====================
+
+export function getAccount(businessId: string): Promise<Account | null> {
+  return functionsApiClient.getAccount(businessId);
+}
+
+export function createAccount(businessId: string, data: CreateAccountPayload): Promise<Account> {
+  return functionsApiClient.createAccount(businessId, data);
+}
+
+export function updateAccount(businessId: string, data: UpdateAccountPayload): Promise<Account> {
+  return functionsApiClient.updateAccount(businessId, data);
+}
+
+export function disableAccount(businessId: string): Promise<Account> {
+  return functionsApiClient.disableAccount(businessId);
+}
+
+// ==================== Subscriptions ====================
+
+export function listSubscriptions(params?: {
+  limit?: number;
+  pageSize?: number;
+  cursor?: string;
+  status?: string;
+}): Promise<PaginatedResponse<Subscription>> {
+  return functionsApiClient.listSubscriptions({
+    limit: params?.limit ?? params?.pageSize,
+    cursor: params?.cursor,
+    status: params?.status,
+  });
+}
+
+export function getSubscription(businessId: string): Promise<Subscription | null> {
+  return functionsApiClient.getSubscription(businessId);
+}
+
+export function assignSubscription(data: AssignSubscriptionPayload): Promise<Subscription> {
+  return functionsApiClient.assignSubscription(data);
+}
+
+export function suspendSubscription(businessId: string): Promise<Subscription> {
+  return functionsApiClient.suspendSubscription(businessId);
+}
+
+export function resumeSubscription(businessId: string, extensionDays = 30): Promise<Subscription> {
+  return functionsApiClient.resumeSubscription(businessId, extensionDays);
+}
+
+export function renewSubscription(
+  businessId: string,
+  data: RenewSubscriptionPayload,
+): Promise<Subscription> {
+  return functionsApiClient.renewSubscription(businessId, data);
+}
+
+export function changeSubscriptionPlan(
+  businessId: string,
+  data: ChangeSubscriptionPlanPayload,
+): Promise<Subscription> {
+  return functionsApiClient.changeSubscriptionPlan(businessId, data);
+}
+
+export function searchSubscriptionByPhone(phoneE164: string): Promise<Subscription | null> {
+  return functionsApiClient.searchSubscriptionByPhone(phoneE164);
+}
+
+// ==================== Payments ====================
+
+export function listPayments(params?: {
+  businessId?: string;
+  currency?: string;
+  isReversal?: boolean;
+  limit?: number;
+  pageSize?: number;
+  cursor?: string;
+}): Promise<PaginatedResponse<Payment>> {
+  return functionsApiClient.listPayments({
+    businessId: params?.businessId,
+    currency: params?.currency,
+    isReversal: params?.isReversal,
+    limit: params?.limit ?? params?.pageSize,
+    cursor: params?.cursor,
+  });
+}
+
+export function recordPayment(data: RecordPaymentPayload): Promise<Payment> {
+  return functionsApiClient.recordPayment(data);
+}
+
+export function reversePayment(paymentId: string, reason: string): Promise<Payment> {
+  return functionsApiClient.reversePayment(paymentId, { reason });
+}
+
+// ==================== Audit ====================
+
+export function listAuditLogs(params?: {
+  limit?: number;
+  pageSize?: number;
+  cursor?: string;
+  action?: string;
+  actor?: string;
+  resourceType?: string;
+  resourceId?: string;
+}): Promise<AuditLogsResponse> {
+  return functionsApiClient.listAuditLogs({
+    limit: params?.limit ?? params?.pageSize,
+    cursor: params?.cursor,
+    action: params?.action,
+    actor: params?.actor,
+    resourceType: params?.resourceType,
+    resourceId: params?.resourceId,
+  });
+}
+
+export function deleteAuditLogs(
+  before: string,
+  limit = 100,
+): Promise<{ deleted: number; hasMore: boolean }> {
+  return functionsApiClient.deleteAuditLogs(before, limit);
+}
+
+// ==================== Export ====================
+
+export function exportData(): Promise<ExportResponse> {
+  return functionsApiClient.exportData();
+}
+
+// ==================== Admins ====================
+
+export function listAdmins(): Promise<{ admins: AdminProfile[]; nextCursor?: string }> {
+  return functionsApiClient.listAdmins();
+}
+
+export function createAdmin(data: {
+  uid?: string;
+  email: string;
+  password?: string;
+  role: 'SUPER_ADMIN' | 'SUB_ADMIN' | 'WORKER';
+  capabilities?: string[];
+}): Promise<AdminProfile> {
+  return functionsApiClient.createAdmin(data);
+}
+
+export function updateAdmin(
+  uid: string,
+  data: {
+    version?: number;
+    role?: 'SUPER_ADMIN' | 'SUB_ADMIN' | 'WORKER';
     capabilities?: string[];
     status?: 'ACTIVE' | 'DISABLED';
-  }): Promise<Admin> {
-    return this.request<Admin>('PATCH', `/admins/${uid}`, data);
-  }
+  },
+): Promise<AdminProfile> {
+  return functionsApiClient.updateAdmin(uid, data);
+}
 
-  async deleteAdmin(uid: string): Promise<void> {
-    return this.request<void>('DELETE', `/admins/${uid}`);
-  }
+export function deleteAdmin(uid: string): Promise<void> {
+  return functionsApiClient.deleteAdmin(uid);
+}
 
-  // ==================== Businesses ====================
+// ==================== Plans ====================
 
-  async listBusinesses(params?: {
-    pageSize?: number;
-    cursor?: string;
-    status?: 'ACTIVE' | 'SUSPENDED';
-  }): Promise<{ businesses: Business[]; nextCursor?: string }> {
-    const query = new URLSearchParams();
-    if (params?.pageSize) query.set('pageSize', params.pageSize.toString());
-    if (params?.cursor) query.set('cursor', params.cursor);
-    if (params?.status) query.set('status', params.status);
-    
-    return this.request<{ businesses: Business[]; nextCursor?: string }>(
-      'GET',
-      `/businesses${query.toString() ? `?${query}` : ''}`
-    );
-  }
+export function listPlans(): Promise<{ plans: DynamicPlan[] }> {
+  return functionsApiClient.listPlans();
+}
 
-  async getBusiness(id: string): Promise<Business> {
-    return this.request<Business>('GET', `/businesses/${id}`);
-  }
+export function createPlan(data: {
+  planId: string;
+  name: string;
+  description: string;
+  currency?: string;
+  billingCycleDays?: number;
+  priceMinor?: number;
+  visibility?: 'PUBLIC' | 'EXCLUSIVE';
+  exclusiveBusinessIds?: string[];
+  version: PlanVersion;
+}): Promise<DynamicPlan> {
+  return functionsApiClient.createPlan(data);
+}
 
-  async createBusiness(data: {
-    businessId: string;
-    accountId: string;
-    name: string;
-    ownerUid: string;
-    ownerEmail: string;
-  }): Promise<Business> {
-    return this.request<Business>('POST', '/businesses', data);
-  }
-
-  async updateBusiness(id: string, data: {
-    version: number;
+export function updatePlan(
+  planId: string,
+  data: {
     name?: string;
-    memberUids?: string[];
-    status?: 'ACTIVE' | 'SUSPENDED';
-  }): Promise<Business> {
-    return this.request<Business>('PATCH', `/businesses/${id}`, data);
-  }
+    description?: string;
+    currency?: string;
+    billingCycleDays?: number;
+    priceMinor?: number;
+    visibility?: 'PUBLIC' | 'EXCLUSIVE';
+    exclusiveBusinessIds?: string[];
+    status?: 'ACTIVE' | 'DEPRECATED';
+  },
+): Promise<DynamicPlan> {
+  return functionsApiClient.updatePlan(planId, data);
+}
 
-  async transferBusiness(id: string, data: {
-    newAccountId: string;
-    newOwnerUid: string;
-    reason: string;
-  }): Promise<Business> {
-    return this.request<Business>('POST', `/businesses/${id}/transfer`, data);
-  }
+export function createPlanVersion(planId: string, data: PlanVersion): Promise<DynamicPlan> {
+  return functionsApiClient.createPlanVersion(planId, data);
+}
 
-  // ==================== Subscriptions ====================
+export function updatePlanVersion(
+  planId: string,
+  version: number,
+  data: Partial<PlanVersion>,
+): Promise<DynamicPlan> {
+  return functionsApiClient.updatePlanVersion(planId, version, data);
+}
 
-  async getSubscription(businessId: string): Promise<Subscription> {
-    return this.request<Subscription>('GET', `/subscriptions/${businessId}`);
-  }
+export function publishPlanVersion(planId: string, version: number): Promise<DynamicPlan> {
+  return functionsApiClient.publishPlanVersion(planId, version);
+}
 
-  async assignPlan(businessId: string, data: {
-    planId: string;
-    planVersion: number;
-  }): Promise<Subscription> {
-    return this.request<Subscription>('POST', `/subscriptions/${businessId}/assign`, data);
-  }
+export function rolloutPlanVersion(
+  planId: string,
+  version: number,
+): Promise<{ updatedCount: number }> {
+  return functionsApiClient.rolloutPlanVersion(planId, version);
+}
 
-  async suspendSubscription(businessId: string, reason: string): Promise<Subscription> {
-    return this.request<Subscription>('POST', `/subscriptions/${businessId}/suspend`, { reason });
-  }
+export function deprecatePlanVersion(planId: string, version: number): Promise<DynamicPlan> {
+  return functionsApiClient.deprecatePlanVersion(planId, version);
+}
 
-  async resumeSubscription(businessId: string): Promise<Subscription> {
-    return this.request<Subscription>('POST', `/subscriptions/${businessId}/resume`);
-  }
+export function getEntitlementCatalog(): Promise<EntitlementCatalog> {
+  return functionsApiClient.getEntitlementCatalog();
+}
 
-  // ==================== Plans ====================
+export function updateEntitlementCatalog(catalog: EntitlementCatalog): Promise<EntitlementCatalog> {
+  return functionsApiClient.updateEntitlementCatalog(catalog);
+}
 
-  async listPlans(): Promise<{ plans: Plan[] }> {
-    return this.request<{ plans: Plan[] }>('GET', '/plans');
-  }
+// ==================== Offline POS Tickets ====================
 
-  async createPlan(data: {
-    planId: string;
-    name: string;
-    description: string;
-    version: {
-      version: number;
-      capabilities: Record<string, any>;
-      limits: {
-        businessLimit: number;
-        deviceLimit: number;
-        userLimit: number;
-      };
-      priceDisplay: string;
-    };
-  }): Promise<Plan> {
-    return this.request<Plan>('POST', '/plans', data);
-  }
+export function issueTicket(businessId: string): Promise<OfflineTicket> {
+  return functionsApiClient.issueTicket(businessId);
+}
 
-  async createPlanVersion(planId: string, data: {
-    version: number;
-    capabilities: Record<string, any>;
-    limits: {
-      businessLimit: number;
-      deviceLimit: number;
-      userLimit: number;
-    };
-    priceDisplay: string;
-  }): Promise<any> {
-    return this.request<any>('POST', `/plans/${planId}/versions`, data);
-  }
+export function listNotifications(
+  limit = 30,
+): Promise<{ notifications: AdminNotification[]; unreadCount: number }> {
+  return functionsApiClient.listNotifications(limit);
+}
 
-  // ==================== Payments ====================
+export function markNotificationRead(id: string): Promise<{ id: string; read: boolean }> {
+  return functionsApiClient.markNotificationRead(id);
+}
 
-  async listPayments(params?: {
-    businessId?: string;
-    pageSize?: number;
-    cursor?: string;
-  }): Promise<{ payments: Payment[]; nextCursor?: string }> {
-    const query = new URLSearchParams();
-    if (params?.businessId) query.set('businessId', params.businessId);
-    if (params?.pageSize) query.set('pageSize', params.pageSize.toString());
-    if (params?.cursor) query.set('cursor', params.cursor);
-    
-    return this.request<{ payments: Payment[]; nextCursor?: string }>(
-      'GET',
-      `/payments${query.toString() ? `?${query}` : ''}`
-    );
-  }
-
-  async recordPayment(data: {
-    paymentId: string;
-    businessId: string;
-    amount: number;
-    currency: string;
-    days: number;
-    method: string;
-    reference?: string;
-  }): Promise<Payment> {
-    return this.request<Payment>('POST', '/payments', data);
-  }
-
-  async reversePayment(paymentId: string, reason: string): Promise<Payment> {
-    return this.request<Payment>('POST', `/payments/${paymentId}/reverse`, { reason });
-  }
-
-  // ==================== Stats ====================
-
-  async getStats(): Promise<Stats> {
-    return this.request<Stats>('GET', '/stats');
-  }
-
-  // ==================== Audit ====================
-
-  async listAuditLogs(params?: {
-    pageSize?: number;
-    cursor?: string;
-    action?: string;
-    actor?: string;
-  }): Promise<{ logs: AuditLog[]; nextCursor?: string }> {
-    const query = new URLSearchParams();
-    if (params?.pageSize) query.set('pageSize', params.pageSize.toString());
-    if (params?.cursor) query.set('cursor', params.cursor);
-    if (params?.action) query.set('action', params.action);
-    if (params?.actor) query.set('actor', params.actor);
-    
-    return this.request<{ logs: AuditLog[]; nextCursor?: string }>(
-      'GET',
-      `/audit${query.toString() ? `?${query}` : ''}`
-    );
-  }
-
-  async deleteAuditLogs(before: string, limit: number): Promise<{ deleted: number; hasMore: boolean }> {
-    const query = new URLSearchParams();
-    query.set('before', before);
-    query.set('limit', limit.toString());
-    
-    return this.request<{ deleted: number; hasMore: boolean }>(
-      'DELETE',
-      `/audit?${query}`
-    );
-  }
-
-  // ==================== POS Ticket ====================
-
-  async issueTicket(businessId: string): Promise<Ticket> {
-    return this.request<Ticket>('POST', '/pos/ticket', { businessId });
-  }
-
-  // ==================== Helper Methods ====================
-
-  private async request<T>(
-    method: string,
-    path: string,
-    body?: any
-  ): Promise<T> {
-    const token = await this.getIdToken();
-
-    const response = await fetch(`${this.baseUrl}${path}`, {
-      method,
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-
-    if (!response.ok) {
-      const error: ApiError = await response.json();
-      throw new ApiClientError(
-        error.error.code,
-        error.error.message,
-        response.status,
-        error.error.details
-      );
-    }
-
-    // Handle 204 No Content
-    if (response.status === 204) {
-      return undefined as T;
-    }
-
-    return response.json();
-  }
-
-  private async getIdToken(): Promise<string> {
-    const user = auth.currentUser;
-    if (!user) {
-      throw new Error('Not authenticated');
-    }
-
-    // Force refresh if token is older than 50 minutes
-    const tokenResult = await user.getIdTokenResult();
-    const ageMinutes = (Date.now() - new Date(tokenResult.authTime).getTime()) / 1000 / 60;
-    
-    return user.getIdToken(ageMinutes > 50);
-  }
+export function markAllNotificationsRead(): Promise<{ updated: number }> {
+  return functionsApiClient.markAllNotificationsRead();
 }
 
 export class ApiClientError extends Error {
@@ -307,32 +394,59 @@ export class ApiClientError extends Error {
     public code: string,
     message: string,
     public statusCode: number,
-    public details?: Record<string, unknown>
+    public details?: Record<string, unknown>,
   ) {
     super(message);
     this.name = 'ApiClientError';
   }
-
-  isAuthError(): boolean {
-    return this.code === 'UNAUTHENTICATED' || this.code === 'FORBIDDEN';
-  }
-
-  isReauthRequired(): boolean {
-    return this.code === 'REAUTH_REQUIRED';
-  }
-
-  isNotFound(): boolean {
-    return this.code === 'NOT_FOUND';
-  }
-
-  isConflict(): boolean {
-    return this.code === 'CONFLICT';
-  }
-
-  isValidationError(): boolean {
-    return this.code === 'VALIDATION';
-  }
 }
 
-// Singleton instance
-export const apiClient = new ApiClient();
+export const apiClient = {
+  checkHealth,
+  getHealthMetrics,
+  getStats,
+  getMe,
+  listBusinesses,
+  getBusiness,
+  createBusiness,
+  updateBusiness,
+  suspendBusiness,
+  resumeBusiness,
+  transferBusiness,
+  getAccount,
+  createAccount,
+  updateAccount,
+  disableAccount,
+  listSubscriptions,
+  getSubscription,
+  assignSubscription,
+  suspendSubscription,
+  resumeSubscription,
+  renewSubscription,
+  changeSubscriptionPlan,
+  searchSubscriptionByPhone,
+  listPayments,
+  recordPayment,
+  reversePayment,
+  listAuditLogs,
+  deleteAuditLogs,
+  exportData,
+  listAdmins,
+  createAdmin,
+  updateAdmin,
+  deleteAdmin,
+  listPlans,
+  createPlan,
+  updatePlan,
+  createPlanVersion,
+  updatePlanVersion,
+  publishPlanVersion,
+  rolloutPlanVersion,
+  deprecatePlanVersion,
+  getEntitlementCatalog,
+  updateEntitlementCatalog,
+  issueTicket,
+  listNotifications,
+  markNotificationRead,
+  markAllNotificationsRead,
+};

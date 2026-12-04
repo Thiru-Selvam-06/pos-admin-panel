@@ -59,6 +59,13 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Admin management: Admin read/write for managing administrator accounts
+    // Admins can create, read, update, and delete other admin records
+    match /admins/{adminUid} {
+      allow read: if isAdmin();
+      allow write: if isAdmin();
+    }
+
     // -------------------------------------------------------------------------
     // SHARED ZERO-TRUST HELPERS
     // -------------------------------------------------------------------------

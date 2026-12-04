@@ -19,12 +19,12 @@ export interface AuthFixture {
 export async function login(page: Page, email: string, password: string) {
   await page.goto('/');
   
-  // Fill login form
-  await page.fill('input[type="email"]', email);
-  await page.fill('input[type="password"]', password);
+  // Fill login form - use data-testid for reliability
+  await page.fill('[data-testid="login-email"]', email);
+  await page.fill('[data-testid="login-password"]', password);
   
   // Click sign in
-  await page.click('button[type="submit"]');
+  await page.click('[data-testid="login-submit"]');
   
   // Wait for dashboard or main page
   await page.waitForURL(/dashboard|businesses/, { timeout: 10000 });

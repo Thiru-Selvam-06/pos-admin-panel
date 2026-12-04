@@ -50,19 +50,37 @@ async function getGooglePublicKeys(): Promise<Record<string, string> | null> {
 /**
  * Verify Firebase ID token
  * Uses Firebase's public keys to verify JWT signature
+ * Supports both production (RS256) and emulator (none algorithm) tokens
  */
 export async function verifyIdToken(
   token: string,
   env: Env
 ): Promise<DecodedToken | null> {
   try {
-    // Parse JWT header to get kid
+    // Parse JWT header to get kid and algorithm
     const [headerB64] = token.split('.');
     if (!headerB64) return null;
 
-    const header = JSON.parse(atob(headerB64));
+    const header = JSON.parse(base64UrlDecodeToString(headerB64));
     const kid = header.kid;
+    const alg = header.alg;
 
+    // Handle emulator tokens (alg: "none", no signature verification needed)
+    if (alg === 'none') {
+      const parts = token.split('.');
+      const payload: DecodedToken = JSON.parse(base64UrlDecodeToString(parts[1]));
+
+      // Verify claims for emulator tokens
+      const now = Math.floor(Date.now() / 1000);
+      if (payload.exp < now) return null; // Expired
+      if (payload.iat > now) return null; // Issued in future
+      if (payload.aud !== env.FIREBASE_IDENTITY_PROJECT_ID) return null; // Wrong audience
+      if (payload.iss !== `https://securetoken.google.com/${env.FIREBASE_IDENTITY_PROJECT_ID}`) return null;
+
+      return payload;
+    }
+
+    // Production tokens: verify with Google's public keys (RS256)
     if (!kid) return null;
 
     // Get cached public keys
@@ -96,7 +114,7 @@ export async function verifyIdToken(
     if (!isValid) return null;
 
     // Decode and validate payload
-    const payload: DecodedToken = JSON.parse(atob(parts[1]));
+    const payload: DecodedToken = JSON.parse(base64UrlDecodeToString(parts[1]));
 
     // Verify claims
     const now = Math.floor(Date.now() / 1000);
@@ -130,7 +148,7 @@ function pemToArrayBuffer(pem: string): ArrayBuffer {
 }
 
 /**
- * Decode base64url string
+ * Decode base64url string to ArrayBuffer
  */
 function base64UrlDecode(str: string): ArrayBuffer {
   const base64 = str.replace(/-/g, '+').replace(/_/g, '/');
@@ -141,4 +159,38 @@ function base64UrlDecode(str: string): ArrayBuffer {
     bytes[i] = binary.charCodeAt(i);
   }
   return bytes.buffer;
+}
+
+/**
+ * Decode base64url string to UTF-8 string
+ * Works in Cloudflare Workers where atob/btoa may not be available
+ */
+function base64UrlDecodeToString(str: string): string {
+  // Convert base64url to base64
+  const base64 = str.replace(/-/g, '+').replace(/_/g, '/');
+  // Add padding
+  const padding = '='.repeat((4 - (base64.length % 4)) % 4);
+  const padded = base64 + padding;
+  
+  // Manual base64 decode (since atob may not be available in Workers)
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
+  let output = '';
+  let i = 0;
+  
+  while (i < padded.length) {
+    const enc1 = chars.indexOf(padded.charAt(i++));
+    const enc2 = chars.indexOf(padded.charAt(i++));
+    const enc3 = chars.indexOf(padded.charAt(i++));
+    const enc4 = chars.indexOf(padded.charAt(i++));
+    
+    const chr1 = (enc1 << 2) | (enc2 >> 4);
+    const chr2 = ((enc2 & 15) << 4) | (enc3 >> 2);
+    const chr3 = ((enc3 & 3) << 6) | enc4;
+    
+    output += String.fromCharCode(chr1);
+    if (enc3 !== 64) output += String.fromCharCode(chr2);
+    if (enc4 !== 64) output += String.fromCharCode(chr3);
+  }
+  
+  return output;
 }

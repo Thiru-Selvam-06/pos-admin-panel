@@ -33,6 +33,13 @@ ui-debug.log
 # Cloudflare
 .wrangler/
 wrangler.toml.local
+.dev.vars
+.dev.vars.*
+
+# Test artifacts
+coverage/
+playwright-report/
+test-results/
 
 # Android
 *.apk
@@ -53,6 +60,7 @@ captures/
 *.pem
 service-account*.json
 !service-account.example.json
+users.json
 
 # Temp
 *.tmp

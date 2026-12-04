@@ -9,7 +9,7 @@ import {
 } from 'firebase/auth';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { auth } from '../lib/firebase';
-import { apiClient, ApiClientError } from '../lib/api-client';
+import { ApiHttpError, getMe, setUnauthorizedHandler, type AdminProfile } from '../lib/api-client';
 import type { Admin } from '@pos-admin/shared';
 
 type AuthStatus = 'loading' | 'signed-out' | 'denied' | 'ready';
@@ -19,6 +19,8 @@ interface AuthContextValue {
   email: string;
   isAdmin: boolean;
   admin: Admin | null;
+  adminProfile: AdminProfile | null;
+  idToken: string | null;
   error: string | null;
   signIn: (email: string, password: string) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
@@ -28,78 +30,92 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 function authError(error: unknown): string {
-  return error instanceof Error ? error.message : 'Sign-in failed. Please try again.';
+  if (error instanceof ApiHttpError) {
+    return error.message;
+  }
+  if (error instanceof Error) {
+    if (error.message.includes('auth/invalid-credential') || error.message.includes('auth/wrong-password')) {
+      return 'Invalid email or password.';
+    }
+    if (error.message.includes('auth/user-not-found')) {
+      return 'No account found with this email.';
+    }
+    if (error.message.includes('auth/too-many-requests')) {
+      return 'Too many failed attempts. Please wait a moment and try again.';
+    }
+    return error.message;
+  }
+  return 'Sign-in failed. Please try again.';
+}
+
+function toSharedAdmin(profile: AdminProfile): Admin {
+  return {
+    uid: profile.id,
+    email: profile.email,
+    role: profile.role,
+    capabilities: profile.capabilities,
+    status: profile.status,
+    createdAt: profile.createdAt,
+    version: profile.version,
+  };
 }
 
 export function AuthProvider({ children }: { children: ReactNode }): React.JSX.Element {
   const [user, setUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [admin, setAdmin] = useState<Admin | null>(null);
+  const [adminProfile, setAdminProfile] = useState<AdminProfile | null>(null);
+  const [idToken, setIdToken] = useState<string | null>(null);
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [error, setError] = useState<string | null>(null);
 
-  const refreshClaims = useCallback(async (current: User | null) => {
+  const verifyUser = useCallback(async (current: User | null): Promise<boolean> => {
     if (!current) {
       setIsAdmin(false);
       setAdmin(null);
+      setAdminProfile(null);
+      setIdToken(null);
       setStatus('signed-out');
-      return;
+      return false;
     }
+
     try {
-      const token = await getIdTokenResult(current, true);
-      const allowed = token.claims['admin'] === true;
-      setIsAdmin(allowed);
-      
-      if (allowed) {
-        // Fetch admin info from API
-        try {
-          const adminInfo = await apiClient.getMe();
-          setAdmin(adminInfo);
-          setStatus('ready');
-        } catch (apiError) {
-          if (apiError instanceof ApiClientError && apiError.code === 'UNAUTHENTICATED') {
-            // Redirect to login if unauthenticated
-            setIsAdmin(false);
-            setAdmin(null);
-            setStatus('signed-out');
-          } else {
-            // Other errors - still consider admin but without full info
-            setStatus('ready');
-          }
-        }
-      } else {
+      const tokenResult = await getIdTokenResult(current, true);
+      const hasAdminClaim = tokenResult.claims['admin'] === true;
+
+      if (!hasAdminClaim) {
+        setIsAdmin(false);
         setAdmin(null);
+        setAdminProfile(null);
+        setIdToken(null);
         setStatus('denied');
+        setError('Access denied: This account does not have administrator privileges (missing admin claim).');
+        return false;
       }
-    } catch {
+
+      setIdToken(tokenResult.token);
+
+      // Verify against backend GET /me and load Firestore admin profile
+      const profile = await getMe();
+      setIsAdmin(true);
+      setAdminProfile(profile);
+      setAdmin(toSharedAdmin(profile));
+      setError(null);
+      setStatus('ready');
+      return true;
+    } catch (err) {
+      console.error('[Auth] Error verifying admin access:', err);
       setIsAdmin(false);
       setAdmin(null);
-      setStatus('denied');
-    }
-  }, []);
-
-  useEffect(() => onAuthStateChanged(auth, (current) => {
-    setUser(current);
-    void refreshClaims(current);
-  }), [refreshClaims]);
-
-  const signIn = useCallback(async (email: string, password: string) => {
-    setError(null);
-    try {
-      await signInWithEmailAndPassword(auth, email.trim(), password);
-    } catch (signInError) {
-      setError(authError(signInError));
-      throw signInError;
-    }
-  }, []);
-
-  const signInWithGoogle = useCallback(async () => {
-    setError(null);
-    try {
-      await signInWithPopup(auth, new GoogleAuthProvider());
-    } catch (signInError) {
-      setError(authError(signInError));
-      throw signInError;
+      setAdminProfile(null);
+      setIdToken(null);
+      if (err instanceof ApiHttpError && err.status === 401) {
+        setStatus('signed-out');
+      } else {
+        setStatus('denied');
+      }
+      setError(authError(err));
+      return false;
     }
   }, []);
 
@@ -108,19 +124,82 @@ export function AuthProvider({ children }: { children: ReactNode }): React.JSX.E
     setUser(null);
     setIsAdmin(false);
     setAdmin(null);
+    setAdminProfile(null);
+    setIdToken(null);
+    setError(null);
     setStatus('signed-out');
   }, []);
 
-  const value = useMemo<AuthContextValue>(() => ({
-    status,
-    email: user?.email ?? user?.phoneNumber ?? '',
-    isAdmin,
-    admin,
-    error,
-    signIn,
-    signInWithGoogle,
-    signOut: signOutUser,
-  }), [status, user, isAdmin, admin, error, signIn, signInWithGoogle, signOutUser]);
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      void signOutUser();
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [signOutUser]);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (current) => {
+      setUser(current);
+      if (current) {
+        setStatus('loading');
+      }
+      void verifyUser(current);
+    });
+    return () => unsubscribe();
+  }, [verifyUser]);
+
+  const signIn = useCallback(async (emailInput: string, password: string) => {
+    setError(null);
+    setStatus('loading');
+    try {
+      const cred = await signInWithEmailAndPassword(auth, emailInput.trim(), password);
+      const allowed = await verifyUser(cred.user);
+      if (!allowed) {
+        throw new Error('Access denied: This account is not an authorized administrator.');
+      }
+    } catch (signInError) {
+      const msg = authError(signInError);
+      setError(msg);
+      throw signInError;
+    }
+  }, [verifyUser]);
+
+  const signInWithGoogle = useCallback(async () => {
+    setError(null);
+    setStatus('loading');
+    try {
+      const cred = await signInWithPopup(auth, new GoogleAuthProvider());
+      const allowed = await verifyUser(cred.user);
+      if (!allowed) {
+        throw new Error('Access denied: This account is not an authorized administrator.');
+      }
+    } catch (signInError) {
+      const msg = authError(signInError);
+      setError(msg);
+      throw signInError;
+    }
+  }, [verifyUser]);
+
+  const email = useMemo(
+    () => adminProfile?.email ?? user?.email ?? user?.phoneNumber ?? '',
+    [adminProfile?.email, user?.email, user?.phoneNumber],
+  );
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      status,
+      email,
+      isAdmin,
+      admin,
+      adminProfile,
+      idToken,
+      error,
+      signIn,
+      signInWithGoogle,
+      signOut: signOutUser,
+    }),
+    [status, email, isAdmin, admin, adminProfile, idToken, error, signIn, signInWithGoogle, signOutUser],
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

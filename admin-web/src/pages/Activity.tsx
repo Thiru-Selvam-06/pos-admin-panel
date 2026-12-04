@@ -1,43 +1,124 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useAuditLogs } from '../data/useAdminData';
+import type { AuditLog } from '../types/api';
 import { formatDate } from '../lib/format';
+import { AUDIT_ACTION_OPTIONS, formatAuditAction } from '../lib/audit-labels';
 import { reportingTimeZone } from '../lib/firebase';
-import { Badge, EmptyState, ErrorState, LoadingRows, Notice, SearchInput } from '../components/ui';
-
-const ACTION_TYPES = [
-  'ALL', 'SUBSCRIPTION_CREATED', 'SUBSCRIPTION_CLAIMED', 'SUBSCRIPTION_BUSINESS_LINKED',
-  'SUBSCRIPTION_RENEWED', 'SUBSCRIPTION_EXTENDED', 'SUBSCRIPTION_PLAN_CHANGED',
-  'SUBSCRIPTION_SUSPENDED', 'SUBSCRIPTION_REACTIVATED', 'SUBSCRIPTION_CANCELLED',
-  'SUBSCRIPTION_UPDATED', 'PAYMENT_RECORDED', 'PAYMENT_CORRECTED',
-] as const;
+import { Badge, EnhancedPagination, ErrorState, LoadingRows, Notice, SortableTable, type Column } from '../components/ui';
+import { FilterPanel, useFilters, type Filter } from '../components/FilterPanel';
 
 const PAGE_SIZE = 25;
 
 export function Activity(): React.JSX.Element {
-  const [search, setSearch] = useState('');
-  const [actionFilter, setActionFilter] = useState<string>('ALL');
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [page, setPage] = useState(0);
+  const [cursorStack, setCursorStack] = useState<(string | undefined)[]>([undefined]);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [viewMode, setViewMode] = useState<'table' | 'timeline'>('table');
 
-  const activity = useAuditLogs({
-    pageSize: PAGE_SIZE,
-    cursor: cursor ?? undefined,
-    action: actionFilter !== 'ALL' ? actionFilter : undefined,
-    actor: search || undefined,
+  const filterConfig: Filter[] = [
+    { key: 'search', label: 'Search', type: 'text', placeholder: 'Action, admin, or resource ID' },
+    {
+      key: 'action',
+      label: 'Action',
+      type: 'select',
+      options: [{ value: 'ALL', label: 'All actions' }, ...AUDIT_ACTION_OPTIONS],
+    },
+    { key: 'actor', label: 'Actor', type: 'text', placeholder: 'Filter by admin email' },
+    { key: 'date', label: 'Date', type: 'daterange' },
+  ];
+
+  const { values: filterValues, setFilter, clearFilters } = useFilters({
+    search: '',
+    action: 'ALL',
+    actor: '',
+    date: { start: '', end: '' },
   });
 
-  let items = activity.data?.logs ?? [];
-  if (search) {
-    const searchLower = search.toLowerCase();
-    items = items.filter(item =>
-      String(item.action || '').toLowerCase().includes(searchLower) ||
-      String(item.actor || '').toLowerCase().includes(searchLower) ||
-      String(item.target || '').toLowerCase().includes(searchLower)
-    );
-  }
+  const columns: Column<AuditLog>[] = [
+    {
+      key: 'action',
+      label: 'ACTION',
+      sortable: true,
+      render: (row) => <Badge value={row.action} label={formatAuditAction(row.action)} />,
+    },
+    {
+      key: 'resourceId',
+      label: 'TARGET',
+      sortable: true,
+      render: (row) => (
+        <div>
+          <strong>{row.resourceType}</strong>
+          <div><small className="muted">{row.resourceId}</small></div>
+        </div>
+      ),
+    },
+    { key: 'adminEmail', label: 'ADMINISTRATOR', sortable: true },
+    {
+      key: 'timestamp',
+      label: 'DATE & TIME',
+      sortable: true,
+      render: (row) => formatDate(new Date(row.timestamp).getTime(), reportingTimeZone),
+    },
+  ];
 
-  const paginatedItems = items.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-  const hasMore = activity.data?.nextCursor != null;
+  const activity = useAuditLogs({
+    limit: PAGE_SIZE,
+    cursor: cursorStack[pageIndex],
+    action: filterValues.action !== 'ALL' ? String(filterValues.action) : undefined,
+  });
+
+  const items = activity.data?.logs ?? [];
+
+  const filteredItems = useMemo(() => {
+    let result = items;
+
+    if (filterValues.search) {
+      const searchLower = String(filterValues.search).toLowerCase();
+      result = result.filter(
+        (item) =>
+          item.action.toLowerCase().includes(searchLower) ||
+          formatAuditAction(item.action).toLowerCase().includes(searchLower) ||
+          item.adminEmail.toLowerCase().includes(searchLower) ||
+          item.resourceId.toLowerCase().includes(searchLower),
+      );
+    }
+
+    if (filterValues.actor) {
+      const actorLower = String(filterValues.actor).toLowerCase();
+      result = result.filter((item) => item.adminEmail.toLowerCase().includes(actorLower));
+    }
+
+    if (filterValues.date) {
+      if (filterValues.date.start) {
+        const start = new Date(filterValues.date.start).getTime();
+        result = result.filter((item) => new Date(item.timestamp).getTime() >= start);
+      }
+      if (filterValues.date.end) {
+        const end = new Date(filterValues.date.end).getTime() + 86_400_000;
+        result = result.filter((item) => new Date(item.timestamp).getTime() <= end);
+      }
+    }
+
+    return result;
+  }, [items, filterValues]);
+
+  const groupedLogs = useMemo(() => {
+    const groups: Record<string, AuditLog[]> = {};
+    for (const log of filteredItems) {
+      const date = new Date(log.timestamp).toLocaleDateString(undefined, {
+        weekday: 'long',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      });
+      if (!groups[date]) groups[date] = [];
+      groups[date].push(log);
+    }
+    return groups;
+  }, [filteredItems]);
+
+  const hasMore = Boolean(activity.data?.hasMore && activity.data?.cursor);
+  const currentPage = pageIndex + 1;
+  const totalPages = hasMore ? currentPage + 1 : currentPage;
 
   return (
     <section className="page active">
@@ -45,63 +126,134 @@ export function Activity(): React.JSX.Element {
         <div>
           <div className="eyebrow">ADMINISTRATION</div>
           <h1>Activity</h1>
-          <p>Review important actions performed by administrators.</p>
+          <p>Review actions performed by administrators in table or timeline view.</p>
+        </div>
+        <div className="heading-actions">
+          <div className="view-toggle" role="group" aria-label="View mode">
+            <button
+              type="button"
+              className={`view-toggle-btn ${viewMode === 'table' ? 'active' : ''}`}
+              onClick={() => setViewMode('table')}
+              aria-label="Table view"
+            >
+              Table
+            </button>
+            <button
+              type="button"
+              className={`view-toggle-btn ${viewMode === 'timeline' ? 'active' : ''}`}
+              onClick={() => setViewMode('timeline')}
+              aria-label="Timeline view"
+            >
+              Timeline
+            </button>
+          </div>
         </div>
       </div>
 
       <article className="panel list-panel activity-panel">
-        <div className="list-toolbar">
-          <SearchInput value={search} onChange={(value) => { setSearch(value); setPage(0); setCursor(null); }} placeholder="Search action, admin or target" />
-          <div className="toolbar-actions">
-            <select value={actionFilter} onChange={(event) => { setActionFilter(event.target.value); setPage(0); setCursor(null); }} aria-label="Action filter" className="button button-secondary">
-              <option value="ALL">All actions</option>
-              {ACTION_TYPES.filter((action) => action !== 'ALL').map((action) => (
-                <option key={action} value={action}>{action.replaceAll('_', ' ')}</option>
-              ))}
-            </select>
-          </div>
+        <div className="activity-toolbar">
+          <FilterPanel
+            filters={filterConfig}
+            values={filterValues}
+            onChange={(key, val) => {
+              setPageIndex(0);
+              setCursorStack([undefined]);
+              setFilter(key, val);
+            }}
+            onClear={() => {
+              setPageIndex(0);
+              setCursorStack([undefined]);
+              clearFilters();
+            }}
+          />
         </div>
 
-        <div className="table-wrap">
-          {activity.loading ? (
-            <LoadingRows count={5} />
-          ) : activity.error ? (
-            <ErrorState message={activity.error} onRetry={activity.reload} />
-          ) : paginatedItems.length ? (
-            <table>
-              <thead>
-                <tr><th>ACTION</th><th>TARGET</th><th>ADMINISTRATOR</th><th>DATE & TIME</th></tr>
-              </thead>
-              <tbody>
-                {paginatedItems.map((row) => (
-                  <tr key={row.logId}>
-                    <td><Badge value={String(row.action ?? '—')} /></td>
-                    <td>
-                      <div><strong>{String(row.target ?? '—')}</strong></div>
-                      <small className="muted">{String(row.requestId ?? 'audit log')}</small>
-                    </td>
-                    <td>{String(row.actor ?? '—')}</td>
-                    <td>{formatDate(new Date(row.createdAt).getTime(), reportingTimeZone)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <EmptyState title="No activity recorded" message="Administrative actions will appear here." />
-          )}
-        </div>
-
-        <div className="table-footer">
-          <span>Showing <b>{paginatedItems.length}</b> activity records</span>
-          <div>
-            <button onClick={() => setPage((current) => Math.max(0, current - 1))} disabled={page === 0 || !cursor} aria-label="Previous page">←</button>
-            <button onClick={() => { setPage((current) => current + 1); setCursor(activity.data?.nextCursor ?? null); }} disabled={!hasMore} aria-label="Next page">→</button>
+        {viewMode === 'table' ? (
+          <div className="table-wrap">
+            {activity.loading ? (
+              <LoadingRows count={5} />
+            ) : activity.error ? (
+              <ErrorState message={activity.error} onRetry={activity.reload} />
+            ) : (
+              <SortableTable
+                columns={columns}
+                data={filteredItems}
+                keyExtractor={(row) => row.id}
+                emptyMessage="Administrative actions will appear here."
+              />
+            )}
           </div>
-        </div>
+        ) : (
+          <div className="timeline-view">
+            {activity.loading ? (
+              <LoadingRows count={5} />
+            ) : activity.error ? (
+              <ErrorState message={activity.error} onRetry={activity.reload} />
+            ) : Object.keys(groupedLogs).length > 0 ? (
+              Object.entries(groupedLogs).map(([date, logsForDay]) => (
+                <div key={date} className="timeline-day">
+                  <div className="timeline-day-header">
+                    <span className="timeline-day-marker" />
+                    <h3 className="timeline-day-title">{date}</h3>
+                    <span className="timeline-day-count">
+                      {logsForDay.length} action{logsForDay.length !== 1 ? 's' : ''}
+                    </span>
+                  </div>
+                  <div className="timeline-items">
+                    {logsForDay.map((log) => (
+                      <div key={log.id} className="timeline-item">
+                        <div className="timeline-item-time">
+                          {formatDate(new Date(log.timestamp).getTime(), reportingTimeZone)}
+                        </div>
+                        <div className="timeline-item-content">
+                          <div className="timeline-item-details">
+                            <div className="timeline-item-action">
+                              <strong>{formatAuditAction(log.action)}</strong>{' '}
+                              <span className="timeline-item-actor">by {log.adminEmail}</span>
+                            </div>
+                            <div className="timeline-item-target">
+                              <span className="timeline-item-target-label">
+                                {log.resourceType}: {log.resourceId}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="table-empty">
+                <strong>No activity recorded</strong>
+                <span>Administrative actions will appear here.</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        <EnhancedPagination
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={pageIndex * PAGE_SIZE + filteredItems.length}
+          itemsPerPage={PAGE_SIZE}
+          showPageInput={false}
+          onPageChange={(nextPage) => {
+            const nextIdx = nextPage - 1;
+            if (nextIdx < pageIndex && nextIdx >= 0) {
+              setPageIndex(nextIdx);
+            } else if (nextIdx > pageIndex && hasMore && activity.data?.cursor) {
+              const nextStack = cursorStack.slice(0, pageIndex + 1);
+              nextStack.push(activity.data.cursor);
+              setCursorStack(nextStack);
+              setPageIndex(nextIdx);
+            }
+          }}
+        />
       </article>
 
       <Notice>
-        Administrative actions are written by trusted backend functions. Activity history must not be editable from the browser.
+        Administrative actions are written by trusted backend functions and cannot be edited from the browser.
       </Notice>
     </section>
   );

@@ -4,7 +4,8 @@ import {
   signOut, 
   onAuthStateChanged, 
   User,
-  getAuth
+  getAuth,
+  connectAuthEmulator
 } from 'firebase/auth';
 import { initializeApp, getApps } from 'firebase/app';
 
@@ -24,7 +25,7 @@ const auth = getAuth(app);
 
 // Connect to emulator if configured
 if (import.meta.env.VITE_USE_EMULATOR === 'true' && import.meta.env.VITE_AUTH_EMULATOR_URL) {
-  auth.useEmulator(import.meta.env.VITE_AUTH_EMULATOR_URL);
+  connectAuthEmulator(auth, import.meta.env.VITE_AUTH_EMULATOR_URL);
 }
 
 interface AdminUser {

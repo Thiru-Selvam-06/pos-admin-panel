@@ -9,12 +9,12 @@ test.describe('Authentication', () => {
   test('should login with valid credentials', async ({ page }) => {
     await page.goto('/');
 
-    // Fill login form
-    await page.fill('input[type="email"]', TEST_USERS.superAdmin.email);
-    await page.fill('input[type="password"]', TEST_USERS.superAdmin.password);
+    // Fill login form - use data-testid for reliability
+    await page.fill('[data-testid="login-email"]', TEST_USERS.superAdmin.email);
+    await page.fill('[data-testid="login-password"]', TEST_USERS.superAdmin.password);
     
     // Submit
-    await page.click('button[type="submit"]');
+    await page.click('[data-testid="login-submit"]');
 
     // Should redirect to dashboard
     await expect(page).toHaveURL(/dashboard/);
@@ -26,10 +26,10 @@ test.describe('Authentication', () => {
   test('should reject invalid credentials', async ({ page }) => {
     await page.goto('/');
 
-    await page.fill('input[type="email"]', 'invalid@test.com');
-    await page.fill('input[type="password"]', 'wrongpassword');
+    await page.fill('[data-testid="login-email"]', 'invalid@test.com');
+    await page.fill('[data-testid="login-password"]', 'wrongpassword');
     
-    await page.click('button[type="submit"]');
+    await page.click('[data-testid="login-submit"]');
 
     // Should show error message
     await expect(page.locator('[role="alert"]')).toBeVisible();

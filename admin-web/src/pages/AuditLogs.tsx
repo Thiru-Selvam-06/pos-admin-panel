@@ -1,59 +1,108 @@
-import { useCallback, useState } from 'react';
-import { useAuditLogs } from '../data/useAdminData';
-import { apiClient } from '../lib/api-client';
+import { useMemo, useState } from 'react';
+import { useAuditLogs, useDeleteAuditLogs } from '../data/useAdminData';
+import type { AuditLog } from '../types/api';
 import { formatDate } from '../lib/format';
+import { AUDIT_ACTION_OPTIONS, formatAuditAction } from '../lib/audit-labels';
 import { reportingTimeZone } from '../lib/firebase';
-import { Badge, EmptyState, ErrorState, LoadingRows, SearchInput, Modal } from '../components/ui';
+import {
+  Badge,
+  EmptyState,
+  EnhancedPagination,
+  ErrorState,
+  LoadingRows,
+  Modal,
+  Notice,
+} from '../components/ui';
 import { CapabilityGate } from '../components/CapabilityGate';
-import { CAPABILITIES } from '@pos-admin/shared';
+import { useToast } from '../components/Toast';
+
+const PAGE_SIZE = 50;
+
+const RESOURCE_TYPES = [
+  'ALL',
+  'business',
+  'account',
+  'subscription',
+  'payment',
+  'admin',
+  'plan',
+  'config',
+  'ticket',
+  'migration',
+  'audit_log',
+] as const;
 
 export function AuditLogs(): React.JSX.Element {
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [page, setPage] = useState(0);
-  const [search, setSearch] = useState('');
-  const [actionFilter, setActionFilter] = useState<string>('');
-  const [actorFilter, setActorFilter] = useState<string>('');
-  const [deletingOld, setDeletingOld] = useState(false);
-  const pageSize = 25;
+  const [cursorStack, setCursorStack] = useState<(string | undefined)[]>([undefined]);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [actionFilter, setActionFilter] = useState('ALL');
+  const [actorFilter, setActorFilter] = useState('');
+  const [resourceTypeFilter, setResourceTypeFilter] = useState('ALL');
+  const [resourceIdFilter, setResourceIdFilter] = useState('');
+  const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
+  const [archiving, setArchiving] = useState(false);
+  const [archiveBefore, setArchiveBefore] = useState('');
+  const [archiveLimit, setArchiveLimit] = useState('100');
+
+  const deleteAuditLogs = useDeleteAuditLogs();
+  const toast = useToast();
+
+  const trimmedActor = actorFilter.trim();
+  const actorQueryParam = trimmedActor && !trimmedActor.includes('@') ? trimmedActor : undefined;
 
   const logs = useAuditLogs({
-    pageSize,
-    cursor: cursor ?? undefined,
-    action: actionFilter || undefined,
-    actor: actorFilter || undefined,
+    limit: PAGE_SIZE,
+    cursor: cursorStack[pageIndex],
+    action: actionFilter !== 'ALL' ? actionFilter : undefined,
+    actor: actorQueryParam,
+    resourceType: resourceTypeFilter !== 'ALL' ? resourceTypeFilter : undefined,
+    resourceId: resourceIdFilter.trim() || undefined,
   });
 
   const items = logs.data?.logs ?? [];
-  const hasMore = logs.data?.nextCursor != null;
+  const hasMore = Boolean(logs.data?.hasMore && logs.data?.cursor);
 
-  let filteredItems = items;
-  if (search) {
-    const searchLower = search.toLowerCase();
-    filteredItems = items.filter(l =>
-      String(l.action || '').toLowerCase().includes(searchLower) ||
-      String(l.actor || '').toLowerCase().includes(searchLower) ||
-      String(l.target || '').toLowerCase().includes(searchLower)
+  const filteredItems = useMemo(() => {
+    if (!trimmedActor) return items;
+    const lower = trimmedActor.toLowerCase();
+    return items.filter(
+      (log) =>
+        log.adminEmail.toLowerCase().includes(lower) ||
+        log.adminUid.toLowerCase().includes(lower),
     );
-  }
+  }, [items, trimmedActor]);
 
-  const handleSearch = useCallback((value: string) => {
-    setSearch(value);
-    setPage(0);
-    setCursor(null);
-  }, []);
+  const resetPaging = () => {
+    setPageIndex(0);
+    setCursorStack([undefined]);
+  };
 
-  const handleDeleteOld = async (before: string, limit: number) => {
+  const clearAllFilters = () => {
+    setActionFilter('ALL');
+    setActorFilter('');
+    setResourceTypeFilter('ALL');
+    setResourceIdFilter('');
+    resetPaging();
+  };
+
+  const handleArchiveSubmit = async () => {
+    if (!archiveBefore) {
+      toast.warning('Select a cutoff date and time');
+      return;
+    }
+    const limit = Number(archiveLimit) || 100;
     try {
-      const result = await apiClient.deleteAuditLogs(before, limit);
-      setDeletingOld(false);
+      const result = await deleteAuditLogs.mutate(new Date(archiveBefore).toISOString(), limit);
+      toast.success(`Deleted ${result.deleted} audit logs${result.hasMore ? ' (more remain)' : ''}`);
+      setArchiving(false);
       logs.reload();
-      alert(`Deleted ${result.deleted} audit logs${result.hasMore ? ' (more remain)' : ''}.`);
-    } catch (error) {
-      setDeletingOld(false);
-      const err = error as Error;
-      alert(err.message || 'Failed to delete audit logs');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to archive audit logs');
     }
   };
+
+  const currentPage = pageIndex + 1;
+  const totalPages = hasMore ? currentPage + 1 : currentPage;
 
   return (
     <section className="page active">
@@ -61,11 +110,11 @@ export function AuditLogs(): React.JSX.Element {
         <div>
           <div className="eyebrow">AUDIT</div>
           <h1>Audit Logs</h1>
-          <p>Review and archive administrator audit log entries.</p>
+          <p>Inspect immutable administrator actions with before/after state snapshots.</p>
         </div>
         <div className="heading-actions">
-          <CapabilityGate capability={CAPABILITIES.AUDIT_DELETE}>
-            <button className="button button-secondary" onClick={() => setDeletingOld(true)} disabled={deletingOld}>
+          <CapabilityGate capability="audit.delete">
+            <button className="button button-secondary" onClick={() => setArchiving(true)}>
               Archive old logs
             </button>
           </CapabilityGate>
@@ -75,18 +124,73 @@ export function AuditLogs(): React.JSX.Element {
       {logs.error ? <ErrorState message={logs.error} onRetry={logs.reload} /> : null}
 
       <article className="panel list-panel">
-        <div className="list-toolbar">
-          <SearchInput value={search} onChange={handleSearch} placeholder="Search action, actor or target" />
-          <div className="toolbar-actions">
-            <div className="form-field inline">
-              <label>Action</label>
-              <input value={actionFilter} onChange={(e) => { setActionFilter(e.target.value); setPage(0); setCursor(null); }} placeholder="Filter by action" />
-            </div>
-            <div className="form-field inline">
-              <label>Actor</label>
-              <input value={actorFilter} onChange={(e) => { setActorFilter(e.target.value); setPage(0); setCursor(null); }} placeholder="Filter by actor" />
-            </div>
+        <div className="list-toolbar" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
+          <div className="form-field inline">
+            <label htmlFor="audit-action-filter">Action</label>
+            <select
+              id="audit-action-filter"
+              value={actionFilter}
+              onChange={(e) => {
+                setActionFilter(e.target.value);
+                resetPaging();
+              }}
+            >
+              <option value="ALL">All actions</option>
+              {AUDIT_ACTION_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
           </div>
+
+          <div className="form-field inline">
+            <label htmlFor="audit-actor-filter">Actor (Email or UID)</label>
+            <input
+              id="audit-actor-filter"
+              value={actorFilter}
+              onChange={(e) => {
+                setActorFilter(e.target.value);
+                resetPaging();
+              }}
+              placeholder="admin@example.com"
+            />
+          </div>
+
+          <div className="form-field inline">
+            <label htmlFor="audit-resource-type-filter">Resource Type</label>
+            <select
+              id="audit-resource-type-filter"
+              value={resourceTypeFilter}
+              onChange={(e) => {
+                setResourceTypeFilter(e.target.value);
+                resetPaging();
+              }}
+            >
+              {RESOURCE_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {type === 'ALL' ? 'All types' : type}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="form-field inline">
+            <label htmlFor="audit-resource-id-filter">Resource ID</label>
+            <input
+              id="audit-resource-id-filter"
+              value={resourceIdFilter}
+              onChange={(e) => {
+                setResourceIdFilter(e.target.value);
+                resetPaging();
+              }}
+              placeholder="Exact resource ID"
+            />
+          </div>
+
+          <button className="button button-secondary" onClick={clearAllFilters}>
+            Clear filters
+          </button>
         </div>
 
         <div className="table-wrap">
@@ -94,52 +198,179 @@ export function AuditLogs(): React.JSX.Element {
             <LoadingRows count={5} />
           ) : logs.error ? (
             <ErrorState message={logs.error} onRetry={logs.reload} />
-          ) : filteredItems.length ? (
+          ) : filteredItems.length > 0 ? (
             <table>
               <thead>
-                <tr><th>LOG ID</th><th>ACTOR</th><th>ACTION</th><th>TARGET</th><th>DATE & TIME</th><th>REQUEST ID</th></tr>
+                <tr>
+                  <th>TIMESTAMP</th>
+                  <th>ADMIN EMAIL</th>
+                  <th>ACTION</th>
+                  <th>RESOURCE TYPE</th>
+                  <th>RESOURCE ID</th>
+                  <th>DETAILS</th>
+                </tr>
               </thead>
               <tbody>
                 {filteredItems.map((row) => (
-                  <tr key={row.logId}>
-                    <td><code className="payment-id">{row.logId}</code></td>
-                    <td>{row.actor}</td>
-                    <td><Badge value={row.action} /></td>
-                    <td>{row.target}</td>
-                    <td>{formatDate(new Date(row.createdAt).getTime(), reportingTimeZone)}</td>
-                    <td><code className="payment-id" style={{ fontSize: '0.85rem' }}>{row.requestId}</code></td>
+                  <tr key={row.id}>
+                    <td>{formatDate(new Date(row.timestamp).getTime(), reportingTimeZone)}</td>
+                    <td>
+                      <div>{row.adminEmail}</div>
+                      <small className="muted">{row.adminUid}</small>
+                    </td>
+                    <td><Badge value={row.action} label={formatAuditAction(row.action)} /></td>
+                    <td><Badge value={row.resourceType} /></td>
+                    <td><code className="payment-id">{row.resourceId}</code></td>
+                    <td>
+                      <button className="text-action" onClick={() => setSelectedLog(row)}>
+                        View diff
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           ) : (
-            <EmptyState title="No audit logs found" message="Audit entries will appear here." />
+            <EmptyState
+              title="No audit logs found"
+              message="Try adjusting your filters or perform an administrative action."
+            />
           )}
         </div>
 
-        <div className="table-footer">
-          <span>Showing <b>{filteredItems.length}</b> of <b>{items.length}</b> audit logs</span>
-          <div>
-            <button onClick={() => setPage((current) => Math.max(0, current - 1))} disabled={page === 0 || !cursor} aria-label="Previous page">←</button>
-            <button onClick={() => { setPage((current) => current + 1); setCursor(logs.data?.nextCursor ?? null); }} disabled={!hasMore} aria-label="Next page">→</button>
-          </div>
-        </div>
+        <EnhancedPagination
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={pageIndex * PAGE_SIZE + filteredItems.length}
+          itemsPerPage={PAGE_SIZE}
+          showPageInput={false}
+          onPageChange={(nextPage) => {
+            const nextIdx = nextPage - 1;
+            if (nextIdx < pageIndex && nextIdx >= 0) {
+              setPageIndex(nextIdx);
+            } else if (nextIdx > pageIndex && hasMore && logs.data?.cursor) {
+              const nextStack = cursorStack.slice(0, pageIndex + 1);
+              nextStack.push(logs.data.cursor);
+              setCursorStack(nextStack);
+              setPageIndex(nextIdx);
+            }
+          }}
+        />
       </article>
 
-      {deletingOld ? (
-        <Modal title="Archive old audit logs" subtitle="Permanently delete audit logs before a cutoff date." onClose={() => setDeletingOld(false)}
-          footer={<>
-            <button className="button button-secondary" onClick={() => setDeletingOld(false)} disabled={deletingOld}>Cancel</button>
-            <button className="button button-primary button-danger" onClick={() => {
-              const before = (document.getElementById('archive-before') as HTMLInputElement).value;
-              const limit = Number((document.getElementById('archive-limit') as HTMLInputElement).value);
-              if (!before || !limit) { alert('Fill all fields'); return; }
-              void handleDeleteOld(before, limit);
-            }} disabled={deletingOld}>Delete</button>
-          </>}>
+      <Notice>
+        Audit logs are written server-side on every mutation and cannot be edited or deleted from the console.
+      </Notice>
+
+      {selectedLog ? (
+        <Modal
+          title="Audit log details"
+          subtitle={`${selectedLog.action} · ${selectedLog.resourceType}:${selectedLog.resourceId}`}
+          onClose={() => setSelectedLog(null)}
+          footer={
+            <button className="button button-primary" onClick={() => setSelectedLog(null)}>
+              Close
+            </button>
+          }
+        >
           <div className="form-grid">
-            <div className="form-field"><label>Delete logs before <b>*</b></label><input type="datetime-local" id="archive-before" /></div>
-            <div className="form-field"><label>Maximum to delete <b>*</b></label><input type="number" value={500} min="1" max="500" id="archive-limit" /></div>
+            <div className="form-field">
+              <label>Log ID</label>
+              <code className="payment-id">{selectedLog.id}</code>
+            </div>
+            <div className="form-field">
+              <label>Timestamp</label>
+              <span>{formatDate(new Date(selectedLog.timestamp).getTime(), reportingTimeZone)}</span>
+            </div>
+            <div className="form-field">
+              <label>Admin Email</label>
+              <strong>{selectedLog.adminEmail}</strong>
+            </div>
+            <div className="form-field">
+              <label>Admin UID</label>
+              <code>{selectedLog.adminUid}</code>
+            </div>
+            <div className="form-field">
+              <label>Action</label>
+              <span><Badge value={selectedLog.action} label={formatAuditAction(selectedLog.action)} /></span>
+            </div>
+            <div className="form-field">
+              <label>Resource</label>
+              <span>{selectedLog.resourceType} / <code>{selectedLog.resourceId}</code></span>
+            </div>
+
+            {selectedLog.metadata ? (
+              <div className="form-field full">
+                <label>Metadata</label>
+                <pre className="json-diff-block">
+                  {JSON.stringify(selectedLog.metadata, null, 2)}
+                </pre>
+              </div>
+            ) : null}
+
+            <div className="form-field">
+              <label>Before</label>
+              <pre className="json-diff-block">
+                {selectedLog.before !== undefined
+                  ? JSON.stringify(selectedLog.before, null, 2)
+                  : '— (none)'}
+              </pre>
+            </div>
+
+            <div className="form-field">
+              <label>After</label>
+              <pre className="json-diff-block">
+                {selectedLog.after !== undefined
+                  ? JSON.stringify(selectedLog.after, null, 2)
+                  : '— (none)'}
+              </pre>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
+
+      {archiving ? (
+        <Modal
+          title="Archive old audit logs"
+          subtitle="Super Admin only — deletion itself is recorded in the audit log."
+          onClose={() => setArchiving(false)}
+          footer={
+            <>
+              <button className="button button-secondary" onClick={() => setArchiving(false)}>
+                Cancel
+              </button>
+              <button
+                className="button button-danger"
+                onClick={() => void handleArchiveSubmit()}
+                disabled={deleteAuditLogs.loading}
+              >
+                {deleteAuditLogs.loading ? 'Deleting…' : 'Delete logs'}
+              </button>
+            </>
+          }
+        >
+          <div className="form-grid">
+            <div className="form-field full">
+              <label htmlFor="archive-before">Delete logs before <b>*</b></label>
+              <input
+                id="archive-before"
+                type="datetime-local"
+                value={archiveBefore}
+                onChange={(e) => setArchiveBefore(e.target.value)}
+                required
+              />
+            </div>
+            <div className="form-field full">
+              <label htmlFor="archive-limit">Batch limit (1–500) <b>*</b></label>
+              <input
+                id="archive-limit"
+                type="number"
+                min="1"
+                max="500"
+                value={archiveLimit}
+                onChange={(e) => setArchiveLimit(e.target.value)}
+              />
+            </div>
           </div>
         </Modal>
       ) : null}

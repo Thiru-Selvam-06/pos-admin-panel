@@ -92,11 +92,13 @@ For each criterion below, provide evidence of compliance or document what needs 
     - Evidence: Check configuration is environment-based, not hardcoded
     - Review: Wrangler.toml, Firebase config, environment variables
 
-### Android App Only (SKIP):
-- ~~Ticket verification offline for 72 hours~~
-- ~~FROZEN blocks new records (POS feature)~~
-- ~~Clock rollback detection (device-side)~~
-- ~~Only owner + 20 members can request ticket~~
+### Android App Criteria (OUT OF SCOPE per scope.md):
+- Ticket verification offline for 72 hours - SKIP (no Android app)
+- FROZEN blocks new records - SKIP (POS feature, no Android app)
+- Clock rollback detection - SKIP (device-side, no Android app)
+- Only owner + 20 members can request ticket - SKIP (no Android app)
+
+**Note:** Per `scope.md` (2 Dec 2026), we only build the admin panel website. Android POS app is out of scope.
 
 ## Documentation Format
 

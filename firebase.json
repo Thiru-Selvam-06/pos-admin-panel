@@ -1,9 +1,28 @@
 {
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log"
+      ],
+      "predeploy": [
+        "npm --prefix \"$RESOURCE_DIR\" run build"
+      ]
+    }
+  ],
   "firestore": [
     {
       "database": "(default)",
       "rules": "firestore.rules",
       "indexes": "firestore.indexes.json"
+    },
+    {
+      "database": "pos-control",
+      "rules": "firestore.pos-control.rules"
     }
   ],
   "storage": {
@@ -12,6 +31,17 @@
   "hosting": {
     "public": "admin-web/dist",
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "Cross-Origin-Opener-Policy",
+            "value": "same-origin-allow-popups"
+          }
+        ]
+      }
+    ],
     "rewrites": [{ "source": "**", "destination": "/index.html" }]
   },
   "emulators": {
@@ -21,6 +51,7 @@
       "port": 8080
     },
     "hosting": { "port": 5000 },
-    "ui": { "enabled": true, "port": 4000 }
+    "ui": { "enabled": true, "port": 4000 },
+    "functions": { "port": 5001 }
   }
 }

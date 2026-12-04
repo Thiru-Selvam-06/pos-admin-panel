@@ -2,12 +2,15 @@
 
 ## What This Does
 
-Completes the POS Admin Panel verification by running 4 tasks through OpenCode sub-agents:
+Completes the POS Admin Panel **website** verification by running 5 tasks through OpenCode sub-agents:
 
-1. **Endpoint Audit** - Resolve 24 vs 27/28 endpoint count discrepancy
-2. **E2E Tests** - Fix and run Playwright tests
+0. **Scope Verification** - Verify scope.md compliance (admin panel only, no Android)
+1. **Endpoint Audit** - Resolve 24 vs 27/28 endpoint count + verify 30 required
+2. **E2E Tests** - Fix and run Playwright tests for all 11 screens
 3. **Worker CPU** - Deploy and measure performance (<8ms requirement)
 4. **Acceptance Criteria** - Verify all 15 blueprint requirements
+
+**Per scope.md (2 Dec 2026):** Admin panel website ONLY. No Android POS app work.
 
 ## Prerequisites
 
@@ -28,7 +31,10 @@ cd c:\Users\user\Desktop\source\tasks
 ```bash
 cd c:\Users\user\Desktop\source
 
-# Queue all tasks
+# IMPORTANT: Run Task 0 first to verify scope
+opencode run tasks/task-0-scope-verification.md
+
+# Then queue remaining tasks
 opencode run tasks/task-1-endpoint-audit.md
 opencode run tasks/task-2-e2e-tests.md
 opencode run tasks/task-3-worker-cpu-measurement.md
@@ -60,12 +66,13 @@ OpenCode sub-agents will:
 
 ## Expected Timeline
 
+- **Task 0** (Scope Verification): ~20 minutes
 - **Task 1** (Endpoint Audit): ~15 minutes
 - **Task 2** (E2E Tests): ~30 minutes
 - **Task 3** (Worker CPU): ~45 minutes (includes deployment)
 - **Task 4** (Acceptance): ~60 minutes (most comprehensive)
 
-**Total**: ~2.5 hours for complete verification
+**Total**: ~2.5-3 hours for complete verification
 
 ## Results Location
 
@@ -106,7 +113,13 @@ pip install opencode-cli
 
 - **Repository**: https://github.com/Thiru-Selvam-06/pos-admin-panel
 - **Blueprint**: MASTER_BLUEPRINT_FINAL.md V4.2
-- **Scope**: Web Admin Panel Only (Android handled separately)
+- **Scope (2 Dec 2026)**: `scope.md` - Admin Panel Website ONLY
+  - ✅ Admin web (React + TypeScript)
+  - ✅ API (Cloudflare Worker)
+  - ✅ Control data (Firebase pos-control project)
+  - ❌ Android POS app (out of scope)
+  - ❌ android-kit (out of scope)
+  - ❌ functions/ folder (deleted, out of scope)
 - **Tech Stack**: React, TypeScript, Cloudflare Workers, Firebase Auth, Firestore
 - **Target**: $0/month free tier (Workers Free + Firebase Spark)
 

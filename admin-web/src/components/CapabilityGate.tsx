@@ -7,8 +7,7 @@ interface CapabilityGateProps {
 }
 
 /**
- * Only renders children if the current admin has the required capability.
- * Use this to conditionally show/hide UI elements based on permissions.
+ * Only renders children if the current admin has the required capability (or wildcard '*').
  */
 export function CapabilityGate({ capability, children, fallback = null }: CapabilityGateProps): React.JSX.Element | null {
   const { admin } = useAuth();
@@ -17,7 +16,8 @@ export function CapabilityGate({ capability, children, fallback = null }: Capabi
     return fallback as React.JSX.Element | null;
   }
 
-  const hasCapability = admin.capabilities.includes(capability);
+  const hasCapability =
+    admin.capabilities.includes('*') || admin.capabilities.includes(capability);
 
   return hasCapability ? (children as React.JSX.Element) : (fallback as React.JSX.Element | null);
 }

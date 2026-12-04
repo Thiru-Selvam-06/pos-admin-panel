@@ -1,106 +1,322 @@
-import { useState } from 'react';
-import { useAdmins } from '../data/useAdminData';
-import { apiClient } from '../lib/api-client';
+import { useMemo, useState } from 'react';
+import {
+  useAdmins,
+  useCreateAdmin,
+  useDeleteAdmin,
+  useUpdateAdmin,
+  type AdminDoc,
+} from '../data/useAdminData';
 import { formatDate } from '../lib/format';
 import { reportingTimeZone } from '../lib/firebase';
-import type { Admin, AdminRole, AdminStatus } from '@pos-admin/shared';
-import { CAPABILITIES, ROLE_CAPABILITIES } from '@pos-admin/shared';
-import { Badge, EmptyState, ErrorState, LoadingRows, SearchInput, Modal } from '../components/ui';
+import {
+  Badge,
+  ErrorState,
+  LoadingRows,
+  Modal,
+  Notice,
+  SortableTable,
+  type Column,
+} from '../components/ui';
 import { CapabilityGate } from '../components/CapabilityGate';
 import { LastAdminWarning } from '../components/LastAdminWarning';
 import { RecentAuthModal } from '../components/RecentAuthModal';
+import { useToast } from '../components/Toast';
+import { FilterPanel, useFilters, type Filter } from '../components/FilterPanel';
 
-const ROLES: AdminRole[] = ['SUPER_ADMIN', 'SUB_ADMIN', 'WORKER'];
+const DEFAULT_SUPER_ADMIN_EMAIL = 'aidhuntinformatics@gmail.com';
+const ROLES = ['SUPER_ADMIN', 'SUB_ADMIN', 'WORKER'] as const;
+type Role = (typeof ROLES)[number];
 
-const ALL_CAPABILITIES = Object.values(CAPABILITIES);
+const BACKEND_CAPABILITIES = [
+  '*',
+  'biz.list',
+  'biz.read',
+  'biz.create',
+  'biz.edit',
+  'biz.suspend',
+  'biz.resume',
+  'biz.transfer',
+  'account.read',
+  'account.create',
+  'account.edit',
+  'account.disable',
+  'sub.list',
+  'sub.read',
+  'sub.assign',
+  'sub.suspend',
+  'sub.resume',
+  'sub.renew',
+  'plan.read',
+  'plan.write',
+  'payment.list',
+  'payment.record',
+  'payment.reverse',
+  'audit.read',
+  'audit.delete',
+  'admin.read',
+  'admin.manage',
+  'export.all',
+] as const;
+
+const ROLE_DEFAULT_CAPS: Record<Role, string[]> = {
+  SUPER_ADMIN: ['*'],
+  SUB_ADMIN: [
+    'biz.list', 'biz.read', 'biz.create', 'biz.edit', 'biz.suspend', 'biz.resume',
+    'account.read', 'account.create', 'account.edit', 'account.disable',
+    'sub.list', 'sub.read', 'sub.assign', 'sub.suspend', 'sub.resume', 'sub.renew',
+    'plan.read', 'plan.write', 'payment.list', 'payment.record', 'audit.read', 'admin.read',
+  ],
+  WORKER: [
+    'biz.list', 'biz.read', 'account.read', 'sub.list', 'sub.read',
+    'plan.read', 'payment.list', 'audit.read',
+  ],
+};
 
 export function AdminManagement(): React.JSX.Element {
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [page, setPage] = useState(0);
-  const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
-  const [editing, setEditing] = useState<Admin | null>(null);
-  const [deleting, setDeleting] = useState<Admin | null>(null);
-  const [reauthing, setReauthing] = useState(false);
-  const pageSize = 25;
+  const [editing, setEditing] = useState<AdminDoc | null>(null);
+  const [deleting, setDeleting] = useState<AdminDoc | null>(null);
+  const [reauthingForDelete, setReauthingForDelete] = useState<AdminDoc | null>(null);
 
-  const admins = useAdmins({ pageSize, cursor: cursor ?? undefined });
+  // Create form state
+  const [newEmail, setNewEmail] = useState('');
+  const [newUid, setNewUid] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [newRole, setNewRole] = useState<Role>('SUB_ADMIN');
+  const [newCaps, setNewCaps] = useState<string[]>(ROLE_DEFAULT_CAPS.SUB_ADMIN);
+
+  // Edit form state
+  const [editRole, setEditRole] = useState<Role>('SUB_ADMIN');
+  const [editStatus, setEditStatus] = useState<'ACTIVE' | 'DISABLED'>('ACTIVE');
+  const [editCaps, setEditCaps] = useState<string[]>([]);
+
+  const admins = useAdmins();
+  const createAdmin = useCreateAdmin();
+  const updateAdmin = useUpdateAdmin();
+  const deleteAdmin = useDeleteAdmin();
+  const toast = useToast();
+
+  const filterConfig: Filter[] = [
+    { key: 'search', label: 'Search', type: 'text', placeholder: 'Admin email, UID, or role' },
+    {
+      key: 'role',
+      label: 'Role',
+      type: 'select',
+      options: [
+        { value: 'ALL', label: 'All roles' },
+        { value: 'SUPER_ADMIN', label: 'SUPER_ADMIN' },
+        { value: 'SUB_ADMIN', label: 'SUB_ADMIN' },
+        { value: 'WORKER', label: 'WORKER' },
+      ],
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      type: 'select',
+      options: [
+        { value: 'ALL', label: 'All statuses' },
+        { value: 'ACTIVE', label: 'ACTIVE' },
+        { value: 'DISABLED', label: 'DISABLED' },
+      ],
+    },
+  ];
+
+  const { values: filterValues, setFilter, clearFilters } = useFilters({
+    search: '',
+    role: 'ALL',
+    status: 'ALL',
+  });
 
   const items = admins.data?.admins ?? [];
-  const hasMore = admins.data?.nextCursor != null;
-
-  let filteredItems = items;
-  if (search) {
-    const searchLower = search.toLowerCase();
-    filteredItems = items.filter(a =>
-      a.email.toLowerCase().includes(searchLower) ||
-      a.uid.toLowerCase().includes(searchLower) ||
-      a.role.toLowerCase().includes(searchLower)
-    );
-  }
 
   const isLastSuperAdmin = (uid: string): boolean => {
-    const superAdmins = items.filter(a => a.role === 'SUPER_ADMIN' && a.status === 'ACTIVE');
-    return superAdmins.length === 1 && superAdmins[0]?.uid === uid;
+    const activeSupers = items.filter((a) => a.role === 'SUPER_ADMIN' && a.status === 'ACTIVE');
+    return activeSupers.length === 1 && activeSupers[0]?.id === uid;
   };
 
-  const handleCreate = async (data: {
-    uid: string;
-    email: string;
-    role: AdminRole;
-    capabilities: string[];
-  }) => {
+  const isProtectedDefaultAdmin = (admin: AdminDoc): boolean =>
+    Boolean(admin.isDefaultSuperAdmin) ||
+    admin.email.trim().toLowerCase() === DEFAULT_SUPER_ADMIN_EMAIL;
+
+  const filteredItems = useMemo(() => {
+    let result = items;
+
+    if (filterValues.search) {
+      const searchLower = String(filterValues.search).toLowerCase();
+      result = result.filter(
+        (a) =>
+          a.email.toLowerCase().includes(searchLower) ||
+          a.id.toLowerCase().includes(searchLower) ||
+          a.role.toLowerCase().includes(searchLower),
+      );
+    }
+
+    if (filterValues.role && filterValues.role !== 'ALL') {
+      result = result.filter((a) => a.role === filterValues.role);
+    }
+
+    if (filterValues.status && filterValues.status !== 'ALL') {
+      result = result.filter((a) => a.status === filterValues.status);
+    }
+
+    return result;
+  }, [items, filterValues]);
+
+  const openCreateModal = () => {
+    setNewEmail('');
+    setNewUid('');
+    setNewPassword('');
+    setNewRole('SUB_ADMIN');
+    setNewCaps(ROLE_DEFAULT_CAPS.SUB_ADMIN);
+    setCreating(true);
+  };
+
+  const openEditModal = (admin: AdminDoc) => {
+    setEditRole(admin.role);
+    setEditStatus(admin.status);
+    setEditCaps(admin.capabilities);
+    setEditing(admin);
+  };
+
+  const handleCreate = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!newEmail.trim()) {
+      toast.warning('Admin email is required');
+      return;
+    }
+    if (!newUid.trim() && newPassword.length > 0 && newPassword.length < 6) {
+      toast.warning('Password must be at least 6 characters');
+      return;
+    }
     try {
-      await apiClient.createAdmin(data);
+      await createAdmin.mutate({
+        uid: newUid.trim() || undefined,
+        email: newEmail.trim(),
+        password: newPassword || undefined,
+        role: newRole,
+        capabilities: newCaps.length > 0 ? newCaps : ROLE_DEFAULT_CAPS[newRole],
+      });
+      toast.success('Admin created and custom claim provisioned');
       setCreating(false);
       admins.reload();
-      setCursor(null);
     } catch (error) {
-      const err = error as Error;
-      alert(err.message || 'Failed to create admin');
+      toast.error(error instanceof Error ? error.message : 'Failed to create admin');
     }
   };
 
-  const handleUpdate = async (uid: string, data: {
-    version: number;
-    role?: AdminRole;
-    capabilities?: string[];
-    status?: AdminStatus;
-  }) => {
+  const handleUpdate = async () => {
+    if (!editing) return;
     try {
-      await apiClient.updateAdmin(uid, data);
+      await updateAdmin.mutate(editing.id, {
+        version: editing.version,
+        role: editRole,
+        status: editStatus,
+        capabilities: editCaps.length > 0 ? editCaps : ROLE_DEFAULT_CAPS[editRole],
+      });
+      toast.success('Admin updated successfully');
       setEditing(null);
       admins.reload();
     } catch (error) {
-      const err = error as Error;
-      alert(err.message || 'Failed to update admin');
+      toast.error(error instanceof Error ? error.message : 'Failed to update admin');
     }
   };
 
-  const handleDelete = async (uid: string) => {
-    setReauthing(true);
+  const handleDeleteConfirmed = async (uid: string) => {
     try {
-      await apiClient.deleteAdmin(uid);
+      await deleteAdmin.mutate(uid);
+      toast.success('Admin deleted and claim revoked');
       setDeleting(null);
-      setReauthing(false);
+      setReauthingForDelete(null);
       admins.reload();
     } catch (error) {
-      setReauthing(false);
-      const err = error as Error;
-      alert(err.message || 'Failed to delete admin');
+      setReauthingForDelete(null);
+      toast.error(error instanceof Error ? error.message : 'Failed to delete admin');
     }
   };
 
-  const confirmDelete = (admin: Admin) => {
-    if (isLastSuperAdmin(admin.uid)) {
-      setDeleting(admin);
+  const toggleCapability = (list: string[], setList: (next: string[]) => void, cap: string) => {
+    if (list.includes(cap)) {
+      setList(list.filter((c) => c !== cap));
     } else {
-      setReauthing(true);
+      setList([...list, cap]);
     }
   };
 
-  const count = (value: number): string =>
-    admins.loading || admins.error ? '—' : String(value);
+  const columns: Column<AdminDoc>[] = [
+    {
+      key: 'email',
+      label: 'EMAIL',
+      sortable: true,
+      render: (admin) => (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+          <strong>{admin.email}</strong>
+          {isProtectedDefaultAdmin(admin) ? (
+            <Badge value="ACTIVE" label="DEFAULT ROOT" />
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      key: 'id',
+      label: 'UID',
+      sortable: true,
+      render: (admin) => <code className="payment-id">{admin.id}</code>,
+    },
+    {
+      key: 'role',
+      label: 'ROLE',
+      sortable: true,
+      render: (admin) => <Badge value={admin.role} />,
+    },
+    {
+      key: 'status',
+      label: 'STATUS',
+      sortable: true,
+      render: (admin) => <Badge value={admin.status} />,
+    },
+    {
+      key: 'createdAt',
+      label: 'CREATED',
+      sortable: true,
+      render: (admin) => formatDate(new Date(admin.createdAt).getTime(), reportingTimeZone),
+    },
+    {
+      key: 'actions',
+      label: 'ACTIONS',
+      sortable: false,
+      render: (admin) => {
+        const last = isLastSuperAdmin(admin.id);
+        const protectedRoot = isProtectedDefaultAdmin(admin);
+        const deleteBlocked = last || protectedRoot;
+        return (
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <CapabilityGate capability="admin.manage">
+              <button className="text-action" onClick={() => openEditModal(admin)}>
+                Edit
+              </button>
+              <button
+                className="text-action text-danger"
+                onClick={() => setDeleting(admin)}
+                disabled={deleteBlocked}
+                title={
+                  protectedRoot
+                    ? 'Default root Super Admin cannot be deleted'
+                    : last
+                      ? 'Cannot delete the last active Super Admin'
+                      : 'Delete admin'
+                }
+              >
+                Delete
+              </button>
+            </CapabilityGate>
+            {last && !protectedRoot ? (
+              <LastAdminWarning isLastSuperAdmin={true} adminEmail={admin.email} />
+            ) : null}
+          </div>
+        );
+      },
+    },
+  ];
 
   return (
     <section className="page active">
@@ -108,11 +324,11 @@ export function AdminManagement(): React.JSX.Element {
         <div>
           <div className="eyebrow">ADMINISTRATION</div>
           <h1>Admin Management</h1>
-          <p>Create, update, and disable administrator accounts.</p>
+          <p>Provision, update, and revoke administrator accounts with server-enforced invariants.</p>
         </div>
         <div className="heading-actions">
-          <CapabilityGate capability={CAPABILITIES.ADMIN_MANAGE}>
-            <button className="button button-primary" onClick={() => setCreating(true)} disabled={reauthing}>
+          <CapabilityGate capability="admin.manage">
+            <button className="button button-primary" onClick={openCreateModal}>
               ＋ Create admin
             </button>
           </CapabilityGate>
@@ -122,138 +338,197 @@ export function AdminManagement(): React.JSX.Element {
       {admins.error ? <ErrorState message={admins.error} onRetry={admins.reload} /> : null}
 
       <div className="summary-strip">
-        <div><span>Total admins</span><strong>{count(items.length)}</strong></div>
-        <div><span>Active</span><strong>{count(items.filter(a => a.status === 'ACTIVE').length)}</strong></div>
-        <div><span>Disabled</span><strong>{count(items.filter(a => a.status === 'DISABLED').length)}</strong></div>
+        <div><span>Total admins</span><strong>{admins.loading ? '—' : filteredItems.length}</strong></div>
+        <div><span>Active</span><strong>{admins.loading ? '—' : filteredItems.filter((a) => a.status === 'ACTIVE').length}</strong></div>
+        <div><span>Disabled</span><strong>{admins.loading ? '—' : filteredItems.filter((a) => a.status === 'DISABLED').length}</strong></div>
       </div>
 
       <article className="panel list-panel">
-        <div className="list-toolbar">
-          <SearchInput value={search} onChange={(value) => { setSearch(value); setPage(0); setCursor(null); }} placeholder="Search admin by email or UID" />
-        </div>
+        <FilterPanel
+          filters={filterConfig}
+          values={filterValues}
+          onChange={setFilter}
+          onClear={clearFilters}
+        />
 
         <div className="table-wrap">
           {admins.loading ? (
             <LoadingRows count={5} />
           ) : admins.error ? (
             <ErrorState message={admins.error} onRetry={admins.reload} />
-          ) : filteredItems.length ? (
-            <table>
-              <thead>
-                <tr>
-                  <th>EMAIL</th><th>UID</th><th>ROLE</th><th>STATUS</th><th>CREATED</th><th>ACTIONS</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredItems.map((admin) => {
-                  const last = isLastSuperAdmin(admin.uid);
-                  return (
-                    <tr key={admin.uid}>
-                      <td><strong>{admin.email}</strong></td>
-                      <td><code className="payment-id">{admin.uid}</code></td>
-                      <td><Badge value={admin.role} /></td>
-                      <td><Badge value={admin.status} /></td>
-                      <td>{formatDate(new Date(admin.createdAt).getTime(), reportingTimeZone)}</td>
-                      <td>
-                        <CapabilityGate capability={CAPABILITIES.ADMIN_MANAGE}>
-                          <button className="text-action" onClick={() => setEditing(admin)}>Edit</button>
-                          <button className="text-action" onClick={() => confirmDelete(admin)}>Delete</button>
-                        </CapabilityGate>
-                        {last && <LastAdminWarning isLastSuperAdmin={true} adminEmail={admin.email} />}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
           ) : (
-            <EmptyState title="No admins found" message="No administrator accounts exist." />
+            <SortableTable
+              columns={columns}
+              data={filteredItems}
+              keyExtractor={(admin) => admin.id}
+              emptyMessage="No administrator accounts found."
+            />
           )}
-        </div>
-
-        <div className="table-footer">
-          <span>Showing <b>{filteredItems.length}</b> of <b>{items.length}</b> admins</span>
-          <div>
-            <button onClick={() => setPage((current) => Math.max(0, current - 1))} disabled={page === 0 || !cursor} aria-label="Previous page">←</button>
-            <button onClick={() => { setPage((current) => current + 1); setCursor(admins.data?.nextCursor ?? null); }} disabled={!hasMore} aria-label="Next page">→</button>
-          </div>
         </div>
       </article>
 
+      <Notice>
+        Admin creation and updates run via Cloud Functions, automatically synchronizing Firebase Auth custom claims and protecting the last active Super Admin.
+      </Notice>
+
       {creating ? (
-        <Modal title="Create admin" subtitle="Create a new administrator account." onClose={() => setCreating(false)}
-          footer={<>
-            <button className="button button-secondary" onClick={() => setCreating(false)} disabled={reauthing}>Cancel</button>
-            <button className="button button-primary" onClick={() => {
-              const uid = (document.getElementById('create-admin-uid') as HTMLInputElement).value;
-              const email = (document.getElementById('create-admin-email') as HTMLInputElement).value;
-              const role = (document.getElementById('create-admin-role') as HTMLSelectElement).value as AdminRole;
-              const defaultCaps = ROLE_CAPABILITIES[role] ?? [];
-              const selectedCaps = ALL_CAPABILITIES.filter(cap =>
-                (document.getElementById(`cap-${cap}`) as HTMLInputElement)?.checked
-              );
-              if (!uid || !email || !role) { alert('Fill all required fields'); return; }
-              void handleCreate({ uid, email, role, capabilities: selectedCaps.length > 0 ? selectedCaps : defaultCaps });
-            }} disabled={reauthing}>Create</button>
-          </>}>
-          <div className="form-grid">
-            <div className="form-field"><label>UID <b>*</b></label><input id="create-admin-uid" /></div>
-            <div className="form-field"><label>Email <b>*</b></label><input type="email" id="create-admin-email" /></div>
-            <div className="form-field"><label>Role <b>*</b></label><select id="create-admin-role">
-              {ROLES.map((role) => <option key={role} value={role}>{role}</option>)}
-            </select></div>
-            <div className="form-field full"><label>Capabilities</label>
+        <Modal
+          title="Create admin"
+          subtitle="Provision a new administrator account."
+          onClose={() => setCreating(false)}
+          footer={
+            <>
+              <button className="button button-secondary" onClick={() => setCreating(false)}>
+                Cancel
+              </button>
+              <button
+                className="button button-primary"
+                onClick={() => void handleCreate()}
+                disabled={createAdmin.loading}
+              >
+                {createAdmin.loading ? 'Creating…' : 'Create admin'}
+              </button>
+            </>
+          }
+        >
+          <form onSubmit={(e) => void handleCreate(e)} className="form-grid">
+            <div className="form-field full">
+              <label htmlFor="admin-create-email">Email <b>*</b></label>
+              <input
+                id="admin-create-email"
+                type="email"
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                placeholder="admin@example.com"
+                required
+              />
+            </div>
+            <div className="form-field">
+              <label htmlFor="admin-create-uid">Existing Firebase UID (optional)</label>
+              <input
+                id="admin-create-uid"
+                value={newUid}
+                onChange={(e) => setNewUid(e.target.value)}
+                placeholder="Auto-resolved by email if blank"
+              />
+            </div>
+            <div className="form-field">
+              <label htmlFor="admin-create-password">Password (optional)</label>
+              <input
+                id="admin-create-password"
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Leave blank for Google Sign-In"
+              />
+            </div>
+            <div className="form-field full">
+              <label htmlFor="admin-create-role">Role <b>*</b></label>
+              <select
+                id="admin-create-role"
+                value={newRole}
+                onChange={(e) => {
+                  const role = e.target.value as Role;
+                  setNewRole(role);
+                  setNewCaps(ROLE_DEFAULT_CAPS[role]);
+                }}
+              >
+                {ROLES.map((r) => (
+                  <option key={r} value={r}>{r}</option>
+                ))}
+              </select>
+            </div>
+            <div className="form-field full">
+              <label>Capabilities</label>
               <div className="capability-grid">
-                {ALL_CAPABILITIES.map((cap) => (
+                {BACKEND_CAPABILITIES.map((cap) => (
                   <label key={cap} className="cap-label">
-                    <input type="checkbox" id={`cap-${cap}`} defaultChecked={ROLE_CAPABILITIES['SUPER_ADMIN'].includes(cap)} />
+                    <input
+                      type="checkbox"
+                      checked={newCaps.includes(cap)}
+                      onChange={() => toggleCapability(newCaps, setNewCaps, cap)}
+                    />
                     {cap}
                   </label>
                 ))}
               </div>
             </div>
-          </div>
+          </form>
         </Modal>
       ) : null}
 
       {editing ? (
-        <Modal title="Edit admin" subtitle={editing.email} onClose={() => setEditing(null)}
-          footer={<>
-            <button className="button button-secondary" onClick={() => setEditing(null)} disabled={reauthing}>Cancel</button>
-            <button className="button button-primary" onClick={() => {
-              const role = (document.getElementById(`edit-role-${editing.uid}`) as HTMLSelectElement).value as AdminRole;
-              const status = (document.getElementById(`edit-status-${editing.uid}`) as HTMLSelectElement).value as AdminStatus;
-              const selectedCaps = ALL_CAPABILITIES.filter(cap =>
-                (document.getElementById(`edit-cap-${editing.uid}-${cap}`) as HTMLInputElement)?.checked
-              );
-              void handleUpdate(editing.uid, {
-                version: editing.version,
-                role,
-                capabilities: selectedCaps.length > 0 ? selectedCaps : editing.capabilities,
-                status,
-              });
-            }} disabled={reauthing}>Save</button>
-          </>}>
+        <Modal
+          title="Edit admin"
+          subtitle={editing.email}
+          onClose={() => setEditing(null)}
+          footer={
+            <>
+              <button className="button button-secondary" onClick={() => setEditing(null)}>
+                Cancel
+              </button>
+              <button
+                className="button button-primary"
+                onClick={() => void handleUpdate()}
+                disabled={updateAdmin.loading}
+              >
+                {updateAdmin.loading ? 'Saving…' : 'Save changes'}
+              </button>
+            </>
+          }
+        >
           <div className="form-grid">
-            <div className="form-field"><label>UID</label><span>{editing.uid}</span></div>
-            <div className="form-field"><label>Email</label><span>{editing.email}</span></div>
-            <div className="form-field"><label>Version</label><span>{String(editing.version)}</span></div>
-            <div className="form-field"><label>Role</label>
-              <select id={`edit-role-${editing.uid}`} defaultValue={editing.role}>
-                {ROLES.map((role) => <option key={role} value={role}>{role}</option>)}
+            {isProtectedDefaultAdmin(editing) ? (
+              <div className="form-field full">
+                <Notice>
+                  <strong>Protected Default Super Admin:</strong> Role, ACTIVE status, and{' '}
+                  <code>*</code> access are locked for <code>{editing.email}</code> so no other
+                  Super Admin can accidentally lock out the admin portal.
+                </Notice>
+              </div>
+            ) : null}
+            <div className="form-field"><label>UID</label><code>{editing.id}</code></div>
+            <div className="form-field"><label>Version</label><span>v{editing.version}</span></div>
+            <div className="form-field">
+              <label htmlFor="admin-edit-role">Role</label>
+              <select
+                id="admin-edit-role"
+                value={editRole}
+                disabled={isProtectedDefaultAdmin(editing)}
+                onChange={(e) => {
+                  const role = e.target.value as Role;
+                  setEditRole(role);
+                  setEditCaps(ROLE_DEFAULT_CAPS[role]);
+                }}
+              >
+                {ROLES.map((r) => (
+                  <option key={r} value={r}>{r}</option>
+                ))}
               </select>
             </div>
-            <div className="form-field"><label>Status</label>
-              <select id={`edit-status-${editing.uid}`} defaultValue={editing.status}>
+            <div className="form-field">
+              <label htmlFor="admin-edit-status">Status</label>
+              <select
+                id="admin-edit-status"
+                value={editStatus}
+                disabled={isProtectedDefaultAdmin(editing)}
+                onChange={(e) => setEditStatus(e.target.value as 'ACTIVE' | 'DISABLED')}
+              >
                 <option value="ACTIVE">ACTIVE</option>
                 <option value="DISABLED">DISABLED</option>
               </select>
             </div>
-            <div className="form-field full"><label>Capabilities</label>
+            <div className="form-field full">
+              <label>Capabilities</label>
               <div className="capability-grid">
-                {ALL_CAPABILITIES.map((cap) => (
+                {BACKEND_CAPABILITIES.map((cap) => (
                   <label key={cap} className="cap-label">
-                    <input type="checkbox" id={`edit-cap-${editing.uid}-${cap}`} defaultChecked={editing.capabilities.includes(cap)} />
+                    <input
+                      type="checkbox"
+                      disabled={isProtectedDefaultAdmin(editing)}
+                      checked={editCaps.includes(cap)}
+                      onChange={() => toggleCapability(editCaps, setEditCaps, cap)}
+                    />
                     {cap}
                   </label>
                 ))}
@@ -264,23 +539,40 @@ export function AdminManagement(): React.JSX.Element {
       ) : null}
 
       {deleting ? (
-        <Modal title="Delete admin" subtitle={deleting.email} onClose={() => setDeleting(null)}
-          footer={<>
-            <button className="button button-secondary" onClick={() => setDeleting(null)} disabled={reauthing}>Cancel</button>
-            <button className="button button-primary button-danger" onClick={() => { void handleDelete(deleting.uid); }} disabled={reauthing}>Delete</button>
-          </>}>
-          <LastAdminWarning isLastSuperAdmin={isLastSuperAdmin(deleting.uid)} adminEmail={deleting.email} />
-          <div className="form-field full">
-            <p>Deleting this admin will permanently remove their account. This cannot be undone.</p>
-          </div>
+        <Modal
+          title="Delete admin"
+          subtitle={deleting.email}
+          onClose={() => setDeleting(null)}
+          footer={
+            <>
+              <button className="button button-secondary" onClick={() => setDeleting(null)}>
+                Cancel
+              </button>
+              <button
+                className="button button-danger"
+                onClick={() => {
+                  const target = deleting;
+                  setDeleting(null);
+                  setReauthingForDelete(target);
+                }}
+              >
+                Continue to re-authenticate
+              </button>
+            </>
+          }
+        >
+          <LastAdminWarning isLastSuperAdmin={isLastSuperAdmin(deleting.id)} adminEmail={deleting.email} />
+          <p>
+            Deleting <strong>{deleting.email}</strong> will revoke their <code>admin</code> custom claim and remove their administrator access.
+          </p>
         </Modal>
       ) : null}
 
-      {reauthing && deleting ? (
+      {reauthingForDelete ? (
         <RecentAuthModal
-          onSuccess={() => { void handleDelete(deleting.uid!); }}
-          onCancel={() => { setReauthing(false); }}
-          message="Deleting an admin is a sensitive action. Please re-authenticate to continue."
+          onSuccess={() => void handleDeleteConfirmed(reauthingForDelete.id)}
+          onCancel={() => setReauthingForDelete(null)}
+          message={`Deleting administrator "${reauthingForDelete.email}" requires recent authentication.`}
         />
       ) : null}
     </section>

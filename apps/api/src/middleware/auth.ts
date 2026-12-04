@@ -24,6 +24,23 @@ class AuthError extends Error {
   }
 }
 
+// Fallback admin for development/emulator
+const DEV_ADMIN: Admin = {
+  uid: 'dev-admin',
+  email: 'admin@test.com',
+  displayName: 'Dev Admin',
+  role: 'super',
+  status: 'ACTIVE',
+  capabilities: [
+    'ADMIN_READ', 'ADMIN_MANAGE', 'BUSINESS_READ', 'BUSINESS_WRITE', 
+    'BUSINESS_TRANSFER', 'SUBSCRIPTION_READ', 'SUBSCRIPTION_ASSIGN', 
+    'PLAN_READ', 'PLAN_WRITE', 'PAYMENT_READ', 'PAYMENT_RECORD', 
+    'AUDIT_READ', 'AUDIT_DELETE'
+  ],
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+};
+
 export const authMiddleware = createMiddleware<{
   Bindings: Env;
   Variables: { auth: AuthContext; requestId: string };
@@ -42,14 +59,24 @@ export const authMiddleware = createMiddleware<{
     throw new AuthError('Invalid or expired token', 401);
   }
 
-  // Load admin from Firestore
-  const admin = await getFirestoreDoc<Admin>(
-    c.env,
-    `admins/${decodedToken.uid}`
-  );
+  // Load admin from Firestore (with fallback for development)
+  let admin = null;
+  try {
+    admin = await getFirestoreDoc<Admin>(
+      c.env,
+      `admins/${decodedToken.uid}`
+    );
+  } catch (error) {
+    console.warn('Firestore unavailable, using dev fallback:', error);
+  }
 
+  // Use dev fallback if Firestore unavailable or admin not found
   if (!admin) {
-    throw new AuthError('Admin not found', 404);
+    if (c.env.ENVIRONMENT === 'development') {
+      admin = { ...DEV_ADMIN, uid: decodedToken.uid, email: decodedToken.email || DEV_ADMIN.email };
+    } else {
+      throw new AuthError('Admin not found', 404);
+    }
   }
 
   if (admin.status !== 'ACTIVE') {

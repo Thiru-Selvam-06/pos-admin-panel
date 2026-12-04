@@ -1,79 +1,296 @@
-import { useCallback, useState } from 'react';
-import { useStats, usePayments } from '../data/useAdminData';
-import { apiClient } from '../lib/api-client';
-import { formatDate, formatMinor } from '../lib/format';
+import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useBusinesses, usePayments, useReversePayment } from '../data/useAdminData';
+import type { Payment } from '../types/api';
+import { formatBusinessLabel, formatDate, formatMinor } from '../lib/format';
 import { reportingTimeZone } from '../lib/firebase';
-import { Badge, EmptyState, ErrorState, LoadingRows, Notice, SearchInput, Modal } from '../components/ui';
+import {
+  Badge,
+  EnhancedPagination,
+  ErrorState,
+  LoadingRows,
+  Modal,
+  Notice,
+  SortableTable,
+  type Column,
+} from '../components/ui';
+import { CapabilityGate } from '../components/CapabilityGate';
+import { useToast } from '../components/Toast';
+import { FilterPanel, useFilters, type Filter } from '../components/FilterPanel';
+import { BulkActionsBar, useBulkSelection, type BulkAction } from '../components/BulkActions';
+import { RecordPaymentModal } from '../components/RecordPaymentModal';
+
+const PAGE_SIZE = 50;
+
+function extractMethod(note?: string): string {
+  if (!note) return '—';
+  const match = note.match(/Method:\s*([A-Z_]+)/i);
+  return match ? match[1].toUpperCase() : '—';
+}
 
 export function Payments(): React.JSX.Element {
-  const [search, setSearch] = useState('');
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [page, setPage] = useState(0);
+  const navigate = useNavigate();
+  const [cursorStack, setCursorStack] = useState<(string | undefined)[]>([undefined]);
+  const [pageIndex, setPageIndex] = useState(0);
   const [recording, setRecording] = useState(false);
-  const [reversing, setReversing] = useState<string | null>(null);
-  const pageSize = 25;
+  const [reversing, setReversing] = useState<Payment | null>(null);
+  const [reverseReason, setReverseReason] = useState('');
 
-  const stats = useStats();
-  const payments = usePayments({ pageSize, cursor: cursor ?? undefined });
+  const toast = useToast();
+  const reversePayment = useReversePayment();
+  const businesses = useBusinesses({ limit: 100 });
 
-  const items = payments.data?.payments ?? [];
-  const hasMore = payments.data?.nextCursor != null;
+  const filterConfig: Filter[] = [
+    { key: 'search', label: 'Search', type: 'text', placeholder: 'Payment ID, business, or note' },
+    {
+      key: 'status',
+      label: 'Status',
+      type: 'select',
+      options: [
+        { value: 'ALL', label: 'All statuses' },
+        { value: 'COMPLETED', label: 'COMPLETED' },
+        { value: 'REVERSED', label: 'REVERSED' },
+      ],
+    },
+    {
+      key: 'currency',
+      label: 'Currency',
+      type: 'select',
+      options: [
+        { value: 'ALL', label: 'All currencies' },
+        { value: 'INR', label: 'INR' },
+        { value: 'USD', label: 'USD' },
+        { value: 'EUR', label: 'EUR' },
+        { value: 'GBP', label: 'GBP' },
+      ],
+    },
+  ];
 
-  // Apply search filter client-side on the current page
-  let filteredItems = items;
-  if (search) {
-    const searchLower = search.toLowerCase();
-    filteredItems = filteredItems.filter(item =>
-      item.paymentId.toLowerCase().includes(searchLower) ||
-      item.businessId.toLowerCase().includes(searchLower) ||
-      item.method.toLowerCase().includes(searchLower) ||
-      (item.reference ?? '').toLowerCase().includes(searchLower)
-    );
-  }
+  const { values: filterValues, setFilter, clearFilters } = useFilters({
+    search: '',
+    status: 'ALL',
+    currency: 'ALL',
+  });
 
-  const confirmedItems = filteredItems.filter(p => p.reversedAt === null);
-  const confirmedMinor = confirmedItems.reduce((sum, p) => sum + p.amount, 0);
+  const currentCursor = cursorStack[pageIndex];
+  const payments = usePayments({
+    limit: PAGE_SIZE,
+    cursor: currentCursor,
+    currency: filterValues.currency !== 'ALL' ? String(filterValues.currency) : undefined,
+  });
 
-  const handleSearch = useCallback((value: string) => {
-    setSearch(value);
-    setPage(0);
-    setCursor(null);
-  }, []);
-
-  const handleRecord = async (data: {
-    paymentId: string;
-    businessId: string;
-    amount: number;
-    currency: string;
-    days: number;
-    method: string;
-    reference?: string;
-  }) => {
-    try {
-      await apiClient.recordPayment(data);
-      setRecording(false);
-      payments.reload();
-    } catch (error) {
-      const err = error as Error;
-      alert(err.message || 'Failed to record payment');
+  const businessMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const b of businesses.data?.items ?? []) {
+      map.set(b.id, formatBusinessLabel(b));
     }
+    return map;
+  }, [businesses.data?.items]);
+
+  const items = payments.data?.items ?? [];
+  const hasMore = Boolean(payments.data?.hasMore && payments.data?.cursor);
+
+  const reversedPaymentIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const p of items) {
+      if (p.reversalOf) ids.add(p.reversalOf);
+    }
+    return ids;
+  }, [items]);
+
+  const getPaymentStatus = (p: Payment): 'COMPLETED' | 'REVERSED' =>
+    p.isReversal || reversedPaymentIds.has(p.id) ? 'REVERSED' : 'COMPLETED';
+
+  const filteredItems = useMemo(() => {
+    let result = items;
+
+    const search = String(filterValues.search || '').trim().toLowerCase();
+    if (search) {
+      result = result.filter((p) => {
+        const bizName = (businessMap.get(p.businessId) || '').toLowerCase();
+        return (
+          p.id.toLowerCase().includes(search) ||
+          p.businessId.toLowerCase().includes(search) ||
+          bizName.includes(search) ||
+          (p.note ?? '').toLowerCase().includes(search)
+        );
+      });
+    }
+
+    if (filterValues.status && filterValues.status !== 'ALL') {
+      result = result.filter((p) => getPaymentStatus(p) === filterValues.status);
+    }
+
+    return result;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, filterValues, businessMap, reversedPaymentIds]);
+
+  const {
+    selectedIds,
+    toggleAll,
+    toggleItem,
+    isSelected,
+    isAllSelected,
+    clearSelection,
+  } = useBulkSelection<Payment>((p) => p.id);
+
+  const handleToggleAll = () => toggleAll(filteredItems);
+
+  const handleFilterChange = (key: string, value: unknown) => {
+    if (key === 'currency') {
+      setPageIndex(0);
+      setCursorStack([undefined]);
+    }
+    setFilter(key, value);
   };
 
-  const handleReverse = async (paymentId: string, reason: string) => {
+  const handleClearFilters = () => {
+    setPageIndex(0);
+    setCursorStack([undefined]);
+    clearFilters();
+  };
+
+  const handleReverseSubmit = async () => {
+    if (!reversing) return;
+    const trimmedReason = reverseReason.trim();
+    if (!trimmedReason) {
+      toast.warning('Please enter a reason for reversing this payment.');
+      return;
+    }
     try {
-      await apiClient.reversePayment(paymentId, reason);
+      await reversePayment.mutate(reversing.id, trimmedReason);
+      toast.success('Payment reversed');
       setReversing(null);
+      setReverseReason('');
       payments.reload();
     } catch (error) {
-      const err = error as Error;
-      alert(err.message || 'Failed to reverse payment');
+      toast.error(error instanceof Error ? error.message : 'Failed to reverse payment');
     }
   };
 
-  const currency = stats.data?.revenue ? Object.keys(stats.data.revenue)[0] : 'INR';
-  const ready = !payments.loading && !payments.error;
+  const convertToCSV = (data: Payment[]): string => {
+    const headers = ['Payment ID', 'Business ID', 'Business Name', 'Amount Minor', 'Currency', 'Method', 'Status', 'Paid At', 'Note'];
+    const rows = data.map((p) => [
+      p.id,
+      p.businessId,
+      businessMap.get(p.businessId) || '',
+      String(p.amountMinor),
+      p.currency,
+      extractMethod(p.note),
+      getPaymentStatus(p),
+      p.paidAt,
+      p.note ?? '',
+    ]);
+    return [headers, ...rows]
+      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+  };
 
-  const money = (value: number): string => ready ? formatMinor(value, currency) : '—';
+  const bulkActions: BulkAction[] = [
+    {
+      label: 'Export CSV',
+      variant: 'secondary',
+      onClick: async (ids) => {
+        const selected = filteredItems.filter((p) => ids.includes(p.id));
+        const csv = convertToCSV(selected);
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'payments-export.csv';
+        link.click();
+        URL.revokeObjectURL(url);
+        toast.success('CSV exported');
+      },
+    },
+  ];
+
+  const columns: Column<Payment>[] = [
+    {
+      key: 'businessId',
+      label: 'BUSINESS',
+      sortable: true,
+      render: (row) => (
+        <div>
+          <button
+            className="text-action"
+            style={{ fontWeight: 700, padding: 0, textAlign: 'left' }}
+            onClick={() => navigate(`/businesses/${row.businessId}`)}
+          >
+            {businessMap.get(row.businessId) || row.businessId}
+          </button>
+          <div>
+            <small className="muted">{row.id}</small>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'amountMinor',
+      label: 'AMOUNT',
+      sortable: true,
+      render: (row) => <strong>{formatMinor(row.amountMinor, row.currency)}</strong>,
+    },
+    {
+      key: 'currency',
+      label: 'CURRENCY',
+      sortable: true,
+    },
+    {
+      key: 'note',
+      label: 'METHOD / NOTE',
+      sortable: false,
+      render: (row) => (
+        <div>
+          <Badge value={extractMethod(row.note)} />
+          {row.note ? (
+            <div>
+              <small className="muted">{row.note}</small>
+            </div>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      key: 'isReversal',
+      label: 'STATUS',
+      sortable: true,
+      render: (row) => <Badge value={getPaymentStatus(row)} />,
+    },
+    {
+      key: 'paidAt',
+      label: 'DATE',
+      sortable: true,
+      render: (row) => formatDate(new Date(row.paidAt).getTime(), reportingTimeZone),
+    },
+    {
+      key: 'actions',
+      label: 'ACTIONS',
+      sortable: false,
+      render: (row) =>
+        !row.isReversal && !reversedPaymentIds.has(row.id) ? (
+          <CapabilityGate capability="payment.reverse">
+            <button
+              className="text-action text-danger"
+              onClick={() => {
+                setReverseReason('');
+                setReversing(row);
+              }}
+            >
+              Reverse
+            </button>
+          </CapabilityGate>
+        ) : (
+          <span className="muted">{row.isReversal ? 'Reversal entry' : 'Reversed'}</span>
+        ),
+    },
+  ];
+
+  const completedItems = filteredItems.filter((p) => !p.isReversal && !reversedPaymentIds.has(p.id));
+  const netMinor = filteredItems.reduce((sum, p) => sum + p.amountMinor, 0);
+  const primaryCurrency = filteredItems[0]?.currency || 'INR';
+  const currentPage = pageIndex + 1;
+  const totalPages = hasMore ? currentPage + 1 : currentPage;
 
   return (
     <section className="page active">
@@ -81,119 +298,170 @@ export function Payments(): React.JSX.Element {
         <div>
           <div className="eyebrow">COLLECTIONS</div>
           <h1>Payments</h1>
-          <p>Record and manage subscription payments.</p>
+          <p>Record and audit subscription payments.</p>
         </div>
         <div className="heading-actions">
-          <button className="button button-primary" onClick={() => setRecording(true)}>
-            ＋ Record payment
-          </button>
+          <CapabilityGate capability="payment.record">
+            <button className="button button-primary" onClick={() => setRecording(true)}>
+              ＋ Record payment
+            </button>
+          </CapabilityGate>
         </div>
       </div>
 
       {payments.error ? <ErrorState message={payments.error} onRetry={payments.reload} /> : null}
-      {stats.error ? <ErrorState message={stats.error} onRetry={stats.reload} /> : null}
 
       <div className="metric-grid compact-metrics">
-        <article className="metric-card"><div className="metric-top"><span>Collected</span><span className="metric-icon green">₹</span></div><div className="metric-value">{money(confirmedMinor)}</div><div className="metric-foot"><span className="muted">Confirmed payments on this page</span></div></article>
-        <article className="metric-card"><div className="metric-top"><span>Reversed</span><span className="metric-icon amber">↩</span></div><div className="metric-value">{ready ? String(filteredItems.length - confirmedItems.length) : '—'}</div><div className="metric-foot"><span className="muted">Reversed on this page</span></div></article>
-        <article className="metric-card"><div className="metric-top"><span>Payment records</span><span className="metric-icon purple">▤</span></div><div className="metric-value">{ready ? String(filteredItems.length) : '—'}</div><div className="metric-foot"><span className="muted">All records on this page</span></div></article>
+        <article className="metric-card">
+          <div className="metric-top">
+            <span>Net on page</span>
+            <span className="metric-icon green">₹</span>
+          </div>
+          <div className="metric-value">
+            {payments.loading ? '—' : formatMinor(netMinor, primaryCurrency)}
+          </div>
+          <div className="metric-foot"><span className="muted">Completed minus reversals</span></div>
+        </article>
+        <article className="metric-card">
+          <div className="metric-top">
+            <span>Completed</span>
+            <span className="metric-icon blue">✓</span>
+          </div>
+          <div className="metric-value">{payments.loading ? '—' : completedItems.length}</div>
+          <div className="metric-foot"><span className="muted">Active payment records</span></div>
+        </article>
+        <article className="metric-card">
+          <div className="metric-top">
+            <span>Reversals</span>
+            <span className="metric-icon amber">↩</span>
+          </div>
+          <div className="metric-value">
+            {payments.loading ? '—' : filteredItems.filter((p) => p.isReversal).length}
+          </div>
+          <div className="metric-foot"><span className="muted">Negative adjustment entries</span></div>
+        </article>
       </div>
 
       <article className="panel list-panel">
-        <div className="list-toolbar">
-          <SearchInput value={search} onChange={handleSearch} placeholder="Search payment ID, business or method" />
-        </div>
+        <FilterPanel
+          filters={filterConfig}
+          values={filterValues}
+          onChange={handleFilterChange}
+          onClear={handleClearFilters}
+        />
+
+        {selectedIds.length > 0 ? (
+          <BulkActionsBar
+            selectedIds={selectedIds}
+            actions={bulkActions}
+            onCancel={clearSelection}
+          />
+        ) : null}
 
         <div className="table-wrap">
           {payments.loading ? (
             <LoadingRows count={5} />
           ) : payments.error ? (
             <ErrorState message={payments.error} onRetry={payments.reload} />
-          ) : filteredItems.length ? (
-            <table>
-              <thead>
-                <tr><th>PAYMENT ID</th><th>BUSINESS</th><th>AMOUNT</th><th>STATUS</th><th>METHOD</th><th>DATE</th><th>ACTIONS</th></tr>
-              </thead>
-              <tbody>
-                {filteredItems.map((row) => (
-                  <tr key={row.paymentId}>
-                    <td><code className="payment-id">{row.paymentId}</code></td>
-                    <td>{row.businessId}</td>
-                    <td><strong>{formatMinor(row.amount, row.currency)}</strong></td>
-                    <td><Badge value={row.reversedAt ? 'REVERSED' : 'CONFIRMED'} /></td>
-                    <td><Badge value={row.method} /></td>
-                    <td>{formatDate(new Date(row.createdAt).getTime(), reportingTimeZone)}</td>
-                    <td>
-                      {row.reversedAt === null ? (
-                        <button className="text-action" onClick={() => { setReversing(row.paymentId); }}>Reverse</button>
-                      ) : (
-                        <span className="muted">Reversed</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
           ) : (
-            <EmptyState title="No payment records" message="Recorded payments appear here." />
+            <SortableTable
+              columns={columns}
+              data={filteredItems}
+              keyExtractor={(row) => row.id}
+              emptyMessage="Recorded payments will appear here."
+              selection={{
+                selectedIds,
+                onToggleAll: handleToggleAll,
+                onToggleItem: toggleItem,
+                isAllSelected: isAllSelected(filteredItems),
+                isSelected,
+              }}
+            />
           )}
         </div>
 
-        <div className="table-footer">
-          <span>Showing <b>{filteredItems.length}</b> payment records · confirmed total on this page <b>{money(confirmedMinor)}</b></span>
-          <div>
-            <button onClick={() => setPage((current) => Math.max(0, current - 1))} disabled={page === 0 || !cursor} aria-label="Previous page">←</button>
-            <button onClick={() => { setPage((current) => current + 1); setCursor(payments.data?.nextCursor ?? null); }} disabled={!hasMore} aria-label="Next page">→</button>
-          </div>
-        </div>
+        <EnhancedPagination
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={pageIndex * PAGE_SIZE + filteredItems.length}
+          itemsPerPage={PAGE_SIZE}
+          showPageInput={false}
+          onPageChange={(nextPage) => {
+            const nextIdx = nextPage - 1;
+            if (nextIdx < pageIndex && nextIdx >= 0) {
+              setPageIndex(nextIdx);
+            } else if (nextIdx > pageIndex && hasMore && payments.data?.cursor) {
+              const nextStack = cursorStack.slice(0, pageIndex + 1);
+              nextStack.push(payments.data.cursor);
+              setCursorStack(nextStack);
+              setPageIndex(nextIdx);
+            }
+          }}
+        />
       </article>
 
       <Notice>
-        <strong>Revenue data policy</strong> — Platform revenue is confirmed Mark OS subscription collections only, minus audited corrections. Merchant POS sales are never included.
+        <strong>Revenue data policy</strong> — Payments are append-only. Reversals create negative ledger entries and automatically deduct the corresponding subscription extension.
       </Notice>
 
       {recording ? (
-        <Modal title="Record payment" subtitle="Record a new subscription payment." onClose={() => setRecording(false)}
-          footer={<>
-            <button className="button button-secondary" onClick={() => setRecording(false)}>Cancel</button>
-            <button className="button button-primary" onClick={() => {
-              const paymentId = (document.getElementById('record-payment-id') as HTMLInputElement).value;
-              const businessId = (document.getElementById('record-business-id') as HTMLInputElement).value;
-              const amount = Number((document.getElementById('record-amount') as HTMLInputElement).value);
-              const currency = (document.getElementById('record-currency') as HTMLInputElement).value;
-              const days = Number((document.getElementById('record-days') as HTMLInputElement).value);
-              const method = (document.getElementById('record-method') as HTMLInputElement).value;
-              const reference = (document.getElementById('record-reference') as HTMLInputElement).value;
-              if (!paymentId || !businessId || !amount || !currency || !days || !method) { alert('Fill all required fields'); return; }
-              void handleRecord({ paymentId, businessId, amount, currency, days, method, reference: reference || undefined });
-            }}>Record</button>
-          </>}>
-          <div className="form-grid">
-            <div className="form-field"><label>Payment ID <b>*</b></label><input id="record-payment-id" /></div>
-            <div className="form-field"><label>Business ID <b>*</b></label><input id="record-business-id" /></div>
-            <div className="form-field"><label>Amount <b>*</b></label><input type="number" step="0.01" id="record-amount" /></div>
-            <div className="form-field"><label>Currency <b>*</b></label><input value="INR" id="record-currency" /></div>
-            <div className="form-field"><label>Days <b>*</b></label><input type="number" value={30} id="record-days" /></div>
-            <div className="form-field"><label>Method <b>*</b></label><input value="UPI" id="record-method" /></div>
-            <div className="form-field"><label>Reference</label><input id="record-reference" /></div>
-          </div>
-        </Modal>
+        <RecordPaymentModal
+          businesses={businesses.data?.items}
+          onClose={() => setRecording(false)}
+          onSaved={() => {
+            setRecording(false);
+            setPageIndex(0);
+            setCursorStack([undefined]);
+            payments.reload();
+          }}
+        />
       ) : null}
 
       {reversing ? (
-        <Modal title="Reverse payment" subtitle="Reverse a previously recorded payment." onClose={() => setReversing(null)}
-          footer={<>
-            <button className="button button-secondary" onClick={() => setReversing(null)}>Cancel</button>
-            <button className="button button-primary" onClick={() => {
-              const reason = (document.getElementById('reverse-reason') as HTMLInputElement).value;
-              if (!reason) { alert('Enter a reason'); return; }
-              void handleReverse(reversing, reason);
-            }}>Reverse</button>
-          </>}>
+        <Modal
+          title="Reverse payment"
+          subtitle="Are you sure? This cannot be undone."
+          onClose={() => setReversing(null)}
+          footer={
+            <>
+              <button className="button button-secondary" onClick={() => setReversing(null)}>
+                Cancel
+              </button>
+              <button
+                className="button button-danger"
+                onClick={() => void handleReverseSubmit()}
+                disabled={reversePayment.loading}
+              >
+                {reversePayment.loading ? 'Reversing…' : 'Confirm reversal'}
+              </button>
+            </>
+          }
+        >
           <div className="form-grid">
-            <div className="form-field"><label>Payment ID</label><span>{reversing}</span></div>
-            <div className="form-field"><label>Reason <b>*</b></label><input id="reverse-reason" /></div>
+            <div className="form-field">
+              <label>Payment ID</label>
+              <code>{reversing.id}</code>
+            </div>
+            <div className="form-field">
+              <label>Amount</label>
+              <strong>{formatMinor(reversing.amountMinor, reversing.currency)}</strong>
+            </div>
+            <div className="form-field full">
+              <label htmlFor="reverse-reason">
+                Reason <b>*</b>
+              </label>
+              <textarea
+                id="reverse-reason"
+                value={reverseReason}
+                onChange={(e) => setReverseReason(e.target.value)}
+                placeholder="Explain why this payment is being reversed"
+                required
+              />
+            </div>
           </div>
+          <Notice>
+            Reversing creates an offsetting negative payment entry and reduces the business subscription expiry by 30 days.
+          </Notice>
         </Modal>
       ) : null}
     </section>

@@ -6,9 +6,26 @@
 import type { Env } from '../index';
 
 /**
- * Get service account access token
+ * Base URL for the Firestore REST API.
+ * Points at the local Firestore emulator when FIRESTORE_EMULATOR_HOST is set
+ * (set automatically by `wrangler dev` via .dev.vars in local development).
+ */
+function getFirestoreBaseUrl(env: Env): string {
+  return env.FIRESTORE_EMULATOR_HOST
+    ? `http://${env.FIRESTORE_EMULATOR_HOST}`
+    : 'https://firestore.googleapis.com';
+}
+
+/**
+ * Get service account access token.
+ * When the Firestore emulator is configured, returns the emulator's admin
+ * bypass token ("owner") instead of exchanging a service-account JWT —
+ * this mirrors how the Firebase Admin SDK behaves against the emulator.
  */
 async function getAccessToken(env: Env): Promise<string> {
+  if (env.FIRESTORE_EMULATOR_HOST) {
+    return 'owner';
+  }
   const serviceAccount = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON);
   
   // Create JWT for token exchange
@@ -72,7 +89,7 @@ export async function getFirestoreDoc<T>(
   documentPath: string
 ): Promise<T | null> {
   const accessToken = await getAccessToken(env);
-  const url = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${documentPath}`;
+  const url = `${getFirestoreBaseUrl(env)}/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${documentPath}`;
 
   const response = await fetch(url, {
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -105,7 +122,7 @@ export async function queryFirestore<T>(
   limit?: number
 ): Promise<T[]> {
   const accessToken = await getAccessToken(env);
-  const url = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents:runQuery`;
+  const url = `${getFirestoreBaseUrl(env)}/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents:runQuery`;
 
   const structuredQuery: any = {
     from: [{ collectionId: collectionPath.split('/').pop() }],
@@ -163,7 +180,7 @@ export async function queryFirestore<T>(
  */
 export async function beginTransaction(env: Env): Promise<string> {
   const accessToken = await getAccessToken(env);
-  const url = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents:beginTransaction`;
+  const url = `${getFirestoreBaseUrl(env)}/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents:beginTransaction`;
 
   const response = await fetch(url, {
     method: 'POST',
@@ -195,7 +212,7 @@ export async function commitTransaction(
   }>
 ): Promise<void> {
   const accessToken = await getAccessToken(env);
-  const url = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents:commit`;
+  const url = `${getFirestoreBaseUrl(env)}/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents:commit`;
 
   const response = await fetch(url, {
     method: 'POST',
@@ -219,7 +236,7 @@ export async function commitTransaction(
  */
 export async function rollbackTransaction(env: Env, transactionId: string): Promise<void> {
   const accessToken = await getAccessToken(env);
-  const url = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents:rollback`;
+  const url = `${getFirestoreBaseUrl(env)}/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents:rollback`;
 
   const response = await fetch(url, {
     method: 'POST',
@@ -249,7 +266,7 @@ export async function patchFirestoreDoc(
 ): Promise<void> {
   const accessToken = await getAccessToken(env);
   const mask = fieldPaths.map((fp) => `updateMask.fieldPaths=${encodeURIComponent(fp)}`).join('&');
-  const url = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${documentPath}?${mask}`;
+  const url = `${getFirestoreBaseUrl(env)}/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${documentPath}?${mask}`;
 
   const firestoreDoc = {
     fields: toFirestoreFields(data),
@@ -278,7 +295,7 @@ export async function setFirestoreDoc(
   data: any
 ): Promise<void> {
   const accessToken = await getAccessToken(env);
-  const url = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${documentPath}`;
+  const url = `${getFirestoreBaseUrl(env)}/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${documentPath}`;
 
   const firestoreDoc = {
     fields: toFirestoreFields(data),
@@ -306,7 +323,7 @@ export async function deleteFirestoreDoc(
   documentPath: string
 ): Promise<void> {
   const accessToken = await getAccessToken(env);
-  const url = `https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${documentPath}`;
+  const url = `${getFirestoreBaseUrl(env)}/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/${documentPath}`;
 
   const response = await fetch(url, {
     method: 'DELETE',

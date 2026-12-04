@@ -1,0 +1,160 @@
+import { expect } from 'chai';
+import { hashPhone, hashPhoneLegacy, isValidE164 } from '../src/lib/phone-hash';
+import { computeStatus } from '../src/lib/subscription-service';
+import { requireCapability, requireSuperAdmin } from '../src/middleware/auth';
+import { isDefaultSuperAdminDoc } from '../src/lib/admin-service';
+import { rateLimit, resetRateLimiterForTests } from '../src/middleware/rate-limit';
+
+describe('Functions Core Security & Logic', () => {
+  describe('phone-hash', () => {
+    it('validates E.164 numbers properly', () => {
+      expect(isValidE164('+918072167070')).to.equal(true);
+      expect(isValidE164('918072167070')).to.equal(false);
+      expect(isValidE164('+0123456789')).to.equal(false);
+    });
+
+    it('produces deterministic HMAC-SHA-256 hashes distinct from legacy SHA-256', () => {
+      const hmac = hashPhone('+918072167070');
+      const hmac2 = hashPhone('+918072167070');
+      const legacy = hashPhoneLegacy('+918072167070');
+
+      expect(hmac).to.have.lengthOf(64);
+      expect(hmac).to.equal(hmac2);
+      expect(hmac).to.not.equal(legacy);
+    });
+  });
+
+  describe('computeStatus', () => {
+    const baseSub = {
+      id: 'biz_1',
+      businessId: 'biz_1',
+      planId: 'MONTHLY',
+      planVersion: 1,
+      startsAt: new Date(Date.now() - 10 * 86_400_000).toISOString(),
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      createdBy: 'admin_1',
+    };
+
+    it('returns TRIAL while trialEndsAt is in the future', () => {
+      const status = computeStatus({
+        ...baseSub,
+        expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+        trialEndsAt: new Date(Date.now() + 2 * 86_400_000).toISOString(),
+      });
+      expect(status).to.equal('TRIAL');
+    });
+
+    it('returns FROZEN when expiresAt is in the past', () => {
+      const status = computeStatus({
+        ...baseSub,
+        expiresAt: new Date(Date.now() - 1000).toISOString(),
+      });
+      expect(status).to.equal('FROZEN');
+    });
+
+    it('returns EXPIRING when expiring within 7 days', () => {
+      const status = computeStatus({
+        ...baseSub,
+        expiresAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
+      });
+      expect(status).to.equal('EXPIRING');
+    });
+
+    it('returns PAID when active beyond 7 days', () => {
+      const status = computeStatus({
+        ...baseSub,
+        expiresAt: new Date(Date.now() + 20 * 86_400_000).toISOString(),
+      });
+      expect(status).to.equal('PAID');
+    });
+  });
+
+  describe('auth middleware', () => {
+    const makeRes = () => {
+      const out: any = { statusCode: 200, body: null };
+      out.status = (code: number) => {
+        out.statusCode = code;
+        return out;
+      };
+      out.json = (payload: any) => {
+        out.body = payload;
+        return out;
+      };
+      out.setHeader = () => undefined;
+      return out;
+    };
+
+    it('allows wildcard capability and blocks missing capability', () => {
+      let called = false;
+      const reqWildcard: any = { admin: { capabilities: ['*'], role: 'SUPER_ADMIN' } };
+      requireCapability('biz.create')(reqWildcard, makeRes(), () => {
+        called = true;
+      });
+      expect(called).to.equal(true);
+
+      let deniedCalled = false;
+      const resDenied = makeRes();
+      const reqLimited: any = { admin: { capabilities: ['biz.list'], role: 'WORKER' } };
+      requireCapability('biz.create')(reqLimited, resDenied, () => {
+        deniedCalled = true;
+      });
+      expect(deniedCalled).to.equal(false);
+      expect(resDenied.statusCode).to.equal(403);
+    });
+
+    it('enforces requireSuperAdmin strictly', () => {
+      const resDenied = makeRes();
+      let called = false;
+      requireSuperAdmin({ admin: { role: 'SUB_ADMIN' } } as any, resDenied, () => {
+        called = true;
+      });
+      expect(called).to.equal(false);
+      expect(resDenied.statusCode).to.equal(403);
+    });
+  });
+
+  describe('rateLimit middleware', () => {
+    beforeEach(() => resetRateLimiterForTests());
+
+    it('allows requests under limit and returns 429 when exceeded', () => {
+      const limiter = rateLimit({ keyPrefix: 'test', maxRequests: 2, windowMs: 60_000 });
+      const req: any = { adminUid: 'admin_1', ip: '127.0.0.1' };
+      const headers: Record<string, string> = {};
+      const makeRes = () => {
+        const res: any = { statusCode: 200, body: null };
+        res.setHeader = (k: string, v: string) => {
+          headers[k] = v;
+        };
+        res.status = (code: number) => {
+          res.statusCode = code;
+          return res;
+        };
+        res.json = (payload: any) => {
+          res.body = payload;
+          return res;
+        };
+        return res;
+      };
+
+      let hits = 0;
+      limiter(req, makeRes(), () => { hits += 1; });
+      limiter(req, makeRes(), () => { hits += 1; });
+      expect(hits).to.equal(2);
+
+      const thirdRes = makeRes();
+      limiter(req, thirdRes, () => { hits += 1; });
+      expect(hits).to.equal(2);
+      expect(thirdRes.statusCode).to.equal(429);
+      expect(headers['Retry-After']).to.be.a('string');
+    });
+  });
+
+  describe('default super admin protection', () => {
+    it('identifies default super admin by flag or configured email', () => {
+      expect(isDefaultSuperAdminDoc({ email: 'AidHuntInformatics@gmail.com' })).to.equal(true);
+      expect(isDefaultSuperAdminDoc({ email: 'other@example.com', isDefaultSuperAdmin: true })).to.equal(true);
+      expect(isDefaultSuperAdminDoc({ email: 'secondary@example.com', isDefaultSuperAdmin: false })).to.equal(false);
+    });
+  });
+});
