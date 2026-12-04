@@ -1,10 +1,12 @@
 import * as functions from 'firebase-functions';
+import { defineSecret } from 'firebase-functions/params';
 import express from 'express';
 import cors from 'cors';
 import { authenticate } from './middleware/auth';
 import { rateLimit } from './middleware/rate-limit';
 import { db } from './lib/firebase-admin';
 import { computeStatus } from './lib/subscription-service';
+import { getPublicTicketJwks } from './lib/ticket-service';
 import businessesRouter from './routes/businesses';
 import accountsRouter from './routes/accounts';
 import subscriptionsRouter from './routes/subscriptions';
@@ -47,6 +49,21 @@ app.use(express.json());
 // Public health check endpoint (no auth required)
 app.get('/health', rateLimit({ keyPrefix: 'health', maxRequests: 60 }), (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+// Public ES256 verification keyset for Android POS TicketVerifier (no private material)
+app.get('/pos/jwks', rateLimit({ keyPrefix: 'pos-jwks', maxRequests: 60 }), (_req, res) => {
+  try {
+    const data = getPublicTicketJwks();
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json({ success: true, ...data });
+  } catch (error) {
+    console.error('JWKS export error:', error);
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to load ticket verification keys',
+    });
+  }
 });
 
 // Authenticated health metrics endpoint
@@ -98,12 +115,28 @@ app.get('/me', authenticate, rateLimit({ keyPrefix: 'me', maxRequests: 60 }), (r
   res.json({ success: true, data: req.admin });
 });
 
-// Aggregated dashboard stats
+const STATS_CACHE_TTL_MS = 30_000;
+let statsCache: {
+  expiresAtMs: number;
+  data: {
+    subscriptionCounts: { TRIAL: number; PAID: number; EXPIRING: number; FROZEN: number; total: number };
+    revenue: Record<string, number>;
+    computedAt: string;
+  };
+} | null = null;
+
+// Aggregated dashboard stats (field-projected + short warm-instance cache)
 app.get('/stats', authenticate, rateLimit({ keyPrefix: 'stats', maxRequests: 30 }), async (_req, res) => {
   try {
+    const now = Date.now();
+    if (statsCache && now < statsCache.expiresAtMs) {
+      res.json({ success: true, data: statsCache.data });
+      return;
+    }
+
     const [subsSnap, paymentsSnap] = await Promise.all([
-      db.collection('subscriptions').get(),
-      db.collection('subscriptionPayments').get(),
+      db.collection('subscriptions').select('status', 'expiresAt', 'trialEndsAt').get(),
+      db.collection('subscriptionPayments').select('currency', 'amountMinor').get(),
     ]);
 
     const subscriptionCounts = {
@@ -128,13 +161,16 @@ app.get('/stats', authenticate, rateLimit({ keyPrefix: 'stats', maxRequests: 30 
       revenue[currency] = (revenue[currency] || 0) + amountMinor;
     }
 
+    const data = {
+      subscriptionCounts,
+      revenue,
+      computedAt: new Date(now).toISOString(),
+    };
+    statsCache = { expiresAtMs: now + STATS_CACHE_TTL_MS, data };
+
     res.json({
       success: true,
-      data: {
-        subscriptionCounts,
-        revenue,
-        computedAt: new Date().toISOString(),
-      },
+      data,
     });
   } catch (error) {
     console.error('Stats error:', error);
@@ -171,7 +207,15 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
   res.status(500).json({ success: false, error: 'Internal server error' });
 });
 
+const phoneHashSecret = defineSecret('PHONE_HASH_SECRET');
+const ticketEs256PrivateKey = defineSecret('TICKET_ES256_PRIVATE_KEY');
+
 export const api = functions
+  .runWith({
+    secrets: [phoneHashSecret, ticketEs256PrivateKey],
+    memory: '512MB',
+    timeoutSeconds: 60,
+  })
   .region('asia-south1')
   .https
   .onRequest(app);

@@ -1,0 +1,18 @@
+/**
+ * Shared Firebase Admin SDK initialization
+ * 
+ * This module ensures Firebase Admin is initialized exactly once
+ * and provides safe exports for Firestore and Auth that other
+ * services can import without initialization race conditions.
+ */
+
+import { getApps, initializeApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
+import { getAuth } from 'firebase-admin/auth';
+
+// Initialize app if not already initialized
+const app = getApps()[0] ?? initializeApp();
+
+// Export safe, pre-initialized instances
+export const db = getFirestore(app);
+export const auth = getAuth(app);

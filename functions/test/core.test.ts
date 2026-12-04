@@ -3,6 +3,8 @@ import { hashPhone, hashPhoneLegacy, isValidE164 } from '../src/lib/phone-hash';
 import { computeStatus } from '../src/lib/subscription-service';
 import { requireCapability, requireSuperAdmin } from '../src/middleware/auth';
 import { isDefaultSuperAdminDoc } from '../src/lib/admin-service';
+import { getPublicTicketJwks } from '../src/lib/ticket-service';
+import * as crypto from 'crypto';
 import { rateLimit, resetRateLimiterForTests } from '../src/middleware/rate-limit';
 
 describe('Functions Core Security & Logic', () => {
@@ -155,6 +157,30 @@ describe('Functions Core Security & Logic', () => {
       expect(isDefaultSuperAdminDoc({ email: 'AidHuntInformatics@gmail.com' })).to.equal(true);
       expect(isDefaultSuperAdminDoc({ email: 'other@example.com', isDefaultSuperAdmin: true })).to.equal(true);
       expect(isDefaultSuperAdminDoc({ email: 'secondary@example.com', isDefaultSuperAdmin: false })).to.equal(false);
+    });
+  });
+
+  describe('ES256 ticket JWKS export', () => {
+    it('derives public P-256 JWK without exposing private key material', () => {
+      const { privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+      const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+      const prev = process.env.TICKET_ES256_PRIVATE_KEY;
+      process.env.TICKET_ES256_PRIVATE_KEY = pem;
+      try {
+        const res = getPublicTicketJwks();
+        expect(res.jwks).to.have.lengthOf(1);
+        expect(res.jwks[0].kty).to.equal('EC');
+        expect(res.jwks[0].crv).to.equal('P-256');
+        expect(res.jwks[0].alg).to.equal('ES256');
+        expect((res.jwks[0] as any).d).to.equal(undefined);
+        expect(res.keys[res.jwks[0].kid]).to.deep.equal(res.jwks[0]);
+      } finally {
+        if (prev === undefined) {
+          delete process.env.TICKET_ES256_PRIVATE_KEY;
+        } else {
+          process.env.TICKET_ES256_PRIVATE_KEY = prev;
+        }
+      }
     });
   });
 });
