@@ -9,6 +9,7 @@ import {
   dismissBroadcastForUser,
   listActiveBroadcastsForUser,
 } from '../lib/broadcast-service';
+import { reportBusinessError } from '../lib/error-log-service';
 
 const router = Router();
 
@@ -402,6 +403,58 @@ router.post('/notifications/:id/dismiss', async (req: PosUserRequest, res) => {
     res.status(500).json({
       success: false,
       error: error instanceof Error ? error.message : 'Failed to dismiss notification',
+    });
+  }
+});
+
+/**
+ * POST /client/errors
+ * Report a POS application / sync / crash telemetry error for an active business
+ */
+router.post('/errors', async (req: PosUserRequest, res) => {
+  try {
+    const uid = req.userUid!;
+    const businessId = String(req.body?.businessId || '').trim();
+    if (!businessId) {
+      res.status(400).json({ success: false, error: 'businessId is required' });
+      return;
+    }
+
+    const access = await verifyPosBusinessAccess(businessId, uid);
+    if (!access) {
+      res.status(404).json({ success: false, error: 'Business not found' });
+      return;
+    }
+    if (!access.authorized) {
+      res.status(403).json({ success: false, error: 'Access revoked or not authorized for this business' });
+      return;
+    }
+
+    const bizName = String(
+      access.businessData?.displayName || access.businessData?.name || access.businessData?.businessPhone || businessId,
+    );
+
+    const created = await reportBusinessError({
+      businessId,
+      businessName: bizName,
+      uid,
+      userEmail: req.userEmail,
+      deviceId: req.body?.deviceId,
+      appVersion: req.body?.appVersion,
+      severity: req.body?.severity,
+      code: req.body?.code,
+      screen: req.body?.screen,
+      message: String(req.body?.message || ''),
+      stackTrace: req.body?.stackTrace,
+      metadata: typeof req.body?.metadata === 'object' ? req.body.metadata : undefined,
+    });
+
+    res.status(201).json({ success: true, data: created });
+  } catch (error) {
+    console.error('Client /errors telemetry error:', error);
+    res.status(400).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to record business error',
     });
   }
 });

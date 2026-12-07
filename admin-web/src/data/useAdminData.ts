@@ -3,6 +3,7 @@ import {
   assignSubscription,
   changeSubscriptionPlan,
   clearNotifications,
+  clearBusinessErrors,
   createAccount,
   createAdmin,
   createBroadcast,
@@ -12,6 +13,7 @@ import {
   deleteAdmin,
   deleteAuditLogs,
   deleteBroadcast,
+  deleteBusinessError,
   deleteNotification,
   deletePlan,
   deprecatePlanVersion,
@@ -27,6 +29,7 @@ import {
   listAuditLogs,
   listBroadcasts,
   listBusinesses,
+  listBusinessErrors,
   listNotifications,
   listPayments,
   listPlans,
@@ -36,6 +39,7 @@ import {
   publishPlanVersion,
   recordPayment,
   renewSubscription,
+  resolveBusinessError,
   resumeBusiness,
   resumeSubscription,
   reversePayment,
@@ -58,6 +62,7 @@ import {
   type AuditLogsResponse,
   type BroadcastNotification,
   type Business,
+  type BusinessErrorLog,
   type ChangeSubscriptionPlanPayload,
   type CreateAccountPayload,
   type CreateBroadcastPayload,
@@ -1094,6 +1099,57 @@ export function useClearAdminNotifications() {
     setLoading(true);
     try {
       return await clearNotifications(readOnly);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  return { mutate, loading };
+}
+
+
+export function useBusinessErrors(
+  params?: { businessId?: string; severity?: string; resolved?: string; limit?: number },
+  enabled = true,
+): ApiCallState<{ errors: BusinessErrorLog[] }> {
+  return useApiCall(
+    () => listBusinessErrors(params),
+    enabled,
+    [params?.businessId, params?.severity, params?.resolved, params?.limit],
+  );
+}
+
+export function useResolveBusinessError() {
+  const [loading, setLoading] = useState(false);
+  const mutate = useCallback(async (id: string, resolved = true) => {
+    setLoading(true);
+    try {
+      return await resolveBusinessError(id, resolved);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  return { mutate, loading };
+}
+
+export function useDeleteBusinessError() {
+  const [loading, setLoading] = useState(false);
+  const mutate = useCallback(async (id: string) => {
+    setLoading(true);
+    try {
+      await deleteBusinessError(id);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  return { mutate, loading };
+}
+
+export function useClearBusinessErrors() {
+  const [loading, setLoading] = useState(false);
+  const mutate = useCallback(async (businessId?: string) => {
+    setLoading(true);
+    try {
+      return await clearBusinessErrors(businessId);
     } finally {
       setLoading(false);
     }

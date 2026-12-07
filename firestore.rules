@@ -1366,5 +1366,10 @@ service cloud.firestore {
         !isBusinessArchived(existing().businessId) &&
         hasBusinessRole(existing().businessId, ['OWNER']);
     }
+
+    // POS Client Crash & Sync Error Telemetry (written/read strictly via backend APIs)
+    match /businessErrors/{errorId} {
+      allow read, write: if false;
+    }
   }
 }

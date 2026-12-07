@@ -92,6 +92,12 @@ service firebase.storage {
         request.resource.contentType in ['application/pdf', 'image/png', 'image/jpeg'];
     }
 
+    // Admin broadcast popup images: readable via Admin SDK token or POS clients; writable/deletable only via Admin SDK
+    match /broadcasts/{fileName} {
+      allow read: if isSignedIn() && isValidSegment(fileName);
+      allow write: if false;
+    }
+
     // Encrypted merchant backups (.enc): OWNER only, strictly private, <= 25 MB
     match /businesses/{businessId}/outlets/{outletId}/backups/{backupFile} {
       allow read: if isValidSegment(businessId) &&

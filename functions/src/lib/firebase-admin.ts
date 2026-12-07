@@ -9,6 +9,7 @@
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
+import { getStorage } from 'firebase-admin/storage';
 
 // Initialize app if not already initialized
 const app = getApps()[0] ?? initializeApp();
@@ -21,3 +22,4 @@ try {
   // Ignore if settings were already applied on this Firestore instance
 }
 export const auth = getAuth(app);
+export const storage = getStorage(app);

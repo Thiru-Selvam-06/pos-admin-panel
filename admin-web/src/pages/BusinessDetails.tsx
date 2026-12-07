@@ -3,10 +3,14 @@ import { useNavigate, useParams } from 'react-router-dom';
 import {
   useAccount,
   useBusiness,
+  useBusinessErrors,
+  useClearBusinessErrors,
+  useDeleteBusinessError,
   useDisableAccount,
   useEntitlementCatalog,
   usePlans,
   useRenewSubscription,
+  useResolveBusinessError,
   useResumeBusiness,
   useResumeSubscription,
   useSubscription,
@@ -36,6 +40,7 @@ export function BusinessDetails(): React.JSX.Element {
   const subscription = useSubscription(id);
   const catalog = useEntitlementCatalog();
   const plans = usePlans();
+  const businessErrors = useBusinessErrors({ businessId: id, limit: 50 }, Boolean(id));
 
   const suspendBiz = useSuspendBusiness();
   const resumeBiz = useResumeBusiness();
@@ -44,6 +49,9 @@ export function BusinessDetails(): React.JSX.Element {
   const resumeSub = useResumeSubscription();
   const renewSub = useRenewSubscription();
   const updateAccess = useUpdateBusinessAccess();
+  const resolveErr = useResolveBusinessError();
+  const deleteErr = useDeleteBusinessError();
+  const clearErrs = useClearBusinessErrors();
 
   const [editingBiz, setEditingBiz] = useState(false);
   const [transferringBiz, setTransferringBiz] = useState(false);
@@ -745,6 +753,129 @@ export function BusinessDetails(): React.JSX.Element {
                 </div>
               </div>
             </CapabilityGate>
+          </Panel>
+
+          <Panel
+            title="Business Error & Crash Logs"
+            subtitle="App crash, sync, and runtime telemetry reported from this business's POS devices"
+            action={
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={() => businessErrors.reload()}
+                >
+                  Refresh
+                </button>
+                {(businessErrors.data?.errors ?? []).length > 0 ? (
+                  <CapabilityGate capability="biz.edit">
+                    <button
+                      type="button"
+                      className="button button-danger"
+                      onClick={() => {
+                        if (!confirm('Clear all error logs for this business?')) return;
+                        void clearErrs.mutate(biz.id).then(() => {
+                          toast.success('Business error logs cleared');
+                          businessErrors.reload();
+                        }).catch((e) => toast.error(e instanceof Error ? e.message : 'Failed to clear logs'));
+                      }}
+                    >
+                      Clear all
+                    </button>
+                  </CapabilityGate>
+                ) : null}
+              </div>
+            }
+          >
+            {businessErrors.loading ? (
+              <LoadingRows count={3} />
+            ) : businessErrors.error ? (
+              <ErrorState message={businessErrors.error} onRetry={businessErrors.reload} />
+            ) : (businessErrors.data?.errors ?? []).length === 0 ? (
+              <EmptyState
+                title="No reported errors"
+                message="Errors reported by the Android POS app via POST /client/errors will appear here."
+              />
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>SEVERITY / STATUS</th>
+                      <th>ERROR MESSAGE &amp; SCREEN</th>
+                      <th>DEVICE / APP</th>
+                      <th>TIME</th>
+                      <th>ACTIONS</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(businessErrors.data?.errors ?? []).map((errLog) => (
+                      <tr key={errLog.id}>
+                        <td>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', alignItems: 'flex-start' }}>
+                            <Badge value={errLog.severity} />
+                            {errLog.resolved ? <Badge value="RESOLVED" /> : null}
+                          </div>
+                        </td>
+                        <td>
+                          <strong>{errLog.message}</strong>
+                          {(errLog.code || errLog.screen) ? (
+                            <div>
+                              <small className="muted">
+                                {[errLog.code, errLog.screen].filter(Boolean).join(' · ')}
+                              </small>
+                            </div>
+                          ) : null}
+                          {errLog.stackTrace ? (
+                            <details style={{ marginTop: '0.25rem' }}>
+                              <summary className="text-action" style={{ display: 'inline', cursor: 'pointer' }}>
+                                Stack trace
+                              </summary>
+                              <pre className="json-diff-block" style={{ marginTop: '0.35rem' }}>{errLog.stackTrace}</pre>
+                            </details>
+                          ) : null}
+                        </td>
+                        <td>
+                          <div>{errLog.deviceId || '—'}</div>
+                          {errLog.appVersion ? <small className="muted">v{errLog.appVersion}</small> : null}
+                        </td>
+                        <td>{formatDate(new Date(errLog.createdAt).getTime(), reportingTimeZone)}</td>
+                        <td>
+                          <CapabilityGate capability="biz.edit">
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', alignItems: 'flex-start' }}>
+                              <button
+                                type="button"
+                                className="text-action"
+                                onClick={() => {
+                                  void resolveErr.mutate(errLog.id, !errLog.resolved).then(() => {
+                                    toast.success(errLog.resolved ? 'Marked unresolved' : 'Marked resolved');
+                                    businessErrors.reload();
+                                  }).catch((e) => toast.error(e instanceof Error ? e.message : 'Failed to update status'));
+                                }}
+                              >
+                                {errLog.resolved ? 'Reopen' : 'Resolve'}
+                              </button>
+                              <button
+                                type="button"
+                                className="text-action text-danger"
+                                onClick={() => {
+                                  void deleteErr.mutate(errLog.id).then(() => {
+                                    toast.success('Error log deleted');
+                                    businessErrors.reload();
+                                  }).catch((e) => toast.error(e instanceof Error ? e.message : 'Failed to delete log'));
+                                }}
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </CapabilityGate>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </Panel>
         </>
       ) : null}

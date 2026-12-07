@@ -7,6 +7,7 @@ import type {
   AuditLogsResponse,
   BroadcastNotification,
   Business,
+  BusinessErrorLog,
   ChangeSubscriptionPlanPayload,
   CreateAccountPayload,
   CreateBroadcastPayload,
@@ -600,5 +601,33 @@ export const functionsApiClient = {
 
   deleteBroadcast(id: string): Promise<void> {
     return apiDelete<void>(`/broadcasts/${encodeURIComponent(id)}`);
+  },
+
+  // Business Error & Crash Telemetry
+  listBusinessErrors(params?: {
+    businessId?: string;
+    severity?: string;
+    resolved?: string;
+    limit?: number;
+  }): Promise<{ errors: BusinessErrorLog[] }> {
+    const qs = buildQuery({
+      businessId: params?.businessId,
+      severity: params?.severity,
+      resolved: params?.resolved,
+      limit: params?.limit,
+    });
+    return apiGet<{ errors: BusinessErrorLog[] }>(`/errors${qs}`);
+  },
+
+  resolveBusinessError(id: string, resolved = true): Promise<BusinessErrorLog> {
+    return apiPatch<BusinessErrorLog>(`/errors/${encodeURIComponent(id)}`, { resolved });
+  },
+
+  deleteBusinessError(id: string): Promise<void> {
+    return apiDelete<void>(`/errors/${encodeURIComponent(id)}`);
+  },
+
+  clearBusinessErrors(businessId?: string): Promise<{ deleted: number }> {
+    return apiDelete<{ deleted: number }>(`/errors${buildQuery({ businessId })}`);
   },
 };

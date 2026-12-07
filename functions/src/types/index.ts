@@ -43,6 +43,7 @@ export interface BroadcastNotificationDoc {
   title: string;
   message: string;
   imageUrl?: string | null;
+  imageStoragePath?: string | null;
   priority: 'INFO' | 'WARNING' | 'URGENT';
   targetAudience: 'ALL' | 'TRIAL' | 'PAID';
   sendMode: 'IMMEDIATE' | 'SCHEDULED';
@@ -315,6 +316,26 @@ export interface AuditLogDoc {
   before?: any;
   after?: any;
   metadata?: Record<string, any>;
+}
+
+export interface BusinessErrorLogDoc {
+  id: string;
+  businessId: string;
+  businessName?: string;
+  deviceId?: string;
+  appVersion?: string;
+  uid?: string;
+  userEmail?: string;
+  severity: 'WARN' | 'ERROR' | 'FATAL';
+  code?: string;
+  screen?: string;
+  message: string;
+  stackTrace?: string;
+  metadata?: Record<string, any>;
+  resolved: boolean;
+  resolvedBy?: string;
+  resolvedAt?: string;
+  createdAt: string;
 }
 
 // ============================================================================

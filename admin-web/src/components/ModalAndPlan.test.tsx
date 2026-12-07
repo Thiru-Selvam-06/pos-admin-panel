@@ -65,6 +65,10 @@ vi.mock('../lib/api-client', () => ({
   listBroadcasts: vi.fn().mockResolvedValue({ broadcasts: [] }),
   createBroadcast: vi.fn(),
   deleteBroadcast: vi.fn(),
+  listBusinessErrors: vi.fn().mockResolvedValue({ errors: [] }),
+  resolveBusinessError: vi.fn(),
+  deleteBusinessError: vi.fn(),
+  clearBusinessErrors: vi.fn().mockResolvedValue({ deleted: 0 }),
   getBusiness: vi.fn().mockResolvedValue(null),
   getAccount: vi.fn().mockResolvedValue(null),
   getSubscription: vi.fn().mockResolvedValue(null),
@@ -427,5 +431,186 @@ describe('Admin action buttons and visible modals', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Full view' }));
     expect(screen.getByTestId('alert-full-message')).toHaveTextContent('Thiru was assigned to Weekly until 14 Dec');
     expect(screen.getByRole('button', { name: 'Delete alert' })).toBeInTheDocument();
+  });
+
+  it('distinguishes verified PAID vs PLAN · UNPAID on Dashboard based on recorded payments', async () => {
+    const api = await import('../lib/api-client');
+    vi.mocked(api.listBusinesses).mockResolvedValueOnce({
+      items: [
+        {
+          id: 'biz_paid',
+          name: 'Thiru',
+          phone: '+918939889471',
+          ownerEmail: '',
+          status: 'ACTIVE',
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          createdBy: 'pos',
+        },
+        {
+          id: 'biz_unpaid',
+          name: 'First Cry',
+          phone: '8925624885',
+          ownerEmail: 'fc@example.com',
+          status: 'ACTIVE',
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          createdBy: 'pos',
+        },
+      ],
+      hasMore: false,
+    });
+    vi.mocked(api.listSubscriptions).mockResolvedValueOnce({
+      items: [
+        {
+          id: 'biz_paid',
+          businessId: 'biz_paid',
+          planId: 'WEEKLY',
+          planName: 'Weekly',
+          planVersion: 1,
+          startsAt: new Date(Date.now() - 86_400_000).toISOString(),
+          expiresAt: new Date(Date.now() + 6 * 86_400_000).toISOString(),
+          status: 'PAID',
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          createdBy: 'admin',
+        },
+        {
+          id: 'biz_unpaid',
+          businessId: 'biz_unpaid',
+          planId: 'ENTERPRISE',
+          planName: 'Enterprise',
+          planVersion: 1,
+          startsAt: new Date(Date.now() - 86_400_000).toISOString(),
+          expiresAt: new Date(Date.now() + 29 * 86_400_000).toISOString(),
+          status: 'PAID',
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          createdBy: 'admin',
+        },
+      ],
+      hasMore: false,
+    });
+    vi.mocked(api.listPayments).mockResolvedValueOnce({
+      items: [
+        {
+          id: 'pay_1',
+          businessId: 'biz_paid',
+          subscriptionId: 'biz_paid',
+          amountMinor: 40000,
+          currency: 'INR',
+          paidAt: new Date().toISOString(),
+          recordedBy: 'admin',
+          isReversal: false,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+      hasMore: false,
+    });
+    renderWithProviders(<Dashboard />);
+    expect(await screen.findByText('ACTIVE · UNPAID')).toBeInTheDocument();
+    expect(screen.getByText(/PAID ·/i)).toBeInTheDocument();
+  });
+
+  it('shows businesses under a clicked Plan Preset chip on Subscriptions page', async () => {
+    const api = await import('../lib/api-client');
+    vi.mocked(api.listPlans).mockResolvedValueOnce({
+      plans: [
+        {
+          id: 'WEEKLY',
+          planId: 'WEEKLY',
+          name: 'Weekly',
+          description: '7d',
+          currency: 'INR',
+          billingCycleDays: 7,
+          priceMinor: 40000,
+          currentVersion: 1,
+          versions: [],
+          features: [],
+          visibility: 'PUBLIC',
+          exclusiveBusinessIds: [],
+          status: 'ACTIVE',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+          createdBy: 'admin',
+        },
+      ],
+    });
+    vi.mocked(api.listBusinesses).mockResolvedValueOnce({
+      items: [
+        {
+          id: 'biz_paid',
+          name: 'Thiru',
+          ownerEmail: '',
+          status: 'ACTIVE',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+          createdBy: 'pos',
+        },
+      ],
+      hasMore: false,
+    });
+    vi.mocked(api.listSubscriptions).mockResolvedValueOnce({
+      items: [
+        {
+          id: 'biz_paid',
+          businessId: 'biz_paid',
+          planId: 'WEEKLY',
+          planName: 'Weekly',
+          planVersion: 1,
+          startsAt: new Date(Date.now() - 86_400_000).toISOString(),
+          expiresAt: new Date(Date.now() + 6 * 86_400_000).toISOString(),
+          status: 'PAID',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+          createdBy: 'admin',
+        },
+      ],
+      hasMore: false,
+    });
+    renderWithProviders(<Subscriptions />);
+    const presetBtn = await screen.findByTestId('plan-preset-chip-WEEKLY');
+    fireEvent.click(presetBtn);
+    expect(screen.getByText(/Businesses on WEEKLY:/i)).toBeInTheDocument();
+  });
+
+  it('displays reported Business Error & Crash Logs on BusinessDetails page', async () => {
+    const api = await import('../lib/api-client');
+    vi.mocked(api.getBusiness).mockResolvedValueOnce({
+      id: 'biz_err_1',
+      name: 'Err Store',
+      ownerEmail: 'err@example.com',
+      status: 'ACTIVE',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      createdBy: 'admin_1',
+    });
+    vi.mocked(api.listBusinessErrors).mockResolvedValueOnce({
+      errors: [
+        {
+          id: 'err_1',
+          businessId: 'biz_err_1',
+          severity: 'FATAL',
+          code: 'SYNC_FAILED',
+          screen: 'BillingScreen',
+          message: 'Invoice upload rejected due to timeout',
+          deviceId: 'pixel-7',
+          appVersion: '1.4.2',
+          resolved: false,
+          createdAt: '2026-12-07T09:00:00.000Z',
+        },
+      ],
+    });
+    render(
+      <MemoryRouter initialEntries={['/businesses/biz_err_1']}>
+        <ToastProvider>
+          <Routes>
+            <Route path="/businesses/:id" element={<BusinessDetails />} />
+          </Routes>
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Business Error & Crash Logs')).toBeInTheDocument();
+    expect(await screen.findByText('Invoice upload rejected due to timeout')).toBeInTheDocument();
   });
 });

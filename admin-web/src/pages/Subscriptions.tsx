@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   useBusinesses,
   useCreatePlan,
+  usePayments,
   usePlans,
   useRenewSubscription,
   useResumeSubscription,
@@ -10,7 +11,7 @@ import {
   useSuspendSubscription,
 } from '../data/useAdminData';
 import type { Subscription, SubscriptionStatus } from '../types/api';
-import { formatBusinessLabel, formatDate, toPlanCode } from '../lib/format';
+import { formatBusinessLabel, formatDate, formatMinor, toPlanCode } from '../lib/format';
 import { reportingTimeZone } from '../lib/firebase';
 import {
   Badge,
@@ -101,12 +102,25 @@ export function Subscriptions(): React.JSX.Element {
     status: activeTab !== 'ALL' ? (activeTab as SubscriptionStatus) : undefined,
   });
   const businesses = useBusinesses({ limit: 100 });
+  const payments = usePayments({ limit: 100 });
   const plans = usePlans();
   const createPlan = useCreatePlan();
 
   const suspendSub = useSuspendSubscription();
   const resumeSub = useResumeSubscription();
   const renewSub = useRenewSubscription();
+
+  const paidNetByBiz = useMemo(() => {
+    const map = new Map<string, { minor: number; currency: string }>();
+    for (const p of payments.data?.items ?? []) {
+      const prev = map.get(p.businessId) ?? { minor: 0, currency: p.currency || 'INR' };
+      map.set(p.businessId, {
+        minor: prev.minor + p.amountMinor,
+        currency: p.currency || prev.currency,
+      });
+    }
+    return map;
+  }, [payments.data?.items]);
 
   const businessMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -431,9 +445,25 @@ export function Subscriptions(): React.JSX.Element {
     },
     {
       key: 'status',
-      label: 'STATUS',
+      label: 'STATUS & PAYMENT',
       sortable: true,
-      render: (s) => <Badge value={s.status} />,
+      render: (s) => {
+        const paid = paidNetByBiz.get(s.businessId);
+        const hasPaid = (paid?.minor ?? 0) > 0;
+        if (s.isUnassignedTrial) {
+          return <Badge value="TRIAL" />;
+        }
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', alignItems: 'flex-start' }}>
+            <Badge value={s.status} />
+            {hasPaid ? (
+              <Badge value="COMPLETED" label={`Paid · ${formatMinor(paid!.minor, paid!.currency)}`} />
+            ) : (
+              <Badge value="UNPAID" label="Unpaid (Plan assigned)" />
+            )}
+          </div>
+        );
+      },
     },
     {
       key: 'startsAt',
@@ -599,26 +629,88 @@ export function Subscriptions(): React.JSX.Element {
           </CapabilityGate>
         </div>
         {(plans.data?.plans ?? []).length > 0 ? (
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            {(plans.data?.plans ?? []).map((p) => (
-              <span
-                key={p.planId}
+          <div>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              {(plans.data?.plans ?? []).map((p) => {
+                const matchingSubs = items.filter((s) => !s.isUnassignedTrial && s.planId === p.planId);
+                const isSelectedPreset = String(filterValues.planId || '').toUpperCase() === p.planId.toUpperCase();
+                return (
+                  <button
+                    key={p.planId}
+                    type="button"
+                    data-testid={`plan-preset-chip-${p.planId}`}
+                    onClick={() => {
+                      if (isSelectedPreset) {
+                        setFilter('planId', '');
+                      } else {
+                        selectTab('ALL');
+                        setFilter('planId', p.planId);
+                      }
+                    }}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      padding: '0.4rem 0.75rem',
+                      borderRadius: '999px',
+                      border: isSelectedPreset
+                        ? '1px solid var(--color-primary-purple)'
+                        : '1px solid var(--color-border)',
+                      fontSize: '0.82rem',
+                      cursor: 'pointer',
+                      background: isSelectedPreset ? 'var(--color-primary-purple-light)' : 'var(--color-canvas)',
+                      color: 'var(--color-main-text)',
+                    }}
+                  >
+                    <strong>{p.name}</strong>
+                    <span className="muted">({p.planId} · {p.billingCycleDays}d · v{p.currentVersion})</span>
+                    <Badge value="ACTIVE" label={`${matchingSubs.length} biz`} />
+                    {p.visibility === 'EXCLUSIVE' ? <Badge value="EXCLUSIVE" /> : null}
+                  </button>
+                );
+              })}
+            </div>
+            {String(filterValues.planId || '').trim() ? (
+              <div
                 style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.4rem',
-                  padding: '0.35rem 0.65rem',
-                  borderRadius: '999px',
+                  marginTop: '0.75rem',
+                  padding: '0.65rem 0.85rem',
+                  borderRadius: 'var(--radius-md)',
                   border: '1px solid var(--color-border)',
-                  fontSize: '0.82rem',
-                  background: 'var(--color-canvas)',
+                  backgroundColor: 'var(--color-canvas)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '0.75rem',
+                  flexWrap: 'wrap',
                 }}
               >
-                <strong>{p.name}</strong>
-                <span className="muted">({p.planId} · {p.billingCycleDays}d · v{p.currentVersion})</span>
-                {p.visibility === 'EXCLUSIVE' ? <Badge value="EXCLUSIVE" /> : null}
-              </span>
-            ))}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <strong>Businesses on {String(filterValues.planId)}:</strong>
+                  {filteredSubscriptions.length > 0 ? (
+                    filteredSubscriptions.map((sub) => (
+                      <button
+                        key={sub.businessId}
+                        type="button"
+                        className="text-action"
+                        onClick={() => navigate(`/businesses/${sub.businessId}`)}
+                      >
+                        {businessMap.get(sub.businessId) || sub.businessId} ({sub.status})
+                      </button>
+                    ))
+                  ) : (
+                    <span className="muted">No businesses assigned to this plan preset yet.</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={() => setFilter('planId', '')}
+                >
+                  Show all plans
+                </button>
+              </div>
+            ) : null}
           </div>
         ) : (
           <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>

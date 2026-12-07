@@ -369,3 +369,23 @@ export interface PhoneSearchResponse extends Subscription {
   subscription?: Subscription;
   matches?: PhoneSearchMatch[];
 }
+
+export interface BusinessErrorLog {
+  id: string;
+  businessId: string;
+  businessName?: string;
+  deviceId?: string;
+  appVersion?: string;
+  uid?: string;
+  userEmail?: string;
+  severity: 'WARN' | 'ERROR' | 'FATAL';
+  code?: string;
+  screen?: string;
+  message: string;
+  stackTrace?: string;
+  metadata?: Record<string, unknown>;
+  resolved: boolean;
+  resolvedBy?: string;
+  resolvedAt?: string;
+  createdAt: string;
+}

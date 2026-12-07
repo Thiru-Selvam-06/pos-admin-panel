@@ -1,18 +1,28 @@
 import { useMemo, useState } from 'react';
-import { useAuditLogs } from '../data/useAdminData';
+import { useNavigate } from 'react-router-dom';
+import {
+  useAuditLogs,
+  useBusinessErrors,
+  useClearBusinessErrors,
+  useDeleteBusinessError,
+  useResolveBusinessError,
+} from '../data/useAdminData';
 import type { AuditLog } from '../types/api';
 import { formatDate } from '../lib/format';
 import { AUDIT_ACTION_OPTIONS, formatAuditAction } from '../lib/audit-labels';
 import { reportingTimeZone } from '../lib/firebase';
-import { Badge, EnhancedPagination, ErrorState, LoadingRows, Notice, SortableTable, type Column } from '../components/ui';
+import { Badge, EmptyState, EnhancedPagination, ErrorState, LoadingRows, Notice, SortableTable, type Column } from '../components/ui';
 import { FilterPanel, useFilters, type Filter } from '../components/FilterPanel';
+import { useToast } from '../components/Toast';
 
 const PAGE_SIZE = 25;
 
 export function Activity(): React.JSX.Element {
+  const navigate = useNavigate();
+  const toast = useToast();
   const [cursorStack, setCursorStack] = useState<(string | undefined)[]>([undefined]);
   const [pageIndex, setPageIndex] = useState(0);
-  const [viewMode, setViewMode] = useState<'table' | 'timeline'>('table');
+  const [viewMode, setViewMode] = useState<'table' | 'timeline' | 'errors'>('table');
 
   const filterConfig: Filter[] = [
     { key: 'search', label: 'Search', type: 'text', placeholder: 'Action, admin, or resource ID' },
@@ -65,6 +75,10 @@ export function Activity(): React.JSX.Element {
     cursor: cursorStack[pageIndex],
     action: filterValues.action !== 'ALL' ? String(filterValues.action) : undefined,
   });
+  const businessErrors = useBusinessErrors({ limit: 100 }, viewMode === 'errors');
+  const resolveErr = useResolveBusinessError();
+  const deleteErr = useDeleteBusinessError();
+  const clearErrs = useClearBusinessErrors();
 
   const items = activity.data?.logs ?? [];
 
@@ -146,6 +160,14 @@ export function Activity(): React.JSX.Element {
             >
               Timeline
             </button>
+            <button
+              type="button"
+              className={`view-toggle-btn ${viewMode === 'errors' ? 'active' : ''}`}
+              onClick={() => setViewMode('errors')}
+              aria-label="Business errors view"
+            >
+              Business Errors
+            </button>
           </div>
         </div>
       </div>
@@ -168,7 +190,115 @@ export function Activity(): React.JSX.Element {
           />
         </div>
 
-        {viewMode === 'table' ? (
+        {viewMode === 'errors' ? (
+          <div>
+            <div style={{ padding: 'var(--space-3) var(--space-5)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--color-border)' }}>
+              <strong>POS Business Error &amp; Crash Telemetry ({(businessErrors.data?.errors ?? []).length})</strong>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button type="button" className="button button-secondary" onClick={() => businessErrors.reload()}>
+                  Refresh
+                </button>
+                {(businessErrors.data?.errors ?? []).length > 0 ? (
+                  <button
+                    type="button"
+                    className="button button-danger"
+                    onClick={() => {
+                      if (!confirm('Clear all reported business error logs?')) return;
+                      void clearErrs.mutate().then(() => {
+                        toast.success('Cleared business error logs');
+                        businessErrors.reload();
+                      }).catch((e) => toast.error(e instanceof Error ? e.message : 'Failed to clear logs'));
+                    }}
+                  >
+                    Clear all
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            {businessErrors.loading ? (
+              <LoadingRows count={5} />
+            ) : businessErrors.error ? (
+              <ErrorState message={businessErrors.error} onRetry={businessErrors.reload} />
+            ) : (businessErrors.data?.errors ?? []).length === 0 ? (
+              <EmptyState
+                title="No business errors reported"
+                message="App sync/crash errors submitted from merchant POS apps will appear here."
+              />
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>BUSINESS</th>
+                      <th>SEVERITY / STATUS</th>
+                      <th>ERROR MESSAGE</th>
+                      <th>DEVICE / VERSION</th>
+                      <th>TIME</th>
+                      <th>ACTIONS</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(businessErrors.data?.errors ?? []).map((errLog) => (
+                      <tr key={errLog.id}>
+                        <td>
+                          <button
+                            type="button"
+                            className="text-action"
+                            onClick={() => navigate(`/businesses/${errLog.businessId}`)}
+                          >
+                            {errLog.businessName || errLog.businessId}
+                          </button>
+                          <div><small className="muted">{errLog.businessId}</small></div>
+                        </td>
+                        <td>
+                          <Badge value={errLog.severity} />
+                          {errLog.resolved ? <div style={{ marginTop: '0.25rem' }}><Badge value="RESOLVED" /></div> : null}
+                        </td>
+                        <td>
+                          <strong>{errLog.message}</strong>
+                          {(errLog.code || errLog.screen) ? (
+                            <div><small className="muted">{[errLog.code, errLog.screen].filter(Boolean).join(' · ')}</small></div>
+                          ) : null}
+                        </td>
+                        <td>
+                          <div>{errLog.deviceId || '—'}</div>
+                          {errLog.appVersion ? <small className="muted">v{errLog.appVersion}</small> : null}
+                        </td>
+                        <td>{formatDate(new Date(errLog.createdAt).getTime(), reportingTimeZone)}</td>
+                        <td>
+                          <div style={{ display: 'flex', gap: '0.5rem' }}>
+                            <button
+                              type="button"
+                              className="text-action"
+                              onClick={() => {
+                                void resolveErr.mutate(errLog.id, !errLog.resolved).then(() => {
+                                  businessErrors.reload();
+                                });
+                              }}
+                            >
+                              {errLog.resolved ? 'Reopen' : 'Resolve'}
+                            </button>
+                            <button
+                              type="button"
+                              className="text-action text-danger"
+                              onClick={() => {
+                                void deleteErr.mutate(errLog.id).then(() => {
+                                  businessErrors.reload();
+                                });
+                              }}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        ) : viewMode === 'table' ? (
           <div className="table-wrap">
             {activity.loading ? (
               <LoadingRows count={5} />

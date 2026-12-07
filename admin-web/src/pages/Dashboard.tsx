@@ -34,7 +34,7 @@ export function Dashboard(): React.JSX.Element {
 
   const businesses = useBusinesses({ limit: 100 });
   const subscriptions = useSubscriptions({ limit: 100 });
-  const payments = usePayments({ limit: 10 });
+  const payments = usePayments({ limit: 100 });
   const auditLogs = useAuditLogs({ limit: 10 });
   const exportData = useExportData();
   const toast = useToast();
@@ -68,7 +68,8 @@ export function Dashboard(): React.JSX.Element {
 
   const bizItems = businesses.data?.items ?? [];
   const subItems = subscriptions.data?.items ?? [];
-  const paymentItems = payments.data?.items ?? [];
+  const allPaymentItems = payments.data?.items ?? [];
+  const paymentItems = allPaymentItems.slice(0, 10);
   const logItems = auditLogs.data?.logs ?? [];
 
   const businessNameMap = useMemo(() => {
@@ -97,13 +98,30 @@ export function Dashboard(): React.JSX.Element {
     () => bizItems.filter((b) => new Date(b.createdAt).getTime() >= sevenDaysAgoMs).length,
     [bizItems, sevenDaysAgoMs],
   );
-  const subStatusByBiz = useMemo(() => {
-    const map = new Map<string, string>();
+  const subByBiz = useMemo(() => {
+    const map = new Map<string, (typeof subItems)[number]>();
     for (const s of subItems) {
-      map.set(s.businessId, s.status);
+      map.set(s.businessId, s);
     }
     return map;
   }, [subItems]);
+
+  const paidNetByBiz = useMemo(() => {
+    const map = new Map<string, { minor: number; currency: string }>();
+    for (const p of allPaymentItems) {
+      const prev = map.get(p.businessId) ?? { minor: 0, currency: p.currency || 'INR' };
+      map.set(p.businessId, {
+        minor: prev.minor + p.amountMinor,
+        currency: p.currency || prev.currency,
+      });
+    }
+    return map;
+  }, [allPaymentItems]);
+
+  const verifiedPaidCount = subItems.filter(
+    (s) => s.status === 'PAID' && (paidNetByBiz.get(s.businessId)?.minor ?? 0) > 0,
+  ).length;
+  const unpaidAssignedCount = paidCount - verifiedPaidCount;
 
   const netRecentPaymentsMinor = paymentItems.reduce((sum, p) => sum + p.amountMinor, 0);
   const primaryCurrency = paymentItems[0]?.currency || 'INR';
@@ -191,8 +209,23 @@ export function Dashboard(): React.JSX.Element {
                   navigate('/subscriptions?status=PAID');
                 }}
               >
-                {paidCount} paid
+                {verifiedPaidCount} paid
               </button>
+              {unpaidAssignedCount > 0 ? (
+                <>
+                  {' · '}
+                  <button
+                    type="button"
+                    className="text-action"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      navigate('/subscriptions?status=PAID');
+                    }}
+                  >
+                    {unpaidAssignedCount} unpaid
+                  </button>
+                </>
+              ) : null}
               {' · '}
               <button
                 type="button"
@@ -304,7 +337,12 @@ export function Dashboard(): React.JSX.Element {
                   </thead>
                   <tbody>
                     {recentNewBusinesses.map((biz) => {
-                      const subStatus = subStatusByBiz.get(biz.id) || 'TRIAL';
+                      const sub = subByBiz.get(biz.id);
+                      const subStatus = sub?.status || 'TRIAL';
+                      const paid = paidNetByBiz.get(biz.id);
+                      const hasPaid = (paid?.minor ?? 0) > 0;
+                      const planLabel = sub && !sub.isUnassignedTrial ? sub.planName || sub.planId : 'Free Trial';
+
                       return (
                         <tr
                           key={biz.id}
@@ -317,7 +355,18 @@ export function Dashboard(): React.JSX.Element {
                           </td>
                           <td>{biz.phone || biz.ownerEmail || '—'}</td>
                           <td>
-                            <Badge value={subStatus} />
+                            {subStatus === 'PAID' ? (
+                              hasPaid ? (
+                                <Badge value="PAID" label={`PAID · ${formatMinor(paid!.minor, paid!.currency)}`} />
+                              ) : (
+                                <Badge value="UNPAID" label="ACTIVE · UNPAID" />
+                              )
+                            ) : (
+                              <Badge value={subStatus} />
+                            )}
+                            <div>
+                              <small className="muted">{planLabel}</small>
+                            </div>
                           </td>
                           <td className="activity-time-cell">
                             {formatDate(new Date(biz.createdAt).getTime(), reportingTimeZone)}

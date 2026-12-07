@@ -18,6 +18,7 @@ import type {
   BroadcastNotification,
   Business,
   BusinessAccessOverrides,
+  BusinessErrorLog,
   ChangeSubscriptionPlanPayload,
   CreateAccountPayload,
   CreateBroadcastPayload,
@@ -68,6 +69,7 @@ export type {
   BroadcastNotification,
   Business,
   BusinessAccessOverrides,
+  BusinessErrorLog,
   ChangeSubscriptionPlanPayload,
   CreateAccountPayload,
   CreateBroadcastPayload,
@@ -448,6 +450,27 @@ export function deleteBroadcast(id: string): Promise<void> {
   return functionsApiClient.deleteBroadcast(id);
 }
 
+export function listBusinessErrors(params?: {
+  businessId?: string;
+  severity?: string;
+  resolved?: string;
+  limit?: number;
+}): Promise<{ errors: BusinessErrorLog[] }> {
+  return functionsApiClient.listBusinessErrors(params);
+}
+
+export function resolveBusinessError(id: string, resolved = true): Promise<BusinessErrorLog> {
+  return functionsApiClient.resolveBusinessError(id, resolved);
+}
+
+export function deleteBusinessError(id: string): Promise<void> {
+  return functionsApiClient.deleteBusinessError(id);
+}
+
+export function clearBusinessErrors(businessId?: string): Promise<{ deleted: number }> {
+  return functionsApiClient.clearBusinessErrors(businessId);
+}
+
 export class ApiClientError extends Error {
   constructor(
     public code: string,
@@ -516,4 +539,8 @@ export const apiClient = {
   listBroadcasts,
   createBroadcast,
   deleteBroadcast,
+  listBusinessErrors,
+  resolveBusinessError,
+  deleteBusinessError,
+  clearBusinessErrors,
 };

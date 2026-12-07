@@ -1,8 +1,78 @@
+import crypto from 'crypto';
 import { BroadcastNotificationDoc } from '../types';
 import { writeAuditLog } from './audit-service';
-import { db } from './firebase-admin';
+import { db, storage } from './firebase-admin';
 
 const COLLECTION = 'userBroadcastNotifications';
+
+function resolveDefaultBucketName(): string {
+  const envBucket = process.env.FIREBASE_STORAGE_BUCKET;
+  if (envBucket) return envBucket;
+  const cfg = process.env.FIREBASE_CONFIG ? JSON.parse(process.env.FIREBASE_CONFIG) : null;
+  if (cfg?.storageBucket) return String(cfg.storageBucket);
+  const projectId = process.env.GCLOUD_PROJECT || process.env.GCP_PROJECT || 'pos-development-7fa10';
+  return `${projectId}.firebasestorage.app`;
+}
+
+async function tryUploadImageToStorage(
+  broadcastId: string,
+  dataUri: string,
+): Promise<{ imageUrl: string; imageStoragePath: string } | null> {
+  const match = /^data:(image\/(png|jpe?g|webp|gif));base64,([A-Za-z0-9+/=]+)$/i.exec(dataUri);
+  if (!match) return null;
+
+  const contentType = match[1].toLowerCase();
+  const extRaw = match[2].toLowerCase();
+  const ext = extRaw === 'jpeg' ? 'jpg' : extRaw;
+  const buffer = Buffer.from(match[3], 'base64');
+  const objectPath = `broadcasts/${broadcastId}.${ext}`;
+  const downloadToken = crypto.randomUUID();
+
+  try {
+    const bucket = storage.bucket(resolveDefaultBucketName());
+    const file = bucket.file(objectPath);
+    await file.save(buffer, {
+      metadata: {
+        contentType,
+        cacheControl: 'public, max-age=31536000',
+        metadata: {
+          firebaseStorageDownloadTokens: downloadToken,
+          broadcastId,
+        },
+      },
+    });
+    const imageUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(objectPath)}?alt=media&token=${downloadToken}`;
+    return { imageUrl, imageStoragePath: objectPath };
+  } catch (err) {
+    console.warn('Firebase Storage upload skipped (falling back to inline Firestore image):', err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
+async function deleteStorageObjectIfPresent(doc: Partial<BroadcastNotificationDoc>): Promise<void> {
+  const bucketName = resolveDefaultBucketName();
+  const paths = new Set<string>();
+  if (doc.imageStoragePath && typeof doc.imageStoragePath === 'string') {
+    paths.add(doc.imageStoragePath);
+  }
+  if (typeof doc.imageUrl === 'string' && doc.imageUrl.includes('firebasestorage.googleapis.com')) {
+    const m = /\/o\/([^?]+)/.exec(doc.imageUrl);
+    if (m?.[1]) {
+      try {
+        paths.add(decodeURIComponent(m[1]));
+      } catch {
+        // Ignore malformed encoded path
+      }
+    }
+  }
+  for (const objectPath of paths) {
+    try {
+      await storage.bucket(bucketName).file(objectPath).delete({ ignoreNotFound: true });
+    } catch (err) {
+      console.warn(`Failed to delete Firebase Storage object "${objectPath}":`, err instanceof Error ? err.message : err);
+    }
+  }
+}
 
 export async function listBroadcasts(limit = 50): Promise<BroadcastNotificationDoc[]> {
   const safeLimit = Math.min(Math.max(1, limit), 100);
@@ -50,6 +120,9 @@ export async function createBroadcast(
   }
 
   let imageUrl: string | null = null;
+  let imageStoragePath: string | null = null;
+  const ref = db.collection(COLLECTION).doc();
+
   if (typeof payload.imageUrl === 'string' && payload.imageUrl.trim()) {
     const trimmedImg = payload.imageUrl.trim();
     const isHttp = /^https?:\/\//i.test(trimmedImg);
@@ -57,10 +130,20 @@ export async function createBroadcast(
     if (!isHttp && !isDataImage) {
       throw new Error('Image must be an HTTP/HTTPS URL or a valid PNG/JPEG/WEBP/GIF image upload');
     }
-    if (trimmedImg.length > 600_000) {
-      throw new Error('Uploaded notification image is too large (max ~450 KB). Please use a smaller image or an image URL.');
+    if (isDataImage) {
+      if (trimmedImg.length > 600_000) {
+        throw new Error('Uploaded notification image is too large (max ~450 KB). Please use a smaller image or an image URL.');
+      }
+      const uploaded = await tryUploadImageToStorage(ref.id, trimmedImg);
+      if (uploaded) {
+        imageUrl = uploaded.imageUrl;
+        imageStoragePath = uploaded.imageStoragePath;
+      } else {
+        imageUrl = trimmedImg;
+      }
+    } else {
+      imageUrl = trimmedImg;
     }
-    imageUrl = trimmedImg;
   }
 
   const nowMs = Date.now();
@@ -99,12 +182,12 @@ export async function createBroadcast(
   const status: BroadcastNotificationDoc['status'] =
     sendMode === 'IMMEDIATE' || schedMs <= nowMs ? 'SENT' : 'SCHEDULED';
 
-  const ref = db.collection(COLLECTION).doc();
   const doc: BroadcastNotificationDoc = {
     id: ref.id,
     title,
     message,
     imageUrl,
+    ...(imageStoragePath ? { imageStoragePath } : {}),
     priority,
     targetAudience,
     sendMode,
@@ -126,12 +209,11 @@ export async function createBroadcast(
     resourceType: 'config',
     resourceId: doc.id,
     after: {
-      ...doc,
-      imageUrl: doc.imageUrl
-        ? doc.imageUrl.startsWith('data:')
-          ? '[uploaded-image-omitted-from-audit]'
-          : doc.imageUrl
-        : null,
+      id: doc.id,
+      title: doc.title,
+      targetAudience: doc.targetAudience,
+      sendMode: doc.sendMode,
+      imageStoragePath: imageStoragePath ?? null,
     },
   });
 
@@ -149,7 +231,12 @@ export async function cancelBroadcast(
     throw new Error('Notification not found');
   }
   const before = snap.data() as BroadcastNotificationDoc;
-  await ref.delete();
+
+  // Delete image object from Firebase Storage (if uploaded/stored) AND remove broadcast doc
+  await Promise.all([
+    deleteStorageObjectIfPresent(before),
+    ref.delete(),
+  ]);
 
   await writeAuditLog({
     adminUid,
@@ -158,12 +245,8 @@ export async function cancelBroadcast(
     resourceType: 'config',
     resourceId: id,
     before: {
-      ...before,
-      imageUrl: before.imageUrl
-        ? before.imageUrl.startsWith('data:')
-          ? '[uploaded-image-omitted-from-audit]'
-          : before.imageUrl
-        : null,
+      id: before.id,
+      deletedFromStorage: Boolean(before.imageStoragePath),
     },
   });
 }

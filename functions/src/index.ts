@@ -24,6 +24,7 @@ import configRouter from './routes/config';
 import migrationsRouter from './routes/migrations';
 import notificationsRouter from './routes/notifications';
 import broadcastsRouter from './routes/broadcasts';
+import errorsRouter from './routes/errors';
 
 const app = express();
 
@@ -205,6 +206,7 @@ app.use('/config', authenticate, rateLimit({ keyPrefix: 'config', maxRequests: 2
 app.use('/migrations', authenticate, rateLimit({ keyPrefix: 'migrations', maxRequests: 15 }), migrationsRouter);
 app.use('/notifications', authenticate, rateLimit({ keyPrefix: 'notifications', maxRequests: 60 }), notificationsRouter);
 app.use('/broadcasts', authenticate, rateLimit({ keyPrefix: 'broadcasts', maxRequests: 30 }), broadcastsRouter);
+app.use('/errors', authenticate, rateLimit({ keyPrefix: 'errors', maxRequests: 60 }), errorsRouter);
 
 // 404 handler
 app.use((_req, res) => {

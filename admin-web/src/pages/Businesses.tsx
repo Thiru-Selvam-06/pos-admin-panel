@@ -2,12 +2,13 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   useBusinesses,
+  usePayments,
   useResumeBusiness,
   useSubscriptions,
   useSuspendBusiness,
 } from '../data/useAdminData';
 import type { Business, BusinessStatus, Subscription } from '../types/api';
-import { formatBusinessName, formatDate } from '../lib/format';
+import { formatBusinessName, formatDate, formatMinor } from '../lib/format';
 import { reportingTimeZone } from '../lib/firebase';
 import {
   Badge,
@@ -70,6 +71,7 @@ export function Businesses(): React.JSX.Element {
     status: activeStatus,
   });
   const subscriptions = useSubscriptions({ limit: 100 });
+  const payments = usePayments({ limit: 100 });
 
   const subscriptionMap = useMemo(() => {
     const map = new Map<string, Subscription>();
@@ -78,6 +80,18 @@ export function Businesses(): React.JSX.Element {
     }
     return map;
   }, [subscriptions.data?.items]);
+
+  const paidNetByBiz = useMemo(() => {
+    const map = new Map<string, { minor: number; currency: string }>();
+    for (const p of payments.data?.items ?? []) {
+      const prev = map.get(p.businessId) ?? { minor: 0, currency: p.currency || 'INR' };
+      map.set(p.businessId, {
+        minor: prev.minor + p.amountMinor,
+        currency: p.currency || prev.currency,
+      });
+    }
+    return map;
+  }, [payments.data?.items]);
 
   const items = businesses.data?.items ?? [];
   const hasMore = Boolean(businesses.data?.hasMore && businesses.data?.cursor);
@@ -240,12 +254,22 @@ export function Businesses(): React.JSX.Element {
       sortable: false,
       render: (biz) => {
         const sub = subscriptionMap.get(biz.id);
+        const paid = paidNetByBiz.get(biz.id);
+        const hasPaid = (paid?.minor ?? 0) > 0;
         if (sub && !sub.isUnassignedTrial) {
           return (
             <div>
               <strong>{sub.planName || sub.planId}</strong>
               <div style={{ marginTop: '0.2rem' }}>
-                <Badge value={sub.status} />
+                {sub.status === 'PAID' ? (
+                  hasPaid ? (
+                    <Badge value="PAID" label={`PAID · ${formatMinor(paid!.minor, paid!.currency)}`} />
+                  ) : (
+                    <Badge value="UNPAID" label="ACTIVE · UNPAID" />
+                  )
+                ) : (
+                  <Badge value={sub.status} />
+                )}
               </div>
             </div>
           );

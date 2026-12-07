@@ -28,6 +28,7 @@ object AdminPanelRoutes {
     const val CLIENT_TICKET = "/client/ticket"
     const val CLIENT_ACK = "/client/ack"
     const val CLIENT_NOTIFICATIONS = "/client/notifications"
+    const val CLIENT_ERRORS = "/client/errors"
 }
 
 enum class AdminBusinessStatus {
@@ -84,6 +85,17 @@ data class AdminAckPayload(
     val acknowledgedPlanVersion: Int?,
     val acknowledgedState: String?,
     val acknowledgedBusinessStatus: String?
+)
+
+data class AdminErrorPayload(
+    val businessId: String,
+    val message: String,
+    val severity: String = "ERROR",
+    val code: String? = null,
+    val screen: String? = null,
+    val deviceId: String? = null,
+    val appVersion: String? = null,
+    val stackTrace: String? = null
 )
 
 data class HttpResponsePayload(
@@ -159,6 +171,22 @@ class AdminPanelConnector(
             idToken = idToken,
             jsonBody = "{}"
         )
+    }
+
+    /** Sends POS client crash/sync error telemetry to Admin Panel (`POST /client/errors`). */
+    fun reportBusinessErrorJson(idToken: String, payload: AdminErrorPayload): HttpResponsePayload {
+        val sb = StringBuilder()
+        sb.append('{')
+        sb.append("\"businessId\":\"${escapeJson(payload.businessId)}\"")
+        sb.append(",\"message\":\"${escapeJson(payload.message)}\"")
+        sb.append(",\"severity\":\"${escapeJson(payload.severity)}\"")
+        payload.code?.let { sb.append(",\"code\":\"${escapeJson(it)}\"") }
+        payload.screen?.let { sb.append(",\"screen\":\"${escapeJson(it)}\"") }
+        payload.deviceId?.let { sb.append(",\"deviceId\":\"${escapeJson(it)}\"") }
+        payload.appVersion?.let { sb.append(",\"appVersion\":\"${escapeJson(it)}\"") }
+        payload.stackTrace?.let { sb.append(",\"stackTrace\":\"${escapeJson(it)}\"") }
+        sb.append('}')
+        return request("POST", "$normalizedBase${AdminPanelRoutes.CLIENT_ERRORS}", idToken = idToken, jsonBody = sb.toString())
     }
 
     companion object {

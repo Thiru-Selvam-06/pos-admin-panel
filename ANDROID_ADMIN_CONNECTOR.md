@@ -97,6 +97,22 @@ Response `data`: `{ notifications: [{ id, title, message, imageUrl, priority, ta
 ### G. `POST /client/notifications/{notificationId}/dismiss` *(Auth Required)*
 Marks `notificationId` dismissed for the authenticated Firebase Auth user so the popup does not appear again on subsequent syncs.
 
+### H. `POST /client/errors` *(Auth Required — POS Crash & Sync Telemetry)*
+Body:
+```json
+{
+  "businessId": "biz_2afad86e91d64b72",
+  "deviceId": "android-pixel7-01",
+  "appVersion": "1.4.0",
+  "severity": "ERROR",
+  "code": "SYNC_TIMEOUT",
+  "screen": "BillingActivity",
+  "message": "Failed to upload queued invoice batch",
+  "stackTrace": "..."
+}
+```
+Stores POS app/sync/crash diagnostics directly in the Admin Panel (**Business Details -> Business Error & Crash Logs** and **Activity -> Business Errors**) so admins can triage issues per business.
+
 ---
 
 ## 3. Real-Time Firestore Listeners (Instant Admin Reflection)
@@ -141,7 +157,7 @@ Attach these three Firestore `addSnapshotListener` streams as soon as the user o
 
 ## 5. Included Kotlin Kit Files (`apps/android-kit`)
 
-- `sync/AdminPanelConnector.kt` — `AdminPanelRoutes`, HTTP methods (`/pos/jwks`, `/client/me`, `/client/entitlements`, `/client/ticket`, `/client/ack`, `/client/notifications`, `/client/notifications/{id}/dismiss`), and `AdminPanelConnector.evaluateAccess(...)` / `hasCapability(...)`.
+- `sync/AdminPanelConnector.kt` — `AdminPanelRoutes`, HTTP methods (`/pos/jwks`, `/client/me`, `/client/entitlements`, `/client/ticket`, `/client/ack`, `/client/notifications`, `/client/notifications/{id}/dismiss`, `/client/errors`), and `AdminPanelConnector.evaluateAccess(...)` / `hasCapability(...)`.
 - `ticket/TicketVerifier.kt` — Offline `ES256` P-256 JWT verifier (`fromJwks(...)`, replay nonce protection).
 - `state/StateEnforcer.kt` — `TRIAL` / `PAID` / `EXPIRING` / `FROZEN` enforcement.
 - `clock/ClockDefense.kt` — Clock rollback detection.
