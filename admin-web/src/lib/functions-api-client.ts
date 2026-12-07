@@ -531,6 +531,14 @@ export const functionsApiClient = {
     return apiPost<{ updated: number }>('/notifications/read-all', {});
   },
 
+  deleteNotification(id: string): Promise<void> {
+    return apiDelete<void>(`/notifications/${encodeURIComponent(id)}`);
+  },
+
+  clearNotifications(readOnly = false): Promise<{ deleted: number }> {
+    return apiDelete<{ deleted: number }>(`/notifications${buildQuery({ readOnly })}`);
+  },
+
   // Business Access Overrides
   updateBusinessAccess(id: string, data: UpdateBusinessAccessPayload): Promise<Business> {
     return apiPatch<Business>(`/businesses/${encodeURIComponent(id)}/access`, data);

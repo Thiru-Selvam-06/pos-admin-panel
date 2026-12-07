@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  deleteNotification,
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
@@ -89,6 +90,19 @@ export function NotificationBell(): React.JSX.Element {
     }
   };
 
+  const handleDeleteNotification = async (e: React.MouseEvent, item: AdminNotification) => {
+    e.stopPropagation();
+    setItems((prev) => prev.filter((n) => n.id !== item.id));
+    if (!item.read) {
+      setUnreadCount((c) => Math.max(0, c - 1));
+    }
+    try {
+      await deleteNotification(item.id);
+    } catch {
+      void fetchNotifications();
+    }
+  };
+
   return (
     <div className="notification-wrapper" ref={wrapperRef}>
       <button
@@ -116,6 +130,16 @@ export function NotificationBell(): React.JSX.Element {
           <div className="notification-dropdown-head">
             <strong>Notifications</strong>
             <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <button
+                type="button"
+                className="text-action"
+                onClick={() => {
+                  setOpen(false);
+                  navigate('/notifications');
+                }}
+              >
+                Full history
+              </button>
               {unreadCount > 0 ? (
                 <button
                   type="button"
@@ -142,21 +166,32 @@ export function NotificationBell(): React.JSX.Element {
             </div>
           ) : (
             items.map((item) => (
-              <button
+              <div
                 key={item.id}
-                type="button"
                 className={`notification-item ${item.read ? '' : 'unread'}`}
+                style={{ cursor: 'pointer' }}
                 onClick={() => void handleMarkRead(item)}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'center' }}>
                   <strong>{item.title}</strong>
-                  <Badge value={item.type.replace('PLAN_', '')} />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                    <Badge value={item.type.replace('PLAN_', '')} />
+                    <button
+                      type="button"
+                      className="text-action text-danger"
+                      aria-label={`Delete alert ${item.title}`}
+                      style={{ padding: '0 4px', fontSize: '0.9rem' }}
+                      onClick={(e) => void handleDeleteNotification(e, item)}
+                    >
+                      ×
+                    </button>
+                  </div>
                 </div>
                 <span style={{ fontSize: '0.8rem' }}>{item.message}</span>
                 <small className="muted">
                   {formatDate(new Date(item.createdAt).getTime(), reportingTimeZone)}
                 </small>
-              </button>
+              </div>
             ))
           )}
         </div>

@@ -411,6 +411,14 @@ export function markAllNotificationsRead(): Promise<{ updated: number }> {
   return functionsApiClient.markAllNotificationsRead();
 }
 
+export function deleteNotification(id: string): Promise<void> {
+  return functionsApiClient.deleteNotification(id);
+}
+
+export function clearNotifications(readOnly = false): Promise<{ deleted: number }> {
+  return functionsApiClient.clearNotifications(readOnly);
+}
+
 export function updateBusinessAccess(
   id: string,
   data: UpdateBusinessAccessPayload,
@@ -501,6 +509,8 @@ export const apiClient = {
   listNotifications,
   markNotificationRead,
   markAllNotificationsRead,
+  deleteNotification,
+  clearNotifications,
   updateBusinessAccess,
   downloadBusinessReport,
   listBroadcasts,

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type DependencyList } from 'r
 import {
   assignSubscription,
   changeSubscriptionPlan,
+  clearNotifications,
   createAccount,
   createAdmin,
   createBroadcast,
@@ -11,6 +12,7 @@ import {
   deleteAdmin,
   deleteAuditLogs,
   deleteBroadcast,
+  deleteNotification,
   deletePlan,
   deprecatePlanVersion,
   disableAccount,
@@ -25,9 +27,12 @@ import {
   listAuditLogs,
   listBroadcasts,
   listBusinesses,
+  listNotifications,
   listPayments,
   listPlans,
   listSubscriptions,
+  markAllNotificationsRead,
+  markNotificationRead,
   publishPlanVersion,
   recordPayment,
   renewSubscription,
@@ -48,6 +53,7 @@ import {
   updatePlanVersion,
   type Account,
   type AdminDoc,
+  type AdminNotification,
   type AssignSubscriptionPayload,
   type AuditLogsResponse,
   type BroadcastNotification,
@@ -1033,4 +1039,64 @@ export function useDeleteBroadcast() {
   }, []);
 
   return { mutate, loading, error };
+}
+
+
+export function useAdminNotifications(
+  limit = 100,
+  enabled = true,
+): ApiCallState<{ notifications: AdminNotification[]; unreadCount: number }> {
+  return useApiCall(() => listNotifications(limit), enabled, [limit]);
+}
+
+export function useMarkAdminNotificationRead() {
+  const [loading, setLoading] = useState(false);
+  const mutate = useCallback(async (id: string) => {
+    setLoading(true);
+    try {
+      return await markNotificationRead(id);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  return { mutate, loading };
+}
+
+export function useMarkAllAdminNotificationsRead() {
+  const [loading, setLoading] = useState(false);
+  const mutate = useCallback(async () => {
+    setLoading(true);
+    try {
+      return await markAllNotificationsRead();
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  return { mutate, loading };
+}
+
+export function useDeleteAdminNotification() {
+  const [loading, setLoading] = useState(false);
+  const mutate = useCallback(async (id: string) => {
+    setLoading(true);
+    try {
+      await deleteNotification(id);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  return { mutate, loading };
+}
+
+export function useClearAdminNotifications() {
+  const [loading, setLoading] = useState(false);
+  const mutate = useCallback(async (readOnly = false) => {
+    setLoading(true);
+    try {
+      return await clearNotifications(readOnly);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  return { mutate, loading };
 }

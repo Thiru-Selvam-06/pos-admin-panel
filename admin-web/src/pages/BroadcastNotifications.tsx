@@ -1,10 +1,17 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
+  useAdminNotifications,
   useBroadcasts,
+  useClearAdminNotifications,
   useCreateBroadcast,
+  useDeleteAdminNotification,
   useDeleteBroadcast,
+  useMarkAllAdminNotificationsRead,
+  useMarkAdminNotificationRead,
 } from '../data/useAdminData';
 import type {
+  AdminNotification,
   BroadcastAudience,
   BroadcastNotification,
   BroadcastPriority,
@@ -14,6 +21,7 @@ import { formatDate } from '../lib/format';
 import { reportingTimeZone } from '../lib/firebase';
 import { Badge, EmptyState, ErrorState, LoadingRows, Modal, Notice, Panel } from '../components/ui';
 import { CapabilityGate } from '../components/CapabilityGate';
+import { notifyNotificationsUpdated } from '../components/NotificationBell';
 import { useToast } from '../components/Toast';
 
 async function compressImageFileToDataUrl(file: File): Promise<string> {
@@ -51,9 +59,15 @@ async function compressImageFileToDataUrl(file: File): Promise<string> {
 }
 
 export function BroadcastNotifications(): React.JSX.Element {
+  const navigate = useNavigate();
   const broadcastsQuery = useBroadcasts(50);
   const createBroadcast = useCreateBroadcast();
   const deleteBroadcast = useDeleteBroadcast();
+  const adminAlertsQuery = useAdminNotifications(100);
+  const markAlertRead = useMarkAdminNotificationRead();
+  const markAllAlertsRead = useMarkAllAdminNotificationsRead();
+  const deleteAlert = useDeleteAdminNotification();
+  const clearAlerts = useClearAdminNotifications();
   const toast = useToast();
 
   const [title, setTitle] = useState('');
@@ -66,9 +80,67 @@ export function BroadcastNotifications(): React.JSX.Element {
   const [expiresAt, setExpiresAt] = useState('');
   const [showAsPopup, setShowAsPopup] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deletingAlertId, setDeletingAlertId] = useState<string | null>(null);
   const [viewing, setViewing] = useState<BroadcastNotification | null>(null);
+  const [viewingAlert, setViewingAlert] = useState<AdminNotification | null>(null);
 
   const items: BroadcastNotification[] = broadcastsQuery.data?.broadcasts ?? [];
+  const adminAlerts: AdminNotification[] = adminAlertsQuery.data?.notifications ?? [];
+  const adminUnreadCount = adminAlertsQuery.data?.unreadCount ?? 0;
+
+  const handleOpenAlert = async (alert: AdminNotification) => {
+    setViewingAlert(alert);
+    if (!alert.read) {
+      try {
+        await markAlertRead.mutate(alert.id);
+        adminAlertsQuery.reload();
+        notifyNotificationsUpdated();
+      } catch {
+        // Non-blocking
+      }
+    }
+  };
+
+  const handleDeleteAlert = async (alert: AdminNotification) => {
+    setDeletingAlertId(alert.id);
+    try {
+      await deleteAlert.mutate(alert.id);
+      toast.success('Notification alert deleted');
+      if (viewingAlert?.id === alert.id) {
+        setViewingAlert(null);
+      }
+      adminAlertsQuery.reload();
+      notifyNotificationsUpdated();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete alert');
+    } finally {
+      setDeletingAlertId(null);
+    }
+  };
+
+  const handleClearAlerts = async (readOnly: boolean) => {
+    const label = readOnly ? 'Delete all read alert notifications?' : 'Delete ALL admin alert notifications?';
+    if (!confirm(label)) return;
+    try {
+      const res = await clearAlerts.mutate(readOnly);
+      toast.success(`Removed ${res.deleted} notification(s)`);
+      adminAlertsQuery.reload();
+      notifyNotificationsUpdated();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to clear alert history');
+    }
+  };
+
+  const handleMarkAllAlertsRead = async () => {
+    try {
+      await markAllAlertsRead.mutate();
+      toast.success('Marked all alerts as read');
+      adminAlertsQuery.reload();
+      notifyNotificationsUpdated();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to mark all read');
+    }
+  };
 
   const handleImageFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -413,123 +485,244 @@ export function BroadcastNotifications(): React.JSX.Element {
           </CapabilityGate>
         </Panel>
 
-        <Panel
-          title="Sent & Scheduled Broadcasts"
-          subtitle={`${items.length} announcement(s) — click Full view to open the full popup viewer`}
-        >
-          {broadcastsQuery.loading ? (
-            <LoadingRows count={5} />
-          ) : broadcastsQuery.error ? (
-            <ErrorState message={broadcastsQuery.error} onRetry={broadcastsQuery.reload} />
-          ) : items.length === 0 ? (
-            <EmptyState
-              title="No broadcast notifications yet"
-              message="Announcements sent or scheduled from this console will appear here."
-            />
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>NOTIFICATION</th>
-                    <th>AUDIENCE</th>
-                    <th>STATUS / SCHEDULE</th>
-                    <th>ACTIONS</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((item) => (
-                    <tr key={item.id}>
-                      <td>
-                        <button
-                          type="button"
-                          className="text-action"
-                          style={{ padding: 0, textAlign: 'left', fontWeight: 700 }}
-                          onClick={() => setViewing(item)}
-                        >
-                          {item.title}
-                        </button>
-                        {item.imageUrl ? (
-                          <div style={{ marginTop: '0.4rem' }}>
-                            <img
-                              src={item.imageUrl}
-                              alt={item.title}
-                              onClick={() => setViewing(item)}
-                              style={{
-                                maxWidth: '140px',
-                                maxHeight: '72px',
-                                objectFit: 'cover',
-                                borderRadius: 'var(--radius-sm)',
-                                border: '1px solid var(--color-border)',
-                                cursor: 'pointer',
-                              }}
-                            />
-                          </div>
-                        ) : null}
-                        <p
-                          className="muted"
-                          style={{
-                            margin: '0.3rem 0 0',
-                            fontSize: '0.82rem',
-                            display: '-webkit-box',
-                            WebkitLineClamp: 2,
-                            WebkitBoxOrient: 'vertical',
-                            overflow: 'hidden',
-                          }}
-                        >
-                          {item.message}
-                        </p>
-                        <small className="muted">
-                          {item.priority} {item.showAsPopup ? '· Popup' : '· Banner'} · by {item.createdByEmail}
-                        </small>
-                      </td>
-                      <td>
-                        <Badge value={item.targetAudience} />
-                      </td>
-                      <td>
-                        <Badge value={item.status} />
-                        <div style={{ marginTop: '0.25rem' }}>
-                          <small className="muted">
-                            {item.sendMode === 'SCHEDULED' ? 'Starts: ' : 'Sent: '}
-                            {formatDate(new Date(item.scheduledFor).getTime(), reportingTimeZone)}
-                          </small>
-                        </div>
-                        {item.expiresAt ? (
-                          <div>
-                            <small className="muted">
-                              Expires: {formatDate(new Date(item.expiresAt).getTime(), reportingTimeZone)}
-                            </small>
-                          </div>
-                        ) : null}
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', alignItems: 'flex-start' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+          <Panel
+            title="Sent & Scheduled Broadcasts"
+            subtitle={`${items.length} announcement(s) — click Full view to open the full popup viewer`}
+          >
+            {broadcastsQuery.loading ? (
+              <LoadingRows count={4} />
+            ) : broadcastsQuery.error ? (
+              <ErrorState message={broadcastsQuery.error} onRetry={broadcastsQuery.reload} />
+            ) : items.length === 0 ? (
+              <EmptyState
+                title="No broadcast notifications yet"
+                message="Announcements sent or scheduled from the composer will appear here."
+              />
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>NOTIFICATION</th>
+                      <th>AUDIENCE</th>
+                      <th>STATUS / SCHEDULE</th>
+                      <th>ACTIONS</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.map((item) => (
+                      <tr key={item.id}>
+                        <td>
                           <button
                             type="button"
                             className="text-action"
+                            style={{ padding: 0, textAlign: 'left', fontWeight: 700 }}
                             onClick={() => setViewing(item)}
                           >
-                            Full view
+                            {item.title}
                           </button>
-                          <CapabilityGate capability="biz.edit">
+                          {item.imageUrl ? (
+                            <div style={{ marginTop: '0.4rem' }}>
+                              <img
+                                src={item.imageUrl}
+                                alt={item.title}
+                                onClick={() => setViewing(item)}
+                                style={{
+                                  maxWidth: '140px',
+                                  maxHeight: '72px',
+                                  objectFit: 'cover',
+                                  borderRadius: 'var(--radius-sm)',
+                                  border: '1px solid var(--color-border)',
+                                  cursor: 'pointer',
+                                }}
+                              />
+                            </div>
+                          ) : null}
+                          <p
+                            className="muted"
+                            style={{
+                              margin: '0.3rem 0 0',
+                              fontSize: '0.82rem',
+                              display: '-webkit-box',
+                              WebkitLineClamp: 2,
+                              WebkitBoxOrient: 'vertical',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            {item.message}
+                          </p>
+                          <small className="muted">
+                            {item.priority} {item.showAsPopup ? '· Popup' : '· Banner'} · by {item.createdByEmail}
+                          </small>
+                        </td>
+                        <td>
+                          <Badge value={item.targetAudience} />
+                        </td>
+                        <td>
+                          <Badge value={item.status} />
+                          <div style={{ marginTop: '0.25rem' }}>
+                            <small className="muted">
+                              {item.sendMode === 'SCHEDULED' ? 'Starts: ' : 'Sent: '}
+                              {formatDate(new Date(item.scheduledFor).getTime(), reportingTimeZone)}
+                            </small>
+                          </div>
+                          {item.expiresAt ? (
+                            <div>
+                              <small className="muted">
+                                Expires: {formatDate(new Date(item.expiresAt).getTime(), reportingTimeZone)}
+                              </small>
+                            </div>
+                          ) : null}
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', alignItems: 'flex-start' }}>
+                            <button
+                              type="button"
+                              className="text-action"
+                              onClick={() => setViewing(item)}
+                            >
+                              Full view
+                            </button>
+                            <CapabilityGate capability="biz.edit">
+                              <button
+                                type="button"
+                                className="text-action text-danger"
+                                disabled={deletingId === item.id}
+                                onClick={() => void handleCancelOrDelete(item)}
+                              >
+                                {deletingId === item.id ? 'Removing…' : 'Delete'}
+                              </button>
+                            </CapabilityGate>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Panel>
+
+          <Panel
+            title="Admin Alert History (Top-Right Bell)"
+            subtitle={`${adminAlerts.length} alert(s) · ${adminUnreadCount} unread`}
+            action={
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                {adminUnreadCount > 0 ? (
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => void handleMarkAllAlertsRead()}
+                  >
+                    Mark all read
+                  </button>
+                ) : null}
+                {adminAlerts.length > 0 ? (
+                  <>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => void handleClearAlerts(true)}
+                    >
+                      Clear read
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-danger"
+                      onClick={() => void handleClearAlerts(false)}
+                    >
+                      Delete all
+                    </button>
+                  </>
+                ) : null}
+              </div>
+            }
+          >
+            {adminAlertsQuery.loading ? (
+              <LoadingRows count={4} />
+            ) : adminAlertsQuery.error ? (
+              <ErrorState message={adminAlertsQuery.error} onRetry={adminAlertsQuery.reload} />
+            ) : adminAlerts.length === 0 ? (
+              <EmptyState
+                title="No admin alerts yet"
+                message="Alerts from plan creation, assignments, and billing updates appear here."
+              />
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>ALERT DETAILS</th>
+                      <th>STATUS</th>
+                      <th>TIME</th>
+                      <th>ACTIONS</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {adminAlerts.map((alert) => (
+                      <tr key={alert.id} data-testid={`admin-alert-row-${alert.id}`}>
+                        <td>
+                          <button
+                            type="button"
+                            className="text-action"
+                            style={{ padding: 0, textAlign: 'left', fontWeight: alert.read ? 600 : 800 }}
+                            onClick={() => void handleOpenAlert(alert)}
+                          >
+                            {alert.title}
+                          </button>
+                          <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: '0.82rem' }}>
+                            {alert.message}
+                          </p>
+                          <small className="muted">
+                            {alert.type} · by {alert.actorEmail}
+                          </small>
+                        </td>
+                        <td>
+                          <Badge
+                            value={alert.read ? 'ACTIVE' : 'TRIAL'}
+                            label={alert.read ? 'Read' : 'Unread'}
+                          />
+                        </td>
+                        <td style={{ whiteSpace: 'nowrap' }}>
+                          {formatDate(new Date(alert.createdAt).getTime(), reportingTimeZone)}
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', alignItems: 'flex-start' }}>
+                            <button
+                              type="button"
+                              className="text-action"
+                              onClick={() => void handleOpenAlert(alert)}
+                            >
+                              Full view
+                            </button>
+                            {alert.link ? (
+                              <button
+                                type="button"
+                                className="text-action"
+                                onClick={() => navigate(alert.link!)}
+                              >
+                                Open resource
+                              </button>
+                            ) : null}
                             <button
                               type="button"
                               className="text-action text-danger"
-                              disabled={deletingId === item.id}
-                              onClick={() => void handleCancelOrDelete(item)}
+                              disabled={deletingAlertId === alert.id}
+                              onClick={() => void handleDeleteAlert(alert)}
                             >
-                              {deletingId === item.id ? 'Removing…' : 'Delete'}
+                              {deletingAlertId === alert.id ? 'Deleting…' : 'Delete'}
                             </button>
-                          </CapabilityGate>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Panel>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Panel>
+        </div>
       </div>
 
       {viewing ? (
@@ -539,13 +732,27 @@ export function BroadcastNotifications(): React.JSX.Element {
           subtitle={`${viewing.showAsPopup ? 'Full Popup Dialog' : 'Banner Notification'} · Audience: ${viewing.targetAudience}`}
           wide
           footer={
-            <button
-              type="button"
-              className="button button-primary"
-              onClick={() => setViewing(null)}
-            >
-              Close viewer
-            </button>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              {viewing.id !== 'preview' ? (
+                <CapabilityGate capability="biz.edit">
+                  <button
+                    type="button"
+                    className="button button-danger"
+                    disabled={deletingId === viewing.id}
+                    onClick={() => void handleCancelOrDelete(viewing)}
+                  >
+                    {deletingId === viewing.id ? 'Deleting…' : 'Delete notification'}
+                  </button>
+                </CapabilityGate>
+              ) : null}
+              <button
+                type="button"
+                className="button button-primary"
+                onClick={() => setViewing(null)}
+              >
+                Close viewer
+              </button>
+            </div>
           }
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
@@ -606,6 +813,77 @@ export function BroadcastNotifications(): React.JSX.Element {
                 ? ` · Expires ${formatDate(new Date(viewing.expiresAt).getTime(), reportingTimeZone)}`
                 : ''}
             </small>
+          </div>
+        </Modal>
+      ) : null}
+
+      {viewingAlert ? (
+        <Modal
+          title={viewingAlert.title}
+          subtitle={`${viewingAlert.type} · Actor: ${viewingAlert.actorEmail}`}
+          onClose={() => setViewingAlert(null)}
+          wide
+          footer={
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <button
+                type="button"
+                className="button button-danger"
+                disabled={deletingAlertId === viewingAlert.id}
+                onClick={() => void handleDeleteAlert(viewingAlert)}
+              >
+                {deletingAlertId === viewingAlert.id ? 'Deleting…' : 'Delete alert'}
+              </button>
+              {viewingAlert.link ? (
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={() => {
+                    const dest = viewingAlert.link!;
+                    setViewingAlert(null);
+                    navigate(dest);
+                  }}
+                >
+                  Open resource
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="button button-primary"
+                onClick={() => setViewingAlert(null)}
+              >
+                Close viewer
+              </button>
+            </div>
+          }
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+            <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center', flexWrap: 'wrap' }}>
+              <Badge value={viewingAlert.type} />
+              <Badge value={viewingAlert.read ? 'ACTIVE' : 'TRIAL'} label={viewingAlert.read ? 'Read' : 'Unread'} />
+              <span className="muted" style={{ fontSize: 'var(--font-size-xs)', marginLeft: 'auto' }}>
+                {formatDate(new Date(viewingAlert.createdAt).getTime(), reportingTimeZone)}
+              </span>
+            </div>
+            <div
+              data-testid="alert-full-message"
+              style={{
+                padding: 'var(--space-4)',
+                borderRadius: 'var(--radius-md)',
+                border: '1px solid var(--color-border)',
+                backgroundColor: 'var(--color-canvas)',
+                whiteSpace: 'pre-wrap',
+                wordBreak: 'break-word',
+                lineHeight: 1.65,
+              }}
+            >
+              {viewingAlert.message}
+            </div>
+            {viewingAlert.metadata && Object.keys(viewingAlert.metadata).length > 0 ? (
+              <div>
+                <div className="eyebrow" style={{ marginBottom: '0.35rem' }}>METADATA</div>
+                <pre className="json-diff-block">{JSON.stringify(viewingAlert.metadata, null, 2)}</pre>
+              </div>
+            ) : null}
           </div>
         </Modal>
       ) : null}

@@ -125,7 +125,14 @@ export async function createBroadcast(
     action: 'broadcast.create',
     resourceType: 'config',
     resourceId: doc.id,
-    after: doc,
+    after: {
+      ...doc,
+      imageUrl: doc.imageUrl
+        ? doc.imageUrl.startsWith('data:')
+          ? '[uploaded-image-omitted-from-audit]'
+          : doc.imageUrl
+        : null,
+    },
   });
 
   return doc;
@@ -150,7 +157,14 @@ export async function cancelBroadcast(
     action: 'broadcast.delete',
     resourceType: 'config',
     resourceId: id,
-    before,
+    before: {
+      ...before,
+      imageUrl: before.imageUrl
+        ? before.imageUrl.startsWith('data:')
+          ? '[uploaded-image-omitted-from-audit]'
+          : before.imageUrl
+        : null,
+    },
   });
 }
 

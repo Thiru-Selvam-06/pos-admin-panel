@@ -58,6 +58,10 @@ vi.mock('../lib/api-client', () => ({
     ],
   }),
   listNotifications: vi.fn().mockResolvedValue({ notifications: [], unreadCount: 0 }),
+  markNotificationRead: vi.fn().mockResolvedValue({ id: 'n1', read: true }),
+  markAllNotificationsRead: vi.fn().mockResolvedValue({ updated: 0 }),
+  deleteNotification: vi.fn().mockResolvedValue(undefined),
+  clearNotifications: vi.fn().mockResolvedValue({ deleted: 0 }),
   listBroadcasts: vi.fn().mockResolvedValue({ broadcasts: [] }),
   createBroadcast: vi.fn(),
   deleteBroadcast: vi.fn(),
@@ -396,5 +400,32 @@ describe('Admin action buttons and visible modals', () => {
     fireEvent.click(toggleBtn);
     fireEvent.click(screen.getByRole('button', { name: '+2 mins' }));
     expect(screen.getByText('Duration: 2 min(s)')).toBeInTheDocument();
+  });
+
+  it('displays Admin Alert History (top-right bell history) with Full view & Delete on Notifications page', async () => {
+    const api = await import('../lib/api-client');
+    vi.mocked(api.listNotifications).mockResolvedValueOnce({
+      unreadCount: 1,
+      notifications: [
+        {
+          id: 'alert_1',
+          type: 'PLAN_ASSIGNED',
+          title: 'Plan assigned: Weekly',
+          message: 'Thiru was assigned to Weekly until 14 Dec',
+          link: '/businesses/biz_1',
+          read: false,
+          actorEmail: 'aidhuntinformatics@gmail.com',
+          createdAt: '2026-12-07T08:00:00.000Z',
+          metadata: { businessId: 'biz_1', planId: 'WEEKLY' },
+        },
+      ],
+    });
+    renderWithProviders(<BroadcastNotifications />);
+    expect(screen.getByText('Admin Alert History (Top-Right Bell)')).toBeInTheDocument();
+    expect(await screen.findByText('Plan assigned: Weekly')).toBeInTheDocument();
+    const row = screen.getByTestId('admin-alert-row-alert_1');
+    fireEvent.click(within(row).getByRole('button', { name: 'Full view' }));
+    expect(screen.getByTestId('alert-full-message')).toHaveTextContent('Thiru was assigned to Weekly until 14 Dec');
+    expect(screen.getByRole('button', { name: 'Delete alert' })).toBeInTheDocument();
   });
 });

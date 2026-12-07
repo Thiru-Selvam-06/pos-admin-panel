@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { AuthenticatedRequest } from '../types';
 import {
+  clearAdminNotifications,
+  deleteAdminNotification,
   listAdminNotifications,
   markAllNotificationsRead,
   markNotificationRead,
@@ -45,6 +47,34 @@ router.post('/:id/read', async (req: AuthenticatedRequest, res) => {
     res.status(msg === 'Notification not found' ? 404 : 500).json({
       success: false,
       error: msg,
+    });
+  }
+});
+
+router.delete('/:id', async (req: AuthenticatedRequest, res) => {
+  try {
+    await deleteAdminNotification(req.params.id);
+    res.status(204).send();
+  } catch (error) {
+    console.error('Delete notification error:', error);
+    const msg = error instanceof Error ? error.message : 'Failed to delete notification';
+    res.status(msg === 'Notification not found' ? 404 : 500).json({
+      success: false,
+      error: msg,
+    });
+  }
+});
+
+router.delete('/', async (req: AuthenticatedRequest, res) => {
+  try {
+    const readOnly = req.query.readOnly === 'true';
+    const deleted = await clearAdminNotifications(readOnly);
+    res.json({ success: true, data: { deleted } });
+  } catch (error) {
+    console.error('Clear notifications error:', error);
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to clear notifications',
     });
   }
 });

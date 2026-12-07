@@ -78,3 +78,28 @@ export async function markAllNotificationsRead(): Promise<number> {
   await batch.commit();
   return snap.size;
 }
+
+export async function deleteAdminNotification(id: string): Promise<void> {
+  const ref = db.collection('adminNotifications').doc(id);
+  const snap = await ref.get();
+  if (!snap.exists) {
+    throw new Error('Notification not found');
+  }
+  await ref.delete();
+}
+
+export async function clearAdminNotifications(readOnly = false): Promise<number> {
+  let query: FirebaseFirestore.Query = db.collection('adminNotifications');
+  if (readOnly) {
+    query = query.where('read', '==', true);
+  }
+  const snap = await query.limit(100).get();
+  if (snap.empty) return 0;
+
+  const batch = db.batch();
+  for (const d of snap.docs) {
+    batch.delete(d.ref);
+  }
+  await batch.commit();
+  return snap.size;
+}
