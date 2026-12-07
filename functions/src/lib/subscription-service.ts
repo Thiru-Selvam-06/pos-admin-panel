@@ -22,7 +22,14 @@ const BUILTIN_PLAN_NAMES: Record<string, string> = {
   FREE: 'Free Trial',
 };
 
+let cachedPlanNames: { map: Map<string, string>; expiresAtMs: number } | null = null;
+
 async function getPlanNameMap(): Promise<Map<string, string>> {
+  const now = Date.now();
+  if (cachedPlanNames && now < cachedPlanNames.expiresAtMs) {
+    return cachedPlanNames.map;
+  }
+
   const map = new Map<string, string>(Object.entries(BUILTIN_PLAN_NAMES));
   try {
     const snap = await db.collection('plans').select('planId', 'name').get();
@@ -33,6 +40,7 @@ async function getPlanNameMap(): Promise<Map<string, string>> {
         map.set(key, d.name.trim());
       }
     }
+    cachedPlanNames = { map, expiresAtMs: now + 30_000 };
   } catch {
     // Fallback to built-in names if plans query fails
   }

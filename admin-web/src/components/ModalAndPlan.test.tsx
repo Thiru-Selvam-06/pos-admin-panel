@@ -74,6 +74,7 @@ vi.mock('../lib/api-client', () => ({
   enableAccount: vi.fn(),
   resetAccountPassword: vi.fn(),
   archiveBusiness: vi.fn(),
+  terminateBusiness: vi.fn(),
   getBusinessControls: vi.fn().mockResolvedValue({ members: [], devices: [], forceReauthAt: null }),
   getBusinessDiagnostics: vi.fn().mockResolvedValue({
     businessId: 'biz_sec_1',
@@ -845,6 +846,7 @@ describe('Admin action buttons and visible modals', () => {
     expect(screen.getByRole('button', { name: 'Re-enable account' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reset password' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Archive business' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Remove & Terminate/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Revoke device' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Revoke access' })).toBeInTheDocument();
 
@@ -853,5 +855,64 @@ describe('Admin action buttons and visible modals', () => {
     fireEvent.click(policyBtn);
     expect(screen.getByRole('dialog', { name: /Client App Policy/i })).toBeInTheDocument();
     expect(screen.getByLabelText('Minimum Supported Version')).toBeInTheDocument();
+  });
+
+  it('shows Effective Access badge & saved banner for accessOverrides and avoids PAID+UNPAID conflict on Subscriptions', async () => {
+    const api = await import('../lib/api-client');
+    vi.mocked(api.getBusiness).mockResolvedValueOnce({
+      id: 'biz_ov_1',
+      name: 'Override Cafe',
+      ownerEmail: 'ov@cafe.com',
+      status: 'ACTIVE',
+      accessOverrides: {
+        capabilities: { 'pos.reports': true },
+        updatedAt: '2026-12-07T09:00:00.000Z',
+        updatedBy: 'aidhuntinformatics@gmail.com',
+      },
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-07T09:00:00.000Z',
+      createdBy: 'admin_1',
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/businesses/biz_ov_1']}>
+        <ToastProvider>
+          <Routes>
+            <Route path="/businesses/:id" element={<BusinessDetails />} />
+          </Routes>
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId('saved-overrides-banner')).toHaveTextContent(
+      'Saved custom overrides are active for this business',
+    );
+    expect(screen.getByText('ALLOWED (EXTENDED)')).toBeInTheDocument();
+    expect(screen.getByText('Saved in backend ✓')).toBeInTheDocument();
+
+    vi.mocked(api.listSubscriptions).mockResolvedValueOnce({
+      items: [
+        {
+          id: 'biz_unpaid_plan',
+          businessId: 'biz_unpaid_plan',
+          planId: 'MONTHLY',
+          planName: 'Monthly Plan',
+          planVersion: 1,
+          startsAt: '2026-12-04T00:00:00.000Z',
+          expiresAt: '2027-01-03T00:00:00.000Z',
+          status: 'PAID',
+          isUnassignedTrial: false,
+          createdAt: '2026-12-04T00:00:00.000Z',
+          updatedAt: '2026-12-04T00:00:00.000Z',
+          createdBy: 'admin_1',
+        },
+      ],
+      hasMore: false,
+    });
+    vi.mocked(api.listPayments).mockResolvedValueOnce({ items: [], hasMore: false });
+
+    renderWithProviders(<Subscriptions />);
+    expect(await screen.findByText('ACTIVE · UNPAID')).toBeInTheDocument();
+    expect(screen.queryByText('Unpaid (Plan assigned)')).not.toBeInTheDocument();
   });
 });

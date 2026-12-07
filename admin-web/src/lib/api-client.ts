@@ -499,6 +499,17 @@ export function archiveBusiness(businessId: string): Promise<Business> {
   return functionsApiClient.archiveBusiness(businessId);
 }
 
+export function terminateBusiness(businessId: string): Promise<{
+  businessId: string;
+  deletedMembers: number;
+  deletedDevices: number;
+  deletedPayments: number;
+  deletedErrors: number;
+  deletedAccount: boolean;
+}> {
+  return functionsApiClient.terminateBusiness(businessId);
+}
+
 export function getBusinessControls(businessId: string): Promise<BusinessControlsResponse> {
   return functionsApiClient.getBusinessControls(businessId);
 }
@@ -611,6 +622,7 @@ export const apiClient = {
   enableAccount,
   resetAccountPassword,
   archiveBusiness,
+  terminateBusiness,
   getBusinessControls,
   getBusinessDiagnostics,
   updateBusinessMemberStatus,

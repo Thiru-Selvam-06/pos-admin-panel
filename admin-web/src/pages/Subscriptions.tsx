@@ -24,6 +24,7 @@ import {
   type Column,
 } from '../components/ui';
 import { useToast } from '../components/Toast';
+import { useConfirm } from '../components/ConfirmDialog';
 import { FilterPanel, useFilters, type Filter } from '../components/FilterPanel';
 import { BulkActionsBar, useBulkSelection, type BulkAction } from '../components/BulkActions';
 import { AddSubscriptionModal } from '../components/AddSubscriptionModal';
@@ -94,6 +95,7 @@ export function Subscriptions(): React.JSX.Element {
   const [renewNote, setRenewNote] = useState('');
 
   const toast = useToast();
+  const confirmAction = useConfirm();
   const currentCursor = cursorStack[pageIndex];
 
   const subscriptions = useSubscriptions({
@@ -184,7 +186,13 @@ export function Subscriptions(): React.JSX.Element {
   const handleToggleAll = () => toggleAll(filteredSubscriptions);
 
   const handleSuspend = async (businessId: string) => {
-    if (!confirm('Suspend subscription? Business will lose POS access immediately.')) return;
+    const ok = await confirmAction({
+      title: 'Suspend subscription',
+      message: 'Suspend this subscription? Business will lose new billing writes immediately (existing data stays intact).',
+      confirmLabel: 'Suspend subscription',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await suspendSub.mutate(businessId);
       toast.success('Subscription suspended');
@@ -195,7 +203,12 @@ export function Subscriptions(): React.JSX.Element {
   };
 
   const handleResume = async (businessId: string) => {
-    if (!confirm('Resume subscription for 30 days?')) return;
+    const ok = await confirmAction({
+      title: 'Resume subscription',
+      message: 'Resume this subscription for 30 days?',
+      confirmLabel: 'Resume 30 days',
+    });
+    if (!ok) return;
     try {
       await resumeSub.mutate(businessId, 30);
       toast.success('Subscription resumed');
@@ -453,14 +466,22 @@ export function Subscriptions(): React.JSX.Element {
         if (s.isUnassignedTrial) {
           return <Badge value="TRIAL" />;
         }
+        if (s.status === 'PAID') {
+          return hasPaid ? (
+            <Badge value="PAID" label={`PAID · ${formatMinor(paid!.minor, paid!.currency)}`} />
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', alignItems: 'flex-start' }}>
+              <Badge value="UNPAID" label="ACTIVE · UNPAID" />
+              <small className="muted">Plan assigned · no payment logged</small>
+            </div>
+          );
+        }
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', alignItems: 'flex-start' }}>
             <Badge value={s.status} />
-            {hasPaid ? (
-              <Badge value="COMPLETED" label={`Paid · ${formatMinor(paid!.minor, paid!.currency)}`} />
-            ) : (
-              <Badge value="UNPAID" label="Unpaid (Plan assigned)" />
-            )}
+            <small className="muted">
+              {hasPaid ? `Paid · ${formatMinor(paid!.minor, paid!.currency)}` : 'Unpaid · plan assigned'}
+            </small>
           </div>
         );
       },

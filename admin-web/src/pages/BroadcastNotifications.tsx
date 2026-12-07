@@ -23,6 +23,7 @@ import { Badge, EmptyState, ErrorState, LoadingRows, Modal, Notice, Panel } from
 import { CapabilityGate } from '../components/CapabilityGate';
 import { notifyNotificationsUpdated } from '../components/NotificationBell';
 import { useToast } from '../components/Toast';
+import { useConfirm } from '../components/ConfirmDialog';
 
 async function compressImageFileToDataUrl(file: File): Promise<string> {
   const rawUrl = await new Promise<string>((resolve, reject) => {
@@ -81,6 +82,7 @@ export function BroadcastNotifications(): React.JSX.Element {
   const [showAsPopup, setShowAsPopup] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deletingAlertId, setDeletingAlertId] = useState<string | null>(null);
+  const confirmAction = useConfirm();
   const [viewing, setViewing] = useState<BroadcastNotification | null>(null);
   const [viewingAlert, setViewingAlert] = useState<AdminNotification | null>(null);
 
@@ -120,7 +122,13 @@ export function BroadcastNotifications(): React.JSX.Element {
 
   const handleClearAlerts = async (readOnly: boolean) => {
     const label = readOnly ? 'Delete all read alert notifications?' : 'Delete ALL admin alert notifications?';
-    if (!confirm(label)) return;
+    const ok = await confirmAction({
+      title: 'Clear admin alerts',
+      message: label,
+      confirmLabel: 'Clear alerts',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       const res = await clearAlerts.mutate(readOnly);
       toast.success(`Removed ${res.deleted} notification(s)`);
@@ -238,7 +246,13 @@ export function BroadcastNotifications(): React.JSX.Element {
 
   const handleCancelOrDelete = async (item: BroadcastNotification) => {
     const label = item.status === 'SCHEDULED' ? 'Cancel & delete scheduled broadcast?' : 'Delete broadcast notification?';
-    if (!confirm(label)) return;
+    const ok = await confirmAction({
+      title: 'Delete broadcast notification',
+      message: label,
+      confirmLabel: 'Delete broadcast',
+      danger: true,
+    });
+    if (!ok) return;
     setDeletingId(item.id);
     try {
       await deleteBroadcast.mutate(item.id);

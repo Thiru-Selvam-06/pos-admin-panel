@@ -23,6 +23,7 @@ import {
   useSubscription,
   useSuspendBusiness,
   useSuspendSubscription,
+  useTerminateBusiness,
   useUpdateBusinessAccess,
   useUpdateBusinessMemberStatus,
 } from '../data/useAdminData';
@@ -32,6 +33,7 @@ import { formatBusinessName, formatDate } from '../lib/format';
 import { reportingTimeZone } from '../lib/firebase';
 import { Badge, EmptyState, ErrorState, LoadingRows, Modal, Panel } from '../components/ui';
 import { useToast } from '../components/Toast';
+import { useConfirm } from '../components/ConfirmDialog';
 import { EditBusinessModal, TransferBusinessModal } from '../components/BusinessActionModals';
 import { CreateAccountModal, UpdateAccountEmailModal } from '../components/AccountModals';
 import { AddSubscriptionModal } from '../components/AddSubscriptionModal';
@@ -42,6 +44,7 @@ export function BusinessDetails(): React.JSX.Element {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const toast = useToast();
+  const confirmAction = useConfirm();
 
   const business = useBusiness(id);
   const account = useAccount(id);
@@ -55,6 +58,7 @@ export function BusinessDetails(): React.JSX.Element {
   const suspendBiz = useSuspendBusiness();
   const resumeBiz = useResumeBusiness();
   const archiveBiz = useArchiveBusiness();
+  const terminateBiz = useTerminateBusiness();
   const disableAcc = useDisableAccount();
   const enableAcc = useEnableAccount();
   const resetPwd = useResetAccountPassword();
@@ -71,6 +75,8 @@ export function BusinessDetails(): React.JSX.Element {
 
   const [editingBiz, setEditingBiz] = useState(false);
   const [transferringBiz, setTransferringBiz] = useState(false);
+  const [terminatingBiz, setTerminatingBiz] = useState(false);
+  const [terminateConfirmText, setTerminateConfirmText] = useState('');
   const [creatingAccount, setCreatingAccount] = useState(false);
   const [createdAccountBanner, setCreatedAccountBanner] = useState<Account | null>(null);
   const [resetLinkBanner, setResetLinkBanner] = useState<{ email: string; resetLink: string } | null>(null);
@@ -216,7 +222,14 @@ export function BusinessDetails(): React.JSX.Element {
   };
 
   const handleResetOverrides = async () => {
-    if (!biz || !confirm('Reset all custom overrides so this business follows its assigned plan defaults?')) return;
+    if (!biz) return;
+    const ok = await confirmAction({
+      title: 'Reset access overrides',
+      message: 'Reset all custom overrides so this business follows its assigned plan defaults?',
+      confirmLabel: 'Reset overrides',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await updateAccess.mutate(biz.id, { capabilities: {}, limits: {}, note: '' });
       toast.success('Access overrides cleared');
@@ -227,33 +240,51 @@ export function BusinessDetails(): React.JSX.Element {
   };
 
   const handleSuspendBusiness = async () => {
-    if (!biz || !confirm(`Suspend "${formatBusinessName(biz)}"? POS access will be blocked.`)) return;
+    if (!biz) return;
+    const ok = await confirmAction({
+      title: 'Block / Suspend business access',
+      message: `Block POS access for "${formatBusinessName(biz)}"?\n\nAll business, subscription, payment, and device records remain preserved and you can unblock anytime.`,
+      confirmLabel: 'Block access',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await suspendBiz.mutate(biz.id);
-      toast.success('Business suspended');
+      toast.success('Business blocked / suspended (records preserved)');
       business.reload();
       diagnostics.reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to suspend business');
+      toast.error(err instanceof Error ? err.message : 'Failed to block business');
     }
   };
 
   const handleResumeBusiness = async () => {
-    if (!biz || !confirm(`Resume "${formatBusinessName(biz)}"?`)) return;
+    if (!biz) return;
+    const ok = await confirmAction({
+      title: 'Unblock / Resume business',
+      message: `Restore POS workspace access for "${formatBusinessName(biz)}"?`,
+      confirmLabel: 'Unblock access',
+    });
+    if (!ok) return;
     try {
       await resumeBiz.mutate(biz.id);
-      toast.success('Business resumed');
+      toast.success('Business unblocked / resumed');
       business.reload();
       diagnostics.reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to resume business');
+      toast.error(err instanceof Error ? err.message : 'Failed to unblock business');
     }
   };
 
   const handleDisableAccount = async () => {
-    if (!acc || !confirm(`Disable POS account "${acc.email}"? They will no longer be able to log in.`)) {
-      return;
-    }
+    if (!acc) return;
+    const ok = await confirmAction({
+      title: 'Disable POS account',
+      message: `Disable POS login "${acc.email}"? They will no longer be able to sign in (data stays intact).`,
+      confirmLabel: 'Disable account',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await disableAcc.mutate(id);
       toast.success('POS account disabled');
@@ -265,7 +296,13 @@ export function BusinessDetails(): React.JSX.Element {
   };
 
   const handleEnableAccount = async () => {
-    if (!acc || !confirm(`Re-enable POS account "${acc.email}"?`)) return;
+    if (!acc) return;
+    const ok = await confirmAction({
+      title: 'Re-enable POS account',
+      message: `Re-enable POS login "${acc.email}"?`,
+      confirmLabel: 'Re-enable account',
+    });
+    if (!ok) return;
     try {
       await enableAcc.mutate(id);
       toast.success('POS account re-enabled');
@@ -277,7 +314,13 @@ export function BusinessDetails(): React.JSX.Element {
   };
 
   const handleResetPassword = async () => {
-    if (!acc || !confirm(`Generate password reset link and revoke active tokens for "${acc.email}"?`)) return;
+    if (!acc) return;
+    const ok = await confirmAction({
+      title: 'Reset POS password',
+      message: `Generate a password reset link and revoke active tokens for "${acc.email}"?`,
+      confirmLabel: 'Generate reset link',
+    });
+    if (!ok) return;
     try {
       const res = await resetPwd.mutate(id);
       setResetLinkBanner(res);
@@ -288,14 +331,14 @@ export function BusinessDetails(): React.JSX.Element {
   };
 
   const handleArchiveBusiness = async () => {
-    if (
-      !biz ||
-      !confirm(
-        `Archive "${formatBusinessName(biz)}"? All member tokens and POS access will be permanently blocked.`,
-      )
-    ) {
-      return;
-    }
+    if (!biz) return;
+    const ok = await confirmAction({
+      title: 'Archive business',
+      message: `Archive "${formatBusinessName(biz)}"? All member tokens and POS logins will be locked while preserving read-only records.`,
+      confirmLabel: 'Archive business',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await archiveBiz.mutate(biz.id);
       toast.success('Business archived');
@@ -307,10 +350,27 @@ export function BusinessDetails(): React.JSX.Element {
     }
   };
 
-  const handleForceLogout = async () => {
-    if (!biz || !confirm(`Force sign-out all users & sessions for "${formatBusinessName(biz)}"?`)) {
-      return;
+  const handleConfirmTerminate = async () => {
+    if (!biz || terminateConfirmText.trim().toUpperCase() !== 'TERMINATE') return;
+    try {
+      await terminateBiz.mutate(biz.id);
+      toast.success(`"${formatBusinessName(biz)}" and all associated records were permanently removed.`);
+      setTerminatingBiz(false);
+      navigate('/businesses');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to terminate business');
     }
+  };
+
+  const handleForceLogout = async () => {
+    if (!biz) return;
+    const ok = await confirmAction({
+      title: 'Force sign-out all sessions',
+      message: `Force sign-out all active users and sessions for "${formatBusinessName(biz)}"?`,
+      confirmLabel: 'Force logout all',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       const res = await forceLogout.mutate(biz.id);
       toast.success(`Revoked refresh tokens for ${res.revokedUidsCount} session(s)`);
@@ -326,7 +386,13 @@ export function BusinessDetails(): React.JSX.Element {
     if (!biz) return;
     const nextStatus = currentStatus === 'REVOKED' ? 'ACTIVE' : 'REVOKED';
     const verb = nextStatus === 'REVOKED' ? 'Revoke POS access' : 'Restore POS access';
-    if (!confirm(`${verb} for member ${uid}?`)) return;
+    const ok = await confirmAction({
+      title: verb,
+      message: `${verb} for team member ${uid}?`,
+      confirmLabel: verb,
+      danger: nextStatus === 'REVOKED',
+    });
+    if (!ok) return;
     try {
       await updateMemberStatus.mutate(biz.id, uid, nextStatus);
       toast.success(`Member ${nextStatus === 'REVOKED' ? 'access revoked' : 'access restored'}`);
@@ -338,9 +404,14 @@ export function BusinessDetails(): React.JSX.Element {
   };
 
   const handleRevokeDevice = async (deviceId: string) => {
-    if (!biz || !confirm(`Revoke POS device "${deviceId}"? Sync attempts from this device will be blocked.`)) {
-      return;
-    }
+    if (!biz) return;
+    const ok = await confirmAction({
+      title: 'Revoke POS device',
+      message: `Revoke POS device "${deviceId}"? Sync attempts from this device will be blocked.`,
+      confirmLabel: 'Revoke device',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await revokeDevice.mutate(biz.id, deviceId);
       toast.success('POS device revoked');
@@ -352,7 +423,13 @@ export function BusinessDetails(): React.JSX.Element {
   };
 
   const handleSuspendSubscription = async () => {
-    if (!confirm('Suspend this subscription immediately?')) return;
+    const ok = await confirmAction({
+      title: 'Suspend subscription',
+      message: 'Suspend this subscription immediately? New billing writes will be blocked until resumed.',
+      confirmLabel: 'Suspend subscription',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await suspendSub.mutate(id);
       toast.success('Subscription suspended');
@@ -429,19 +506,29 @@ export function BusinessDetails(): React.JSX.Element {
             </CapabilityGate>
             {biz.status === 'ACTIVE' ? (
               <CapabilityGate capability="biz.suspend">
-                <button className="button button-danger" onClick={() => void handleSuspendBusiness()}>
-                  Suspend business
+                <button
+                  type="button"
+                  className="button button-danger"
+                  onClick={() => void handleSuspendBusiness()}
+                  title="Restricts POS access without deleting any records"
+                >
+                  Block / Suspend
                 </button>
               </CapabilityGate>
             ) : biz.status === 'SUSPENDED' ? (
               <CapabilityGate capability="biz.resume">
-                <button className="button button-primary" onClick={() => void handleResumeBusiness()}>
-                  Resume business
+                <button
+                  type="button"
+                  className="button button-primary"
+                  onClick={() => void handleResumeBusiness()}
+                >
+                  Unblock / Resume
                 </button>
               </CapabilityGate>
             ) : null}
             <CapabilityGate capability="biz.edit">
               <button
+                type="button"
                 className="button button-secondary"
                 onClick={() => void handleForceLogout()}
                 disabled={forceLogout.loading}
@@ -452,7 +539,8 @@ export function BusinessDetails(): React.JSX.Element {
             {biz.status !== 'ARCHIVED' ? (
               <CapabilityGate capability="biz.suspend">
                 <button
-                  className="button button-danger"
+                  type="button"
+                  className="button button-secondary"
                   onClick={() => void handleArchiveBusiness()}
                   disabled={archiveBiz.loading}
                 >
@@ -460,6 +548,18 @@ export function BusinessDetails(): React.JSX.Element {
                 </button>
               </CapabilityGate>
             ) : null}
+            <CapabilityGate capability="biz.suspend">
+              <button
+                type="button"
+                className="button button-danger"
+                onClick={() => {
+                  setTerminateConfirmText('');
+                  setTerminatingBiz(true);
+                }}
+              >
+                Remove &amp; Terminate
+              </button>
+            </CapabilityGate>
           </div>
         ) : null}
       </div>
@@ -814,6 +914,32 @@ export function BusinessDetails(): React.JSX.Element {
               fallback={<p className="muted">You need business edit permissions to configure access overrides.</p>}
             >
               <div style={{ padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                {biz.accessOverrides &&
+                (Object.keys(biz.accessOverrides.capabilities ?? {}).length > 0 ||
+                  Object.keys(biz.accessOverrides.limits ?? {}).length > 0 ||
+                  biz.accessOverrides.note) ? (
+                  <div className="notice" data-testid="saved-overrides-banner">
+                    <span>✓</span>
+                    <div>
+                      <strong>Saved custom overrides are active for this business</strong>
+                      {biz.accessOverrides.updatedAt ? (
+                        <span>
+                          {' '}
+                          (saved {formatDate(biz.accessOverrides.updatedAt, reportingTimeZone)}
+                          {biz.accessOverrides.updatedBy ? ` by ${biz.accessOverrides.updatedBy}` : ''})
+                        </span>
+                      ) : null}
+                      <div style={{ fontSize: '0.84rem', marginTop: '0.25rem' }}>
+                        {Object.entries(biz.accessOverrides.capabilities ?? {}).map(([k, v]) => (
+                          <span key={k} style={{ marginRight: '0.65rem' }}>
+                            <code>{k}</code>: <strong>{v ? 'EXTENDED (ALLOWED)' : 'RESTRICTED'}</strong>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+
                 {featureItems.length > 0 ? (
                   <div className="table-wrap">
                     <table>
@@ -821,6 +947,7 @@ export function BusinessDetails(): React.JSX.Element {
                         <tr>
                           <th>FEATURE</th>
                           <th>PLAN ALLOWANCE</th>
+                          <th>EFFECTIVE ACCESS</th>
                           <th>OVERRIDE</th>
                         </tr>
                       </thead>
@@ -828,6 +955,12 @@ export function BusinessDetails(): React.JSX.Element {
                         {featureItems.map((feat) => {
                           const planVal = assignedPlanCapabilities[feat.key];
                           const mode = capOverrides[feat.key] ?? 'inherit';
+                          const savedCapVal = biz.accessOverrides?.capabilities?.[feat.key];
+                          const savedMode: 'inherit' | 'allow' | 'restrict' =
+                            typeof savedCapVal === 'boolean' ? (savedCapVal ? 'allow' : 'restrict') : 'inherit';
+                          const isSaved = mode === savedMode;
+                          const effectiveAllowed =
+                            mode === 'allow' ? true : mode === 'restrict' ? false : Boolean(planVal);
                           return (
                             <tr key={feat.key}>
                               <td>
@@ -843,6 +976,27 @@ export function BusinessDetails(): React.JSX.Element {
                                 ) : (
                                   <span className="muted">Trial / Unassigned</span>
                                 )}
+                              </td>
+                              <td>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', alignItems: 'flex-start' }}>
+                                  <Badge
+                                    value={effectiveAllowed ? 'ACTIVE' : 'DISABLED'}
+                                    label={
+                                      mode === 'allow'
+                                        ? 'ALLOWED (EXTENDED)'
+                                        : mode === 'restrict'
+                                        ? 'BLOCKED (OVERRIDE)'
+                                        : effectiveAllowed
+                                        ? 'ALLOWED (PLAN)'
+                                        : 'NOT ALLOWED'
+                                    }
+                                  />
+                                  {mode !== 'inherit' || !isSaved ? (
+                                    <small className="muted">
+                                      {isSaved ? 'Saved in backend ✓' : 'Unsaved — click Save access overrides'}
+                                    </small>
+                                  ) : null}
+                                </div>
                               </td>
                               <td>
                                 <select
@@ -1318,11 +1472,18 @@ export function BusinessDetails(): React.JSX.Element {
                       type="button"
                       className="button button-danger"
                       onClick={() => {
-                        if (!confirm('Clear all error logs for this business?')) return;
-                        void clearErrs.mutate(biz.id).then(() => {
-                          toast.success('Business error logs cleared');
-                          businessErrors.reload();
-                        }).catch((e) => toast.error(e instanceof Error ? e.message : 'Failed to clear logs'));
+                        void confirmAction({
+                          title: 'Clear business error logs',
+                          message: 'Clear all error logs for this business?',
+                          confirmLabel: 'Clear all',
+                          danger: true,
+                        }).then((ok) => {
+                          if (!ok) return;
+                          void clearErrs.mutate(biz.id).then(() => {
+                            toast.success('Business error logs cleared');
+                            businessErrors.reload();
+                          }).catch((e) => toast.error(e instanceof Error ? e.message : 'Failed to clear logs'));
+                        });
                       }}
                     >
                       Clear all
@@ -1537,6 +1698,56 @@ export function BusinessDetails(): React.JSX.Element {
                 value={renewNote}
                 onChange={(e) => setRenewNote(e.target.value)}
                 placeholder="Reason for renewal"
+              />
+            </div>
+          </div>
+        </Modal>
+      ) : null}
+
+      {terminatingBiz && biz ? (
+        <Modal
+          title="Remove & Terminate business"
+          subtitle={`Permanent deletion for ${formatBusinessName(biz)} (${biz.id})`}
+          onClose={() => setTerminatingBiz(false)}
+          footer={
+            <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => setTerminatingBiz(false)}
+                disabled={terminateBiz.loading}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="button button-danger"
+                onClick={() => void handleConfirmTerminate()}
+                disabled={terminateBiz.loading || terminateConfirmText.trim().toUpperCase() !== 'TERMINATE'}
+              >
+                {terminateBiz.loading ? 'Terminating…' : 'Remove & Terminate permanently'}
+              </button>
+            </div>
+          }
+        >
+          <div style={{ display: 'grid', gap: '1rem' }}>
+            <div className="notice">
+              <span>⚠</span>
+              <div>
+                <strong>Permanent Deletion:</strong> This removes the business, subscription, payment history,
+                POS account &amp; Firebase Auth user, registered devices, team members, and error telemetry permanently.
+                To only restrict access while keeping records, click <strong>Block / Suspend</strong> instead.
+              </div>
+            </div>
+            <div className="form-field">
+              <label htmlFor="confirm-terminate-input">
+                Type <code>TERMINATE</code> to confirm <b>*</b>
+              </label>
+              <input
+                id="confirm-terminate-input"
+                value={terminateConfirmText}
+                onChange={(e) => setTerminateConfirmText(e.target.value)}
+                placeholder="TERMINATE"
               />
             </div>
           </div>

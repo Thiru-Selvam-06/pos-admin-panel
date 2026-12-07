@@ -817,13 +817,21 @@ const DEFAULT_CLIENT_POLICY: ClientAppPolicyDoc = {
   maintenanceMessage: '',
 };
 
+let clientPolicyCache: { value: ClientAppPolicyDoc; expiresAtMs: number } | null = null;
+
 export async function getClientAppPolicy(): Promise<ClientAppPolicyDoc> {
+  const now = Date.now();
+  if (clientPolicyCache && now < clientPolicyCache.expiresAtMs) {
+    return clientPolicyCache.value;
+  }
+
   const snap = await db.collection('platformConfig').doc('clientPolicy').get();
   if (!snap.exists) {
+    clientPolicyCache = { value: DEFAULT_CLIENT_POLICY, expiresAtMs: now + 15_000 };
     return DEFAULT_CLIENT_POLICY;
   }
   const raw = snap.data() as Partial<ClientAppPolicyDoc>;
-  return {
+  const policy: ClientAppPolicyDoc = {
     minSupportedAppVersion: raw.minSupportedAppVersion || '1.0.0',
     latestAppVersion: raw.latestAppVersion || '1.0.0',
     forceUpdate: Boolean(raw.forceUpdate),
@@ -832,6 +840,8 @@ export async function getClientAppPolicy(): Promise<ClientAppPolicyDoc> {
     updatedAt: raw.updatedAt,
     updatedBy: raw.updatedBy,
   };
+  clientPolicyCache = { value: policy, expiresAtMs: now + 15_000 };
+  return policy;
 }
 
 export async function updateClientAppPolicy(
@@ -861,6 +871,7 @@ export async function updateClientAppPolicy(
 
   const before = await getClientAppPolicy();
   await db.collection('platformConfig').doc('clientPolicy').set(next);
+  clientPolicyCache = { value: next, expiresAtMs: Date.now() + 15_000 };
 
   await writeAuditLog({
     adminUid,
@@ -873,4 +884,110 @@ export async function updateClientAppPolicy(
   });
 
   return next;
+}
+
+/**
+ * Permanently Remove & Terminate a business and all its associated records
+ * (business doc, members, devices, subscription, payments, error logs, linked POS account & memberships).
+ * Separate from suspendBusiness (Block), which only restricts access and preserves all data.
+ */
+export async function terminateBusiness(
+  businessId: string,
+  adminUid: string,
+  adminEmail: string,
+): Promise<{
+  businessId: string;
+  deletedMembers: number;
+  deletedDevices: number;
+  deletedPayments: number;
+  deletedErrors: number;
+  deletedAccount: boolean;
+}> {
+  const bizRef = db.collection('businesses').doc(businessId);
+  const bizSnap = await bizRef.get();
+  if (!bizSnap.exists) {
+    throw new Error('Business not found');
+  }
+  const before = bizSnap.data() as any;
+
+  const [membersSnap, devicesSnap, accSnap, paymentsSnap, errorsSnap] = await Promise.all([
+    bizRef.collection('members').get(),
+    bizRef.collection('devices').get(),
+    db.collection('accounts').where('businessId', '==', businessId).get(),
+    db.collection('subscriptionPayments').where('businessId', '==', businessId).get(),
+    db.collection('businessErrors').where('businessId', '==', businessId).get(),
+  ]);
+
+  const ownerUid = String(before?.ownerUid || before?.ownerUserId || '').trim();
+  const refsToDelete: FirebaseFirestore.DocumentReference[] = [];
+
+  for (const m of membersSnap.docs) {
+    refsToDelete.push(m.ref);
+    refsToDelete.push(
+      db.collection('users').doc(m.id).collection('businessMemberships').doc(businessId),
+    );
+  }
+  if (ownerUid) {
+    refsToDelete.push(
+      db.collection('users').doc(ownerUid).collection('businessMemberships').doc(businessId),
+    );
+  }
+  for (const d of devicesSnap.docs) refsToDelete.push(d.ref);
+  for (const p of paymentsSnap.docs) refsToDelete.push(p.ref);
+  for (const e of errorsSnap.docs) refsToDelete.push(e.ref);
+
+  let deletedAccount = false;
+  for (const a of accSnap.docs) {
+    refsToDelete.push(a.ref);
+    deletedAccount = true;
+    const fuid = String((a.data() as any)?.firebaseUid || '').trim();
+    if (fuid) {
+      await auth.revokeRefreshTokens(fuid).catch(() => undefined);
+      await auth.deleteUser(fuid).catch(() => undefined);
+    }
+  }
+
+  refsToDelete.push(db.collection('subscriptions').doc(businessId));
+  refsToDelete.push(bizRef);
+
+  // Deduplicate refs by path and commit in batches of 200
+  const uniqueRefs = Array.from(new Map(refsToDelete.map((r) => [r.path, r])).values());
+  for (let i = 0; i < uniqueRefs.length; i += 200) {
+    const batch = db.batch();
+    for (const ref of uniqueRefs.slice(i, i + 200)) {
+      batch.delete(ref);
+    }
+    await batch.commit();
+  }
+
+  await writeAuditLog({
+    adminUid,
+    adminEmail,
+    action: 'biz.terminate',
+    resourceType: 'business',
+    resourceId: businessId,
+    before: {
+      id: businessId,
+      name: before?.displayName || before?.name || businessId,
+      ownerEmail: before?.ownerEmail || null,
+      status: before?.status || 'ACTIVE',
+    },
+    after: {
+      terminated: true,
+      deletedMembers: membersSnap.size,
+      deletedDevices: devicesSnap.size,
+      deletedPayments: paymentsSnap.size,
+      deletedErrors: errorsSnap.size,
+      deletedAccount,
+    },
+  });
+
+  return {
+    businessId,
+    deletedMembers: membersSnap.size,
+    deletedDevices: devicesSnap.size,
+    deletedPayments: paymentsSnap.size,
+    deletedErrors: errorsSnap.size,
+    deletedAccount,
+  };
 }

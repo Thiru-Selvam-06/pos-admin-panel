@@ -19,6 +19,7 @@ import {
   type Column,
 } from '../components/ui';
 import { useToast } from '../components/Toast';
+import { useConfirm } from '../components/ConfirmDialog';
 import { FilterPanel, useFilters, type Filter } from '../components/FilterPanel';
 import { BulkActionsBar, useBulkSelection, type BulkAction } from '../components/BulkActions';
 import { CreateBusinessModal } from '../components/CreateBusinessModal';
@@ -77,6 +78,7 @@ export function Businesses(): React.JSX.Element {
   const [transferring, setTransferring] = useState<Business | null>(null);
 
   const toast = useToast();
+  const confirmAction = useConfirm();
   const suspendBiz = useSuspendBusiness();
   const resumeBiz = useResumeBusiness();
 
@@ -177,24 +179,35 @@ export function Businesses(): React.JSX.Element {
   };
 
   const handleSuspend = async (biz: Business) => {
-    if (!confirm(`Suspend "${formatBusinessName(biz)}"? Their POS access will be blocked.`)) return;
+    const ok = await confirmAction({
+      title: 'Block / Suspend business',
+      message: `Block POS access for "${formatBusinessName(biz)}"?\n\nAll business, subscription, payment, and device records stay safely preserved. You can unblock anytime.`,
+      confirmLabel: 'Block access',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await suspendBiz.mutate(biz.id);
-      toast.success('Business suspended');
+      toast.success('Business blocked / suspended (records preserved)');
       businesses.reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to suspend business');
+      toast.error(err instanceof Error ? err.message : 'Failed to block business');
     }
   };
 
   const handleResume = async (biz: Business) => {
-    if (!confirm(`Resume "${formatBusinessName(biz)}"? Their POS access will be restored.`)) return;
+    const ok = await confirmAction({
+      title: 'Unblock / Resume business',
+      message: `Restore POS access for "${formatBusinessName(biz)}"?`,
+      confirmLabel: 'Unblock access',
+    });
+    if (!ok) return;
     try {
       await resumeBiz.mutate(biz.id);
-      toast.success('Business resumed');
+      toast.success('Business unblocked / resumed');
       businesses.reload();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to resume business');
+      toast.error(err instanceof Error ? err.message : 'Failed to unblock business');
     }
   };
 
@@ -368,14 +381,14 @@ export function Businesses(): React.JSX.Element {
           </CapabilityGate>
           {biz.status === 'ACTIVE' ? (
             <CapabilityGate capability="biz.suspend">
-              <button className="text-action text-danger" onClick={() => void handleSuspend(biz)}>
-                Suspend
+              <button type="button" className="text-action text-danger" onClick={() => void handleSuspend(biz)}>
+                Block
               </button>
             </CapabilityGate>
           ) : biz.status === 'SUSPENDED' ? (
             <CapabilityGate capability="biz.resume">
-              <button className="text-action text-success" onClick={() => void handleResume(biz)}>
-                Resume
+              <button type="button" className="text-action text-success" onClick={() => void handleResume(biz)}>
+                Unblock
               </button>
             </CapabilityGate>
           ) : null}

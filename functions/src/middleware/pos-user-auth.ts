@@ -41,14 +41,9 @@ export async function authenticatePosUser(
 
     const token = authHeader.substring(7);
     const decodedToken = await auth.verifyIdToken(token, true);
-    const userRecord = await auth.getUser(decodedToken.uid);
-    if (userRecord.disabled) {
-      res.status(403).json({ success: false, error: 'Account has been disabled by administrator' });
-      return;
-    }
 
     req.userUid = decodedToken.uid;
-    req.userEmail = decodedToken.email || userRecord.email || '';
+    req.userEmail = decodedToken.email || '';
     next();
   } catch (error: any) {
     const code = error?.code || '';

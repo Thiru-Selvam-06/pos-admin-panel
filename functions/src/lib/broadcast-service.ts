@@ -74,6 +74,23 @@ async function deleteStorageObjectIfPresent(doc: Partial<BroadcastNotificationDo
   }
 }
 
+let broadcastCache: { items: BroadcastNotificationDoc[]; expiresAtMs: number } | null = null;
+
+async function getCachedRecentBroadcasts(): Promise<BroadcastNotificationDoc[]> {
+  const now = Date.now();
+  if (broadcastCache && now < broadcastCache.expiresAtMs) {
+    return broadcastCache.items;
+  }
+  const snap = await db
+    .collection(COLLECTION)
+    .orderBy('createdAt', 'desc')
+    .limit(50)
+    .get();
+  const items = snap.docs.map((doc) => doc.data() as BroadcastNotificationDoc);
+  broadcastCache = { items, expiresAtMs: now + 15_000 };
+  return items;
+}
+
 export async function listBroadcasts(limit = 50): Promise<BroadcastNotificationDoc[]> {
   const safeLimit = Math.min(Math.max(1, limit), 100);
   const snap = await db
@@ -201,6 +218,7 @@ export async function createBroadcast(
   };
 
   await ref.set(doc);
+  broadcastCache = null;
 
   await writeAuditLog({
     adminUid,
@@ -237,6 +255,7 @@ export async function cancelBroadcast(
     deleteStorageObjectIfPresent(before),
     ref.delete(),
   ]);
+  broadcastCache = null;
 
   await writeAuditLog({
     adminUid,
@@ -256,16 +275,15 @@ export async function listActiveBroadcastsForUser(params: {
   subscriptionStatus?: 'TRIAL' | 'PAID' | 'EXPIRING' | 'FROZEN';
 }): Promise<BroadcastNotificationDoc[]> {
   const nowMs = Date.now();
-  const [broadcastsSnap, dismissedSnap] = await Promise.all([
-    db.collection(COLLECTION).orderBy('createdAt', 'desc').limit(50).get(),
+  const [recentBroadcasts, dismissedSnap] = await Promise.all([
+    getCachedRecentBroadcasts(),
     db.collection('users').doc(params.uid).collection('dismissedNotifications').get(),
   ]);
 
   const dismissedIds = new Set(dismissedSnap.docs.map((d) => d.id));
   const isTrialUser = params.subscriptionStatus === 'TRIAL' || !params.subscriptionStatus;
 
-  return broadcastsSnap.docs
-    .map((doc) => doc.data() as BroadcastNotificationDoc)
+  return recentBroadcasts
     .filter((b) => {
       if (b.status === 'CANCELLED') return false;
       if (dismissedIds.has(b.id)) return false;

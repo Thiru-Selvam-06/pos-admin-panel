@@ -16,6 +16,7 @@ import { Badge, EmptyState, EnhancedPagination, ErrorState, LoadingRows, Modal, 
 import { CapabilityGate } from '../components/CapabilityGate';
 import { FilterPanel, useFilters, type Filter } from '../components/FilterPanel';
 import { useToast } from '../components/Toast';
+import { useConfirm } from '../components/ConfirmDialog';
 
 const PAGE_SIZE = 25;
 
@@ -26,6 +27,7 @@ export function Activity({
 } = {}): React.JSX.Element {
   const navigate = useNavigate();
   const toast = useToast();
+  const confirmAction = useConfirm();
   const [cursorStack, setCursorStack] = useState<(string | undefined)[]>([undefined]);
   const [pageIndex, setPageIndex] = useState(0);
   const [viewMode, setViewMode] = useState<'table' | 'timeline' | 'errors'>(initialView);
@@ -116,7 +118,13 @@ export function Activity({
   const deleteSingleLog = useDeleteSingleAuditLog();
 
   const handleDeleteActivity = async (row: AuditLog) => {
-    if (!confirm(`Delete activity entry "${formatAuditAction(row.action)}"?`)) return;
+    const ok = await confirmAction({
+      title: 'Delete activity entry',
+      message: `Delete activity entry "${formatAuditAction(row.action)}"?`,
+      confirmLabel: 'Delete entry',
+      danger: true,
+    });
+    if (!ok) return;
     setDeletingRowId(row.id);
     try {
       await deleteSingleLog.mutate(row.id);
@@ -255,11 +263,18 @@ export function Activity({
                     type="button"
                     className="button button-danger"
                     onClick={() => {
-                      if (!confirm('Clear all reported business error logs?')) return;
-                      void clearErrs.mutate().then(() => {
-                        toast.success('Cleared business error logs');
-                        businessErrors.reload();
-                      }).catch((e) => toast.error(e instanceof Error ? e.message : 'Failed to clear logs'));
+                      void confirmAction({
+                        title: 'Clear business error logs',
+                        message: 'Clear all reported business error logs?',
+                        confirmLabel: 'Clear all',
+                        danger: true,
+                      }).then((ok) => {
+                        if (!ok) return;
+                        void clearErrs.mutate().then(() => {
+                          toast.success('Cleared business error logs');
+                          businessErrors.reload();
+                        }).catch((e) => toast.error(e instanceof Error ? e.message : 'Failed to clear logs'));
+                      });
                     }}
                   >
                     Clear all

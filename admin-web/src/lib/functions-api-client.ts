@@ -656,6 +656,17 @@ export const functionsApiClient = {
     return apiPost<Business>(`/businesses/${encodeURIComponent(businessId)}/archive`);
   },
 
+  terminateBusiness(businessId: string): Promise<{
+    businessId: string;
+    deletedMembers: number;
+    deletedDevices: number;
+    deletedPayments: number;
+    deletedErrors: number;
+    deletedAccount: boolean;
+  }> {
+    return apiDelete(`/businesses/${encodeURIComponent(businessId)}/terminate`);
+  },
+
   getBusinessControls(businessId: string): Promise<BusinessControlsResponse> {
     return apiGet<BusinessControlsResponse>(`/businesses/${encodeURIComponent(businessId)}/controls`);
   },

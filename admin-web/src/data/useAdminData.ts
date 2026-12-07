@@ -56,6 +56,7 @@ import {
   searchSubscriptionByPhone,
   suspendBusiness,
   suspendSubscription,
+  terminateBusiness,
   transferBusiness,
   updateAccount,
   updateAdmin,
@@ -1239,6 +1240,27 @@ export function useArchiveBusiness() {
       return await archiveBusiness(businessId);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to archive business';
+      setError(msg);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  return { mutate, loading, error };
+}
+
+export function useTerminateBusiness() {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const mutate = useCallback(async (businessId: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      return await terminateBusiness(businessId);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to remove & terminate business';
       setError(msg);
       throw err;
     } finally {

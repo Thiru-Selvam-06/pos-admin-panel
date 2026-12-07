@@ -27,6 +27,7 @@ import {
 import { CapabilityGate } from '../components/CapabilityGate';
 import { notifyNotificationsUpdated } from '../components/NotificationBell';
 import { useToast } from '../components/Toast';
+import { useConfirm } from '../components/ConfirmDialog';
 
 export function PlanEditor(): React.JSX.Element {
   const [search, setSearch] = useState('');
@@ -92,6 +93,7 @@ export function PlanEditor(): React.JSX.Element {
   const deprecatePlanVersion = useDeprecatePlanVersion();
   const updateCatalog = useUpdateEntitlementCatalog();
   const toast = useToast();
+  const confirmAction = useConfirm();
 
   const bizItems = businesses.data?.items ?? [];
   const items = plans.data?.plans ?? [];
@@ -436,7 +438,12 @@ export function PlanEditor(): React.JSX.Element {
   };
 
   const handleRollout = async (id: string, version: number) => {
-    if (!confirm(`Roll out ${id} v${version} to all existing businesses on ${id}?`)) return;
+    const ok = await confirmAction({
+      title: 'Roll out plan version',
+      message: `Roll out ${id} v${version} to all existing businesses on ${id}?`,
+      confirmLabel: 'Roll out',
+    });
+    if (!ok) return;
     try {
       const res = await rolloutPlanVersion.mutate(id, version);
       toast.success(`Rolled out v${version} to ${res.updatedCount} subscription(s)`);
@@ -446,7 +453,13 @@ export function PlanEditor(): React.JSX.Element {
   };
 
   const handleDeprecate = async (id: string, version: number) => {
-    if (!confirm(`Deprecate ${id} v${version}?`)) return;
+    const ok = await confirmAction({
+      title: 'Deprecate plan version',
+      message: `Deprecate ${id} v${version}? Existing businesses keep running until changed, but no new assignments will use this version.`,
+      confirmLabel: 'Deprecate version',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       const updated = await deprecatePlanVersion.mutate(id, version);
       toast.success(`Deprecated ${id} v${version}`);

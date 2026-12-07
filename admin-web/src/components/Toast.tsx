@@ -1,4 +1,5 @@
 import { createContext, useContext, useReducer, type ReactNode, type FC } from 'react';
+import { ConfirmProvider } from './ConfirmDialog';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
 
@@ -64,8 +65,10 @@ export function ToastProvider({ children }: { children: ReactNode }): React.JSX.
 
   return (
     <ToastContext.Provider value={{ toasts, addToast, removeToast }}>
-      {children}
-      <ToastContainer toasts={toasts} onRemove={removeToast} />
+      <ConfirmProvider>
+        {children}
+        <ToastContainer toasts={toasts} onRemove={removeToast} />
+      </ConfirmProvider>
     </ToastContext.Provider>
   );
 }

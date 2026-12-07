@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { AuthenticatedRequest } from '../types';
-import { requireCapability } from '../middleware/auth';
+import { requireCapability, requireSuperAdmin } from '../middleware/auth';
 import * as businessService from '../lib/business-service';
 import { getBusinessDiagnostics } from '../lib/business-diagnostics';
 import { generateBusinessReport, ReportFormat, ReportType } from '../lib/report-service';
@@ -368,6 +368,28 @@ router.post('/:id/force-logout', requireCapability('biz.edit'), async (req: Auth
     res.json({ success: true, data: result });
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Failed to force logout sessions';
+    res.status(msg === 'Business not found' ? 404 : 400).json({ success: false, error: msg });
+  }
+});
+
+/**
+ * DELETE /businesses/:id/terminate
+ * Permanently remove & terminate a business and all its associated records (Super Admin only)
+ */
+router.delete('/:id/terminate', requireCapability('biz.suspend'), requireSuperAdmin, async (req: AuthenticatedRequest, res) => {
+  try {
+    if (!req.admin || !req.adminUid) {
+      res.status(401).json({ success: false, error: 'Not authenticated' });
+      return;
+    }
+    const result = await businessService.terminateBusiness(
+      req.params.id,
+      req.adminUid,
+      req.admin.email,
+    );
+    res.json({ success: true, data: result });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to terminate business';
     res.status(msg === 'Business not found' ? 404 : 400).json({ success: false, error: msg });
   }
 });

@@ -15,6 +15,7 @@ import {
 } from '../components/ui';
 import { CapabilityGate } from '../components/CapabilityGate';
 import { useToast } from '../components/Toast';
+import { useConfirm } from '../components/ConfirmDialog';
 
 const PAGE_SIZE = 50;
 
@@ -48,6 +49,7 @@ export function AuditLogs(): React.JSX.Element {
   const deleteSingleLog = useDeleteSingleAuditLog();
   const [deletingRowId, setDeletingRowId] = useState<string | null>(null);
   const toast = useToast();
+  const confirmAction = useConfirm();
 
   const trimmedActor = actorFilter.trim();
   const actorQueryParam = trimmedActor && !trimmedActor.includes('@') ? trimmedActor : undefined;
@@ -104,7 +106,13 @@ export function AuditLogs(): React.JSX.Element {
   };
 
   const handleDeleteRow = async (row: AuditLog) => {
-    if (!confirm(`Delete audit log entry "${formatAuditAction(row.action)}" (${row.id})?`)) return;
+    const ok = await confirmAction({
+      title: 'Delete audit log entry',
+      message: `Delete audit log entry "${formatAuditAction(row.action)}" (${row.id})?`,
+      confirmLabel: 'Delete log',
+      danger: true,
+    });
+    if (!ok) return;
     setDeletingRowId(row.id);
     try {
       await deleteSingleLog.mutate(row.id);
