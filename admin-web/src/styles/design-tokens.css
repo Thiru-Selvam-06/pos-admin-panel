@@ -2,25 +2,25 @@
    Exact values from DESIGN_SPEC.md */
 
 :root {
-  /* Color tokens */
-  --color-navy-sidebar: #1E2340;
-  --color-sidebar-selected: #373B68;
-  --color-canvas: #F6F8FC;
+  /* Color tokens — Clean Cobalt SaaS Aesthetic */
+  --color-navy-sidebar: #FFFFFF;
+  --color-sidebar-selected: #4353FF;
+  --color-canvas: #F3F4F9;
   --color-surface: #FFFFFF;
-  --color-main-text: #20263B;
-  --color-secondary-text: #8490A5;
-  --color-border: #E9EDF4;
-  --color-primary-purple: #6757E8;
-  --color-primary-purple-hover: #5848D0;
-  --color-primary-purple-light: #EDEBFD;
-  --color-success-green: #25A879;
-  --color-success-green-light: #E6F7F0;
-  --color-info-blue: #4988E8;
-  --color-info-blue-light: #E8F0FD;
-  --color-warning-amber: #DC9D37;
-  --color-warning-amber-light: #FDF3E2;
-  --color-error-red: #E84D4D;
-  --color-error-red-light: #FDEEEE;
+  --color-main-text: #141728;
+  --color-secondary-text: #7A8299;
+  --color-border: #EAECF3;
+  --color-primary-purple: #4353FF;
+  --color-primary-purple-hover: #3444EC;
+  --color-primary-purple-light: #EEF0FF;
+  --color-success-green: #18A96A;
+  --color-success-green-light: #E6FAEF;
+  --color-info-blue: #4353FF;
+  --color-info-blue-light: #EEF0FF;
+  --color-warning-amber: #D98E1F;
+  --color-warning-amber-light: #FEF4E2;
+  --color-error-red: #E5484D;
+  --color-error-red-light: #FEECEE;
 
   /* Typography */
   --font-heading: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -57,16 +57,16 @@
   --space-12: 3rem;     /* 48px */
 
   /* Border radius */
-  --radius-sm: 0.375rem;  /* 6px */
-  --radius-md: 0.5rem;    /* 8px */
-  --radius-lg: 0.75rem;   /* 12px */
-  --radius-xl: 1rem;      /* 16px */
+  --radius-sm: 0.5rem;    /* 8px */
+  --radius-md: 0.625rem;  /* 10px */
+  --radius-lg: 1rem;      /* 16px */
+  --radius-xl: 1.25rem;   /* 20px */
   --radius-full: 9999px;
 
   /* Shadows */
-  --shadow-sm: 0 1px 2px rgba(32, 38, 59, 0.04);
-  --shadow-md: 0 4px 12px rgba(32, 38, 59, 0.06);
-  --shadow-lg: 0 8px 24px rgba(32, 38, 59, 0.08);
+  --shadow-sm: 0 2px 10px rgba(17, 24, 39, 0.03);
+  --shadow-md: 0 6px 20px rgba(17, 24, 39, 0.05);
+  --shadow-lg: 0 12px 32px rgba(17, 24, 39, 0.08);
 
   /* Transitions */
   --transition-fast: 120ms ease;

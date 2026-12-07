@@ -404,23 +404,31 @@
     color: var(--color-main-text);
   }
 
-  /* Nav items */
+  /* Nav items & sidebar */
+  .sidebar {
+    background-color: var(--color-navy-sidebar);
+    color: var(--color-main-text);
+    border-right-color: var(--color-border);
+  }
+
   .nav-item {
-    color: rgba(232, 235, 241, 0.7);
+    color: rgba(232, 235, 241, 0.72);
   }
 
   .nav-item:hover {
-    background-color: rgba(255, 255, 255, 0.04);
+    background-color: rgba(255, 255, 255, 0.05);
     color: #FFFFFF;
   }
 
   .nav-item.active {
-    background-color: var(--color-sidebar-selected);
+    background: linear-gradient(135deg, #4B5CFF 0%, #3948F0 100%);
     color: #FFFFFF;
+    box-shadow: 0 6px 16px rgba(67, 83, 255, 0.3);
   }
 
   .support-card {
-    background-color: rgba(255, 255, 255, 0.04);
+    background: rgba(255, 255, 255, 0.05);
+    box-shadow: none;
   }
 
   .admin-mini:hover {
