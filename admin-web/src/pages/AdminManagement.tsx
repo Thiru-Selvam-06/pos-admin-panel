@@ -59,8 +59,47 @@ const BACKEND_CAPABILITIES = [
   'export.all',
 ] as const;
 
+const CAPABILITY_LABELS: Record<string, string> = {
+  '*': 'Full Access (All Permissions)',
+  'biz.list': 'List Businesses',
+  'biz.read': 'View Business Details',
+  'biz.create': 'Create Businesses',
+  'biz.edit': 'Edit Businesses',
+  'biz.suspend': 'Suspend Businesses',
+  'biz.resume': 'Resume Businesses',
+  'biz.transfer': 'Transfer Business Ownership',
+  'account.read': 'View POS Accounts',
+  'account.create': 'Create POS Accounts',
+  'account.edit': 'Edit POS Account Email',
+  'account.disable': 'Disable POS Accounts',
+  'sub.list': 'List Subscriptions',
+  'sub.read': 'View Subscription Details',
+  'sub.assign': 'Assign & Change Plans',
+  'sub.suspend': 'Suspend Subscriptions',
+  'sub.resume': 'Resume Subscriptions',
+  'sub.renew': 'Extend / Renew Subscriptions',
+  'plan.read': 'View Plans & Catalog',
+  'plan.write': 'Make, Edit & Delete Plans',
+  'payment.list': 'View Payments',
+  'payment.record': 'Record Payments',
+  'payment.reverse': 'Reverse / Refund Payments',
+  'audit.read': 'View Audit Logs & Activity',
+  'audit.delete': 'Delete Audit Records',
+  'admin.read': 'View Admins',
+  'admin.manage': 'Create, Edit & Delete Admins',
+  'export.all': 'Export All Data',
+};
+
+const ROLE_LABELS: Record<Role, string> = {
+  SUPER_ADMIN: 'Super Admin',
+  SUB_ADMIN: 'Sub-Admin',
+  WORKER: 'Worker',
+};
+
+const ALL_CAPABILITIES_LIST: string[] = [...BACKEND_CAPABILITIES];
+
 const ROLE_DEFAULT_CAPS: Record<Role, string[]> = {
-  SUPER_ADMIN: ['*'],
+  SUPER_ADMIN: ALL_CAPABILITIES_LIST,
   SUB_ADMIN: [
     'biz.list', 'biz.read', 'biz.create', 'biz.edit', 'biz.suspend', 'biz.resume',
     'account.read', 'account.create', 'account.edit', 'account.disable',
@@ -72,6 +111,18 @@ const ROLE_DEFAULT_CAPS: Record<Role, string[]> = {
     'plan.read', 'payment.list', 'audit.read',
   ],
 };
+
+function expandCapabilitiesForUi(caps: string[]): string[] {
+  if (caps.includes('*')) return ALL_CAPABILITIES_LIST;
+  return caps;
+}
+
+function normalizeCapabilitiesForSave(caps: string[], role: Role): string[] {
+  if (caps.includes('*') || role === 'SUPER_ADMIN' && caps.length === BACKEND_CAPABILITIES.length - 1) {
+    return ['*'];
+  }
+  return caps.length > 0 ? caps : (role === 'SUPER_ADMIN' ? ['*'] : ROLE_DEFAULT_CAPS[role]);
+}
 
 export function AdminManagement(): React.JSX.Element {
   const [creating, setCreating] = useState(false);
@@ -176,7 +227,7 @@ export function AdminManagement(): React.JSX.Element {
   const openEditModal = (admin: AdminDoc) => {
     setEditRole(admin.role);
     setEditStatus(admin.status);
-    setEditCaps(admin.capabilities);
+    setEditCaps(expandCapabilitiesForUi(admin.capabilities));
     setEditing(admin);
   };
 
@@ -196,7 +247,7 @@ export function AdminManagement(): React.JSX.Element {
         email: newEmail.trim(),
         password: newPassword || undefined,
         role: newRole,
-        capabilities: newCaps.length > 0 ? newCaps : ROLE_DEFAULT_CAPS[newRole],
+        capabilities: normalizeCapabilitiesForSave(newCaps, newRole),
       });
       toast.success('Admin created and custom claim provisioned');
       setCreating(false);
@@ -213,7 +264,7 @@ export function AdminManagement(): React.JSX.Element {
         version: editing.version,
         role: editRole,
         status: editStatus,
-        capabilities: editCaps.length > 0 ? editCaps : ROLE_DEFAULT_CAPS[editRole],
+        capabilities: normalizeCapabilitiesForSave(editCaps, editRole),
       });
       toast.success('Admin updated successfully');
       setEditing(null);
@@ -237,6 +288,14 @@ export function AdminManagement(): React.JSX.Element {
   };
 
   const toggleCapability = (list: string[], setList: (next: string[]) => void, cap: string) => {
+    if (cap === '*') {
+      setList(list.includes('*') ? [] : ALL_CAPABILITIES_LIST);
+      return;
+    }
+    if (list.includes('*')) {
+      setList(ALL_CAPABILITIES_LIST.filter((c) => c !== '*' && c !== cap));
+      return;
+    }
     if (list.includes(cap)) {
       setList(list.filter((c) => c !== cap));
     } else {
@@ -447,16 +506,44 @@ export function AdminManagement(): React.JSX.Element {
               </select>
             </div>
             <div className="form-field full">
-              <label>Capabilities</label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.4rem' }}>
+                <label style={{ margin: 0 }}>Allowed Actions</label>
+                <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    style={{ padding: '0.25rem 0.6rem', fontSize: '0.78rem' }}
+                    onClick={() => setNewCaps(ROLE_DEFAULT_CAPS[newRole])}
+                  >
+                    Apply {ROLE_LABELS[newRole]} defaults
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    style={{ padding: '0.25rem 0.6rem', fontSize: '0.78rem' }}
+                    onClick={() => setNewCaps(ALL_CAPABILITIES_LIST)}
+                  >
+                    Select all
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    style={{ padding: '0.25rem 0.6rem', fontSize: '0.78rem' }}
+                    onClick={() => setNewCaps([])}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
               <div className="capability-grid">
                 {BACKEND_CAPABILITIES.map((cap) => (
-                  <label key={cap} className="cap-label">
+                  <label key={cap} className="cap-label" title={cap}>
                     <input
                       type="checkbox"
-                      checked={newCaps.includes(cap)}
+                      checked={newCaps.includes('*') || newCaps.includes(cap)}
                       onChange={() => toggleCapability(newCaps, setNewCaps, cap)}
                     />
-                    {cap}
+                    {CAPABILITY_LABELS[cap] ?? cap}
                   </label>
                 ))}
               </div>
@@ -527,17 +614,47 @@ export function AdminManagement(): React.JSX.Element {
               </select>
             </div>
             <div className="form-field full">
-              <label>Capabilities</label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.4rem' }}>
+                <label style={{ margin: 0 }}>Allowed Actions</label>
+                {!isProtectedDefaultAdmin(editing) ? (
+                  <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      style={{ padding: '0.25rem 0.6rem', fontSize: '0.78rem' }}
+                      onClick={() => setEditCaps(ROLE_DEFAULT_CAPS[editRole])}
+                    >
+                      Apply {ROLE_LABELS[editRole]} defaults
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      style={{ padding: '0.25rem 0.6rem', fontSize: '0.78rem' }}
+                      onClick={() => setEditCaps(ALL_CAPABILITIES_LIST)}
+                    >
+                      Select all
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      style={{ padding: '0.25rem 0.6rem', fontSize: '0.78rem' }}
+                      onClick={() => setEditCaps([])}
+                    >
+                      Clear
+                    </button>
+                  </div>
+                ) : null}
+              </div>
               <div className="capability-grid">
                 {BACKEND_CAPABILITIES.map((cap) => (
-                  <label key={cap} className="cap-label">
+                  <label key={cap} className="cap-label" title={cap}>
                     <input
                       type="checkbox"
                       disabled={isProtectedDefaultAdmin(editing)}
-                      checked={editCaps.includes(cap)}
+                      checked={editCaps.includes('*') || editCaps.includes(cap)}
                       onChange={() => toggleCapability(editCaps, setEditCaps, cap)}
                     />
-                    {cap}
+                    {CAPABILITY_LABELS[cap] ?? cap}
                   </label>
                 ))}
               </div>

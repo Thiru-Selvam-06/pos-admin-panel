@@ -14,7 +14,7 @@ import {
   useUpdatePlanVersion,
 } from '../data/useAdminData';
 import type { DynamicPlan, PlanVersion } from '../types/api';
-import { formatBusinessContact, formatBusinessName, formatDate } from '../lib/format';
+import { formatBusinessContact, formatBusinessName, formatDate, toPlanCode } from '../lib/format';
 import { reportingTimeZone } from '../lib/firebase';
 import { Badge, EmptyState, ErrorState, LoadingRows, Modal, Notice, SearchInput } from '../components/ui';
 import { CapabilityGate } from '../components/CapabilityGate';
@@ -33,6 +33,7 @@ export function PlanEditor(): React.JSX.Element {
 
   // Create/Edit plan state
   const [planId, setPlanId] = useState('');
+  const [planCodeEdited, setPlanCodeEdited] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [currency, setCurrency] = useState('INR');
@@ -111,6 +112,7 @@ export function PlanEditor(): React.JSX.Element {
 
   const openCreateModal = () => {
     setPlanId('');
+    setPlanCodeEdited(false);
     setName('');
     setDescription('');
     setCurrency('INR');
@@ -660,8 +662,36 @@ export function PlanEditor(): React.JSX.Element {
           }
         >
           <form onSubmit={(e) => void handleCreatePlan(e)} className="form-grid">
-            <div className="form-field"><label htmlFor="plan-id">Plan ID <b>*</b></label><input id="plan-id" value={planId} onChange={(e) => setPlanId(e.target.value)} placeholder="ENTERPRISE_VIP" required /></div>
-            <div className="form-field"><label htmlFor="plan-name">Name <b>*</b></label><input id="plan-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Enterprise VIP" required /></div>
+            <div className="form-field">
+              <label htmlFor="plan-name">Plan Name <b>*</b></label>
+              <input
+                id="plan-name"
+                value={name}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setName(next);
+                  if (!planCodeEdited) {
+                    setPlanId(toPlanCode(next));
+                  }
+                }}
+                placeholder="Enterprise VIP"
+                required
+              />
+            </div>
+            <div className="form-field">
+              <label htmlFor="plan-id">Plan Code <b>*</b></label>
+              <input
+                id="plan-id"
+                value={planId}
+                onChange={(e) => {
+                  setPlanCodeEdited(true);
+                  setPlanId(e.target.value);
+                }}
+                placeholder="ENTERPRISE_VIP"
+                required
+              />
+              <small className="muted">Auto-generated from Plan Name (letters, numbers, _)</small>
+            </div>
             <div className="form-field full"><label htmlFor="plan-description">Description</label><input id="plan-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Custom multi-outlet tier" /></div>
             <div className="form-field"><label htmlFor="plan-currency">Currency</label><input id="plan-currency" value={currency} onChange={(e) => setCurrency(e.target.value)} /></div>
             <div className="form-field"><label htmlFor="plan-price-display">Price display</label><input id="plan-price-display" value={priceDisplay} onChange={(e) => setPriceDisplay(e.target.value)} /></div>

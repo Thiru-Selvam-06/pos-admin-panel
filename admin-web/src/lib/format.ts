@@ -69,3 +69,12 @@ export function formatBusinessLabel(biz: BusinessDisplayFields | null | undefine
 
   return details.length > 0 ? `${primary} (${details.join(' · ')})` : primary;
 }
+
+export function toPlanCode(name: string): string {
+  return name
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40);
+}

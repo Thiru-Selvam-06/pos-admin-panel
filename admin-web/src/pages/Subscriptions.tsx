@@ -10,7 +10,7 @@ import {
   useSuspendSubscription,
 } from '../data/useAdminData';
 import type { Subscription, SubscriptionStatus } from '../types/api';
-import { formatBusinessLabel, formatDate } from '../lib/format';
+import { formatBusinessLabel, formatDate, toPlanCode } from '../lib/format';
 import { reportingTimeZone } from '../lib/firebase';
 import {
   Badge,
@@ -43,6 +43,7 @@ export function Subscriptions(): React.JSX.Element {
   const [assignBusinessId, setAssignBusinessId] = useState('');
   const [creatingPreset, setCreatingPreset] = useState(false);
   const [presetId, setPresetId] = useState('');
+  const [presetCodeEdited, setPresetCodeEdited] = useState(false);
   const [presetName, setPresetName] = useState('');
   const [presetDesc, setPresetDesc] = useState('');
   const [presetDays, setPresetDays] = useState('30');
@@ -219,6 +220,7 @@ export function Subscriptions(): React.JSX.Element {
       toast.success(`Plan preset "${presetName.trim()}" created`);
       setCreatingPreset(false);
       setPresetId('');
+      setPresetCodeEdited(false);
       setPresetName('');
       setPresetDesc('');
       notifyNotificationsUpdated();
@@ -488,7 +490,15 @@ export function Subscriptions(): React.JSX.Element {
             ⌕ Phone search
           </button>
           <CapabilityGate capability="plan.write">
-            <button className="button button-secondary" onClick={() => setCreatingPreset(true)}>
+            <button
+              className="button button-secondary"
+              onClick={() => {
+                setPresetId('');
+                setPresetCodeEdited(false);
+                setPresetName('');
+                setCreatingPreset(true);
+              }}
+            >
               ＋ Create plan preset
             </button>
             <button className="button button-secondary" onClick={() => navigate('/plan-editor')}>
@@ -528,7 +538,15 @@ export function Subscriptions(): React.JSX.Element {
                   {seedingPresets ? 'Creating defaults…' : 'Seed default presets'}
                 </button>
               ) : null}
-              <button className="button button-secondary" onClick={() => setCreatingPreset(true)}>
+              <button
+                className="button button-secondary"
+                onClick={() => {
+                  setPresetId('');
+                  setPresetCodeEdited(false);
+                  setPresetName('');
+                  setCreatingPreset(true);
+                }}
+              >
                 ＋ New preset
               </button>
             </div>
@@ -719,24 +737,34 @@ export function Subscriptions(): React.JSX.Element {
         >
           <form onSubmit={(e) => void handleCreatePreset(e)} className="form-grid">
             <div className="form-field">
-              <label htmlFor="sub-preset-id">Plan ID <b>*</b></label>
-              <input
-                id="sub-preset-id"
-                value={presetId}
-                onChange={(e) => setPresetId(e.target.value)}
-                placeholder="PRO_MONTHLY"
-                required
-              />
-            </div>
-            <div className="form-field">
               <label htmlFor="sub-preset-name">Plan Name <b>*</b></label>
               <input
                 id="sub-preset-name"
                 value={presetName}
-                onChange={(e) => setPresetName(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setPresetName(next);
+                  if (!presetCodeEdited) {
+                    setPresetId(toPlanCode(next));
+                  }
+                }}
                 placeholder="Pro Monthly"
                 required
               />
+            </div>
+            <div className="form-field">
+              <label htmlFor="sub-preset-id">Plan Code <b>*</b></label>
+              <input
+                id="sub-preset-id"
+                value={presetId}
+                onChange={(e) => {
+                  setPresetCodeEdited(true);
+                  setPresetId(e.target.value);
+                }}
+                placeholder="PRO_MONTHLY"
+                required
+              />
+              <small className="muted">Auto-generated from Plan Name (letters, numbers, _)</small>
             </div>
             <div className="form-field">
               <label htmlFor="sub-preset-days">Billing Cycle (days) <b>*</b></label>

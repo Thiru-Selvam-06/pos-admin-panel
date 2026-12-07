@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatBusinessLabel, formatBusinessName, formatDate, formatMinor, formatPercent } from './format';
+import { formatBusinessLabel, formatBusinessName, formatDate, formatMinor, formatPercent, toPlanCode } from './format';
 import { formatAuditAction } from './audit-labels';
 
 describe('formatMinor', () => {
@@ -53,5 +53,12 @@ describe('formatAuditAction', () => {
   it('maps raw backend action names into human-readable labels', () => {
     expect(formatAuditAction('account.update')).toBe('Account Updated');
     expect(formatAuditAction('sub.assign')).toBe('Subscription Assigned');
+  });
+});
+
+describe('toPlanCode', () => {
+  it('auto-generates safe uppercase plan codes from human names', () => {
+    expect(toPlanCode('Pro Monthly')).toBe('PRO_MONTHLY');
+    expect(toPlanCode('  Gold Tier (2026)  ')).toBe('GOLD_TIER_2026');
   });
 });

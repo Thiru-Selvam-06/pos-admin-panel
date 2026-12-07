@@ -91,20 +91,28 @@ describe('Admin action buttons and visible modals', () => {
     expect(dialog.parentElement).toHaveAttribute('aria-hidden', 'false');
   });
 
-  it('opens Create admin modal from Admin Management page', () => {
+  it('opens Create admin modal from Admin Management page and auto-ticks all actions for Super Admin', () => {
     renderWithProviders(<AdminManagement />);
     fireEvent.click(screen.getByRole('button', { name: /Create admin/i }));
     const dialog = screen.getByRole('dialog', { name: 'Create admin' });
     expect(dialog).toBeInTheDocument();
     expect(dialog.parentElement).toHaveAttribute('aria-hidden', 'false');
+
+    fireEvent.change(screen.getByLabelText(/Role/i), { target: { value: 'SUPER_ADMIN' } });
+    expect(screen.getByLabelText('Delete Audit Records')).toBeChecked();
+    expect(screen.getByLabelText('Make, Edit & Delete Plans')).toBeChecked();
+    expect(screen.getByLabelText('Assign & Change Plans')).toBeChecked();
   });
 
-  it('opens Create plan modal from Plan Editor page', () => {
+  it('opens Create plan modal from Plan Editor page and auto-generates Plan Code from Plan Name', () => {
     renderWithProviders(<PlanEditor />);
     fireEvent.click(screen.getByRole('button', { name: /Create plan/i }));
     const dialog = screen.getByRole('dialog', { name: 'Create plan' });
     expect(dialog).toBeInTheDocument();
     expect(dialog.parentElement).toHaveAttribute('aria-hidden', 'false');
+
+    fireEvent.change(screen.getByLabelText(/Plan Name/i), { target: { value: 'Starter Pack' } });
+    expect(screen.getByLabelText(/Plan Code/i)).toHaveValue('STARTER_PACK');
   });
 
   it('opens Create plan preset modal from Subscriptions page', () => {
