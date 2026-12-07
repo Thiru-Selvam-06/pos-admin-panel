@@ -75,4 +75,47 @@ class AdminPanelConnectorTest {
         assertTrue(AdminPanelConnector.hasCapability(snap, "pos.billing"))
         assertTrue(AdminPanelConnector.hasCapability(snap, "pos.reports"))
     }
+
+    @Test
+    fun `blocks access when device is revoked`() {
+        val snap = baseSnapshot().copy(deviceRevoked = true)
+        val decision = AdminPanelConnector.evaluateAccess(snap)
+        assertEquals(AdminAccessMode.BLOCKED, decision.accessMode)
+        assertFalse(decision.canRead)
+        assertFalse(decision.canWrite)
+        assertTrue(decision.requiresReauth)
+    }
+
+    @Test
+    fun `blocks access for maintenance mode or required app update`() {
+        val maint = baseSnapshot().copy(maintenanceMode = true, maintenanceMessage = "DB upgrade")
+        val maintDecision = AdminPanelConnector.evaluateAccess(maint)
+        assertEquals(AdminAccessMode.BLOCKED, maintDecision.accessMode)
+        assertEquals("DB upgrade", maintDecision.message)
+
+        val update = baseSnapshot().copy(forceUpdateRequired = true, minSupportedAppVersion = "2.0.0")
+        val updateDecision = AdminPanelConnector.evaluateAccess(update)
+        assertEquals(AdminAccessMode.BLOCKED, updateDecision.accessMode)
+        assertTrue(updateDecision.requiresAppUpdate)
+    }
+
+    @Test
+    fun `forces reauth when admin triggered force-logout after session sign-in`() {
+        val snap = baseSnapshot().copy(
+            forceReauthAtMillis = 2_000_000L,
+            sessionSignedInAtMillis = 1_000_000L
+        )
+        val decision = AdminPanelConnector.evaluateAccess(snap)
+        assertEquals(AdminAccessMode.BLOCKED, decision.accessMode)
+        assertTrue(decision.requiresReauth)
+
+        val fresh = snap.copy(sessionSignedInAtMillis = 3_000_000L)
+        assertEquals(AdminAccessMode.FULL, AdminPanelConnector.evaluateAccess(fresh).accessMode)
+    }
+
+    @Test
+    fun `computes bounded sync jitter delay`() {
+        val jitter = AdminPanelConnector.recommendedJitterDelayMs(10_000L)
+        assertTrue(jitter in 0L..10_000L)
+    }
 }

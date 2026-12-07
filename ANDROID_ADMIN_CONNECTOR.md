@@ -25,7 +25,7 @@ This document is the single source of truth for connecting the **Android POS use
 | **Extend / Renew Subscription** | Extends `subscriptions/{businessId}.expiresAt` (note: `EXPIRING` warning triggers only within the last **3 days** before expiry, so 7-day weekly plans stay `PAID` on days 1–4) | Refresh entitlement + ticket and clear expiry warning banner. |
 | **Per-Business Access Override** | Writes `businesses/{businessId}.accessOverrides` (`capabilities`, `limits`) merged over plan defaults by `/client/entitlements` & `/client/ticket` | Refresh `/client/entitlements` when `businesses/{businessId}` updates so extended or restricted capabilities take effect immediately. |
 | **User-Wide Broadcast Notification** | Writes `userBroadcastNotifications/{id}` (immediate or scheduled delivery for `ALL` / `TRIAL` / `PAID` audiences) | Poll `GET /client/notifications?businessId=...` or watch `userBroadcastNotifications`; show popup when `showAsPopup = true` and call `POST /client/notifications/{id}/dismiss` when user dismisses it. |
-| **Suspend / Resume / Archive Business** | Sets `businesses/{businessId}.status` to `SUSPENDED`, `ACTIVE`, or `ARCHIVED` (archive also revokes member refresh tokens) | If `SUSPENDED` / `ARCHIVED`: immediately lock POS workspace (`accessMode = BLOCKED`), show admin-suspension screen, stop writes. |
+| **Block / Suspend / Archive / Terminate Business** | `Suspend` sets `status = "SUSPENDED"` (keeps all data); `Archive` sets `status = "ARCHIVED"`; `Remove & Terminate` permanently deletes business, subscription, devices, members, and POS account (`404`) | If `SUSPENDED` / `ARCHIVED`: immediately lock POS workspace (`accessMode = BLOCKED`). If `404 Business not found`: wipe cached business state and route user to login/onboarding. |
 | **Disable / Re-enable / Reset Account** | Sets `accounts/{accountId}.status = "DISABLED"` / `"ACTIVE"` and revokes/disables Firebase Auth user (`disabled: true`) or issues password reset link | Force token refresh or `/client/entitlements` returns `403`; sign the user out cleanly and show "Account disabled by administrator". |
 | **Team Member Access & Device Revocation** | Sets `businesses/{businessId}/members/{uid}.status = "REVOKED"` or `devices/{deviceId}.status = "REVOKED"` | If `deviceRevoked = true` or `/client/ack` returns `403`, wipe local session/offline ticket and require fresh sign-in on an authorized device. |
 | **Force Session Sign-Out** | Sets `businesses/{businessId}.forceReauthAt` and revokes Firebase refresh tokens for all active members/owners | If `forceReauthAt` is newer than local login timestamp or token check returns `403 auth/id-token-revoked`, sign out and prompt fresh authentication. |
@@ -69,7 +69,8 @@ Response `data`:
 - `business`: `{ id, name, displayName, phone, status, planTier, updatedAt }`
 - `membership`: `{ uid, role, status }`
 - `subscription`: `{ businessId, planId, planName, planVersion, status, isUnassignedTrial, startsAt, expiresAt, trialEndsAt, updatedAt }`
-- `plan`: `{ planId, name, currentVersion, visibility, capabilities, limits }`
+- `plan`: `{ planId, name, currentVersion, visibility, capabilities, limits, hasCustomOverrides }`
+  > **Important:** `plan.capabilities` & `plan.limits` already include per-business admin overrides (`accessOverrides`) merged on top of the assigned plan defaults. Always gate features like billing, reports, multi-outlet, or offline mode from `plan.capabilities`!
 - `enforcement`: `{ accessMode: "FULL" | "EXPIRING_WARNING" | "READ_ONLY" | "BLOCKED", canRead, canWrite, blockReason, daysUntilExpiry, updateRequired, deviceRevoked, forceReauthAt }`
 - `appPolicy`: `{ minSupportedAppVersion, latestAppVersion, forceUpdate, maintenanceMode, maintenanceMessage }`
 - `ticket`: `{ ticket, expiresAt, mustSyncBefore, businessId, planId, planVersion, state, capabilities, limits }`
@@ -124,13 +125,17 @@ Stores POS app/sync/crash diagnostics directly in the Admin Panel (**Business De
 Attach these three Firestore `addSnapshotListener` streams as soon as the user opens a business (`firestore.rules` permits read-only access for active owners/members and blocks client tampering):
 
 1. `businesses/{businessId}`
-   - Watch `status` (`ACTIVE` / `SUSPENDED` / `ARCHIVED`).
+   - Watch `status` (`ACTIVE` / `SUSPENDED` / `ARCHIVED`), `accessOverrides`, and `forceReauthAt`. Also handles deletion (termination).
 2. `businesses/{businessId}/members/{currentUserUid}`
    - Watch `status` (`ACTIVE` vs `REVOKED`) and `role` / permissions.
-3. `subscriptions/{businessId}`
+3. `businesses/{businessId}/devices/{deviceId}`
+   - Watch `status` (`ACTIVE` vs `REVOKED`). If `REVOKED`, immediately clear offline ticket & prompt fresh login.
+4. `subscriptions/{businessId}`
    - Watch `planId`, `planName`, `planVersion`, `expiresAt`, `trialEndsAt`, `updatedAt`.
    - **Note:** If this document does not exist yet, the business is in default **Free Trial (`isUnassignedTrial = true`)**. As soon as an admin assigns a plan in the Admin Panel, this document is created and your listener fires immediately.
-4. *(Optional)* `plans/{planId}` for `PUBLIC` plan metadata (for `EXCLUSIVE` plans, always read capabilities/limits from `GET /client/entitlements`).
+5. `platformConfig/clientPolicy` *(Signed-In Read-Only)*
+   - Watch `maintenanceMode`, `forceUpdate`, `minSupportedAppVersion`, `maintenanceMessage`.
+6. *(Optional)* `plans/{planId}` for `PUBLIC` plan metadata (for `EXCLUSIVE` plans, always read capabilities/limits from `GET /client/entitlements`).
 
 ---
 
@@ -139,27 +144,40 @@ Attach these three Firestore `addSnapshotListener` streams as soon as the user o
 1. **On Sign-In / App Start:**
    - Ensure JWKS is cached from `GET /pos/jwks`.
    - Call `GET /client/me` (or read `/users/{uid}/businessMemberships`) to resolve `businessId`.
-   - Call `GET /client/entitlements?businessId=...`.
-   - Verify the returned JWT with `TicketVerifier` + `ClockDefense`, save to `TicketStorage`, apply `AdminPanelConnector.evaluateAccess(snapshot)` to UI/gates, and call `POST /client/ack`.
-2. **While Online (Real-Time Monitoring):**
-   - Keep Firestore snapshot listeners attached on `businesses/{businessId}`, `businesses/{businessId}/members/{uid}`, and `subscriptions/{businessId}`.
-   - Whenever any snapshot changes (`status`, `planId`, `planVersion`, `expiresAt`, `updatedAt`):
-     1. Re-fetch `GET /client/entitlements?businessId=...`
+   - Call `GET /client/entitlements?businessId=...&appVersion=<semver>&deviceId=<deviceId>`.
+   - Verify the returned JWT with `TicketVerifier` + `ClockDefense`, save to `TicketStorage`, apply `AdminPanelConnector.evaluateAccess(snapshot)` to UI/gates, and call `POST /client/ack` (registers hardware device & turns the Admin Panel connection indicator green **CONNECTED**).
+   - Fetch `GET /client/notifications?businessId=...` and show any `showAsPopup = true` announcements (display `imageUrl` if set), then call `POST /client/notifications/{id}/dismiss` on user dismiss.
+2. **While Online (Real-Time Monitoring & Crash Telemetry):**
+   - Keep Firestore snapshot listeners attached on `businesses/{businessId}`, `businesses/{businessId}/members/{uid}`, `businesses/{businessId}/devices/{deviceId}`, `subscriptions/{businessId}`, and `platformConfig/clientPolicy`.
+   - Whenever any snapshot changes (`status`, `accessOverrides`, `forceReauthAt`, `planId`, `planVersion`, `expiresAt`, `updatedAt`), wait `AdminPanelConnector.recommendedJitterDelayMs()` on background triggers (immediate on direct user actions), then:
+     1. Re-fetch `GET /client/entitlements?businessId=...&appVersion=...&deviceId=...`
      2. Refresh local UI banner / billing lock / plan badge
      3. Save new offline ticket to `TicketStorage`
      4. Send `POST /client/ack` so the Admin Panel confirms acknowledgment.
+   - Report fatal crashes or sync exceptions to `POST /client/errors` so admins can inspect them in **Business Error & Crash Logs**.
 3. **While Offline (Up to 72 Hours):**
    - Load cached ticket from `TicketStorage`, verify signature + `mustSyncBefore` + `ClockDefense`, and enforce `StateEnforcer`:
      - `TRIAL` / `PAID` → Full POS writes
      - `EXPIRING` → Allow writes + show renewal countdown banner
      - `FROZEN` → Read-only (block new invoices/edits; permit queued upload once back online)
      - `mustSyncBefore` exceeded or `ClockRollback` detected → Require online re-sync via `GET /client/entitlements`.
-4. **If Account Disabled / Revoked (`401` / `403`):**
-   - Force `FirebaseAuth.getInstance().currentUser?.getIdToken(true)`; if revoked/disabled, sign out locally and route to login with administrator notice.
+4. **If Account Disabled / Device Revoked / Force Logout (`401` / `403`):**
+   - Force `FirebaseAuth.getInstance().currentUser?.getIdToken(true)`; if revoked/disabled or `/client/ack` returns `403`, clear `TicketStorage`, sign out locally, and route to login with administrator notice.
 
 ---
 
-## 5. Included Kotlin Kit Files (`apps/android-kit`)
+## 5. Android Developer Integration Checklist
+
+- [ ] Pass **`appVersion`** & **`deviceId`** in `AdminPanelConnector.fetchEntitlementsJson(idToken, businessId, appVersion, deviceId)`.
+- [ ] Always call **`acknowledgeAdminState(...)` (`POST /client/ack`)** right after applying entitlements so devices & sync status appear green in Admin Panel.
+- [ ] Read feature gates from **`plan.capabilities`** (already includes per-business admin overrides `accessOverrides`).
+- [ ] Enforce **`enforcement.deviceRevoked`**, **`enforcement.updateRequired` + `appPolicy.forceUpdate`**, **`appPolicy.maintenanceMode`**, and **`enforcement.forceReauthAt`** (via `AdminPanelConnector.evaluateAccess(snapshot)`).
+- [ ] Poll/display popup announcements from **`fetchActiveBroadcastsJson(...)`** (supporting `imageUrl` HTTPS links and `data:image/*` base64 URIs) and dismiss via **`dismissBroadcastJson(...)`**.
+- [ ] Forward uncaught crashes / sync failures with **`reportBusinessErrorJson(...)` (`POST /client/errors`)**.
+
+---
+
+## 6. Included Kotlin Kit Files (`apps/android-kit`)
 
 - `sync/AdminPanelConnector.kt` — `AdminPanelRoutes`, HTTP methods (`/pos/jwks`, `/client/me`, `/client/entitlements`, `/client/ticket`, `/client/ack`, `/client/notifications`, `/client/notifications/{id}/dismiss`, `/client/errors`), and `AdminPanelConnector.evaluateAccess(...)` / `hasCapability(...)`.
 - `ticket/TicketVerifier.kt` — Offline `ES256` P-256 JWT verifier (`fromJwks(...)`, replay nonce protection).

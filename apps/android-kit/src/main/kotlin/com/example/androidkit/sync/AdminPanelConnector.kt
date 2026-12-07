@@ -67,14 +67,24 @@ data class AdminControlSnapshot(
     val freezeAtMillis: Long?,
     val capabilities: Map<String, Boolean>,
     val deviceLimit: Int,
-    val userLimit: Int
+    val userLimit: Int,
+    val deviceRevoked: Boolean = false,
+    val maintenanceMode: Boolean = false,
+    val maintenanceMessage: String? = null,
+    val forceUpdateRequired: Boolean = false,
+    val minSupportedAppVersion: String? = null,
+    val forceReauthAtMillis: Long? = null,
+    val sessionSignedInAtMillis: Long? = null,
+    val hasCustomOverrides: Boolean = false
 )
 
 data class AdminAccessDecision(
     val accessMode: AdminAccessMode,
     val canRead: Boolean,
     val canWrite: Boolean,
-    val message: String?
+    val message: String?,
+    val requiresReauth: Boolean = false,
+    val requiresAppUpdate: Boolean = false
 )
 
 data class AdminAckPayload(
@@ -106,7 +116,8 @@ data class HttpResponsePayload(
 class AdminPanelConnector(
     private val baseUrl: String = AdminPanelRoutes.DEFAULT_BASE_URL,
     private val connectTimeoutMs: Int = 10_000,
-    private val readTimeoutMs: Int = 15_000
+    private val readTimeoutMs: Int = 15_000,
+    private val appCheckTokenProvider: (() -> String?)? = null
 ) {
     private val normalizedBase = baseUrl.trimEnd('/')
 
@@ -210,6 +221,46 @@ class AdminPanelConnector(
             snapshot: AdminControlSnapshot,
             nowProvider: () -> Long = { System.currentTimeMillis() }
         ): AdminAccessDecision {
+            if (snapshot.deviceRevoked) {
+                return AdminAccessDecision(
+                    accessMode = AdminAccessMode.BLOCKED,
+                    canRead = false,
+                    canWrite = false,
+                    message = "This device has been revoked by administrator. Please sign in on an authorized device.",
+                    requiresReauth = true
+                )
+            }
+            if (snapshot.maintenanceMode) {
+                return AdminAccessDecision(
+                    accessMode = AdminAccessMode.BLOCKED,
+                    canRead = false,
+                    canWrite = false,
+                    message = snapshot.maintenanceMessage?.takeIf { it.isNotBlank() }
+                        ?: "System is currently under scheduled maintenance. Please check back shortly."
+                )
+            }
+            if (snapshot.forceUpdateRequired) {
+                val minVer = snapshot.minSupportedAppVersion?.takeIf { it.isNotBlank() }
+                val verHint = if (minVer != null) " (minimum v$minVer)" else ""
+                return AdminAccessDecision(
+                    accessMode = AdminAccessMode.BLOCKED,
+                    canRead = false,
+                    canWrite = false,
+                    message = "App update required$verHint. Please update to continue.",
+                    requiresAppUpdate = true
+                )
+            }
+            val reauthAt = snapshot.forceReauthAtMillis
+            val signedInAt = snapshot.sessionSignedInAtMillis
+            if (reauthAt != null && (signedInAt == null || reauthAt > signedInAt)) {
+                return AdminAccessDecision(
+                    accessMode = AdminAccessMode.BLOCKED,
+                    canRead = false,
+                    canWrite = false,
+                    message = "Session was signed out by administrator. Please sign in again.",
+                    requiresReauth = true
+                )
+            }
             if (snapshot.businessStatus == AdminBusinessStatus.SUSPENDED) {
                 return AdminAccessDecision(
                     accessMode = AdminAccessMode.BLOCKED,
@@ -271,12 +322,21 @@ class AdminPanelConnector(
             }
         }
 
-        /** Checks a specific plan capability key (e.g. "pos.billing", "pos.reports", "pos.offline"). */
+        /** Checks a specific plan/override capability key (e.g. "pos.billing", "pos.reports", "pos.offline"). */
         fun hasCapability(snapshot: AdminControlSnapshot, capabilityKey: String): Boolean {
             val decision = evaluateAccess(snapshot)
             if (!decision.canRead) return false
             if (!decision.canWrite && capabilityKey == "pos.billing") return false
             return snapshot.capabilities[capabilityKey] == true
+        }
+
+        /**
+         * Returns a randomized jitter delay (0..maxJitterMs) so background syncs or
+         * broadcast refreshes across many POS devices do not hit the backend in the same millisecond.
+         */
+        fun recommendedJitterDelayMs(maxJitterMs: Long = 45_000L): Long {
+            if (maxJitterMs <= 0L) return 0L
+            return kotlin.random.Random.nextLong(0L, maxJitterMs + 1L)
         }
 
         private fun escapeJson(value: String): String {
@@ -305,6 +365,10 @@ class AdminPanelConnector(
             setRequestProperty("Accept", "application/json")
             if (!idToken.isNullOrBlank()) {
                 setRequestProperty("Authorization", "Bearer $idToken")
+            }
+            val appCheckToken = appCheckTokenProvider?.invoke()
+            if (!appCheckToken.isNullOrBlank()) {
+                setRequestProperty("X-Firebase-AppCheck", appCheckToken)
             }
             if (jsonBody != null) {
                 doOutput = true
