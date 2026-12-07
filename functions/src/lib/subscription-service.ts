@@ -75,8 +75,14 @@ export function buildUnassignedTrialSubscription(
  */
 export function computeStatus(sub: SubscriptionDoc): SubscriptionStatus {
   const now = Date.now();
+  const startsAt = sub.startsAt ? new Date(sub.startsAt).getTime() : NaN;
   const expiresAt = new Date(sub.expiresAt).getTime();
   const trialEndsAt = sub.trialEndsAt ? new Date(sub.trialEndsAt).getTime() : null;
+
+  // If subscription is scheduled for a future start time, keep inactive until startsAt
+  if (Number.isFinite(startsAt) && now < startsAt) {
+    return 'FROZEN';
+  }
 
   // If trial period is active
   if (trialEndsAt && now < trialEndsAt) {
@@ -88,9 +94,15 @@ export function computeStatus(sub: SubscriptionDoc): SubscriptionStatus {
     return 'FROZEN';
   }
 
-  // If expiring within the last 3 days (so 7-day weekly plans stay PAID for days 1-4)
-  const daysUntilExpiry = (expiresAt - now) / (24 * 60 * 60 * 1000);
-  if (daysUntilExpiry <= 3) {
+  // Standard 3-day EXPIRING window for normal plans; proportional last 25% window for short custom test schedules (< 6 days total)
+  const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+  const totalDurationMs = Number.isFinite(startsAt) ? expiresAt - startsAt : NaN;
+  const expiringThresholdMs =
+    Number.isFinite(totalDurationMs) && totalDurationMs > 0 && totalDurationMs < 6 * 24 * 60 * 60 * 1000
+      ? Math.min(threeDaysMs, totalDurationMs * 0.25)
+      : threeDaysMs;
+
+  if (expiresAt - now <= expiringThresholdMs) {
     return 'EXPIRING';
   }
 
@@ -246,6 +258,13 @@ export async function assignSubscription(
   const planNames = await getPlanNameMap();
   const planName = planNames.get(planId) || planId;
 
+  const effectiveStart = startsAt || new Date().toISOString();
+  const startMs = new Date(effectiveStart).getTime();
+  const expiresMs = new Date(expiresAt).getTime();
+  if (!Number.isFinite(startMs) || !Number.isFinite(expiresMs) || expiresMs <= startMs) {
+    throw new Error('expiresAt must be a valid timestamp strictly after startsAt');
+  }
+
   const now = new Date().toISOString();
   const subscription: SubscriptionDoc = {
     id: businessId,
@@ -253,8 +272,8 @@ export async function assignSubscription(
     planId,
     planName,
     planVersion,
-    startsAt: startsAt || now,
-    expiresAt,
+    startsAt: new Date(startMs).toISOString(),
+    expiresAt: new Date(expiresMs).toISOString(),
     trialEndsAt,
     createdAt: now,
     updatedAt: now,
@@ -454,7 +473,7 @@ export async function changeSubscriptionPlan(
   adminUid: string,
   adminEmail: string,
 ): Promise<SubscriptionDoc & { status: SubscriptionStatus }> {
-  const { planId, planVersion, extensionDays, note } = payload;
+  const { planId, planVersion, startsAt, expiresAt, extensionDays, note } = payload;
 
   if (!planId || !planVersion) {
     throw new Error('planId and planVersion are required');
@@ -470,9 +489,18 @@ export async function changeSubscriptionPlan(
 
   const before = doc.data() as SubscriptionDoc;
   const now = Date.now();
+  let newStartsAt = before.startsAt;
   let newExpiresAt = before.expiresAt;
 
-  if (extensionDays && extensionDays > 0) {
+  if (expiresAt) {
+    const startMs = startsAt ? new Date(startsAt).getTime() : now;
+    const expMs = new Date(expiresAt).getTime();
+    if (!Number.isFinite(startMs) || !Number.isFinite(expMs) || expMs <= startMs) {
+      throw new Error('expiresAt must be a valid timestamp strictly after startsAt');
+    }
+    newStartsAt = new Date(startMs).toISOString();
+    newExpiresAt = new Date(expMs).toISOString();
+  } else if (extensionDays && extensionDays > 0) {
     const baseMs = Math.max(now, new Date(before.expiresAt).getTime());
     newExpiresAt = new Date(baseMs + extensionDays * 24 * 60 * 60 * 1000).toISOString();
   }
@@ -484,6 +512,7 @@ export async function changeSubscriptionPlan(
     planId,
     planName,
     planVersion,
+    startsAt: newStartsAt,
     expiresAt: newExpiresAt,
     updatedAt: new Date(now).toISOString(),
   };

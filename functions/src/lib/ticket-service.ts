@@ -188,11 +188,12 @@ export async function buildSignedTicketForBusiness(
 
   const subExpiryMs = subExpiryIso ? new Date(subExpiryIso).getTime() : NaN;
   const maxAllowedMs = nowMs + MAX_OFFLINE_MS;
-  const validUntilMs = isBusinessBlocked
-    ? nowMs
-    : Number.isFinite(subExpiryMs)
-      ? Math.max(nowMs, Math.min(subExpiryMs, maxAllowedMs))
-      : maxAllowedMs;
+  const validUntilMs =
+    isBusinessBlocked || state === 'FROZEN'
+      ? nowMs
+      : Number.isFinite(subExpiryMs)
+        ? Math.max(nowMs, Math.min(subExpiryMs, maxAllowedMs))
+        : maxAllowedMs;
 
   // Apply per-business admin access overrides (extend or restrict features/limits)
   const overrides = bizData?.accessOverrides;

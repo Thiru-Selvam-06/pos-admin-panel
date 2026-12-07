@@ -728,6 +728,9 @@ export function useCreatePlan() {
       priceMinor?: number;
       visibility?: 'PUBLIC' | 'EXCLUSIVE';
       exclusiveBusinessIds?: string[];
+      scheduledStartAt?: string | null;
+      scheduledEndAt?: string | null;
+      durationMinutes?: number | null;
       version: PlanVersion;
     }) => {
       setLoading(true);
@@ -763,6 +766,9 @@ export function useUpdatePlan() {
         priceMinor?: number;
         visibility?: 'PUBLIC' | 'EXCLUSIVE';
         exclusiveBusinessIds?: string[];
+        scheduledStartAt?: string | null;
+        scheduledEndAt?: string | null;
+        durationMinutes?: number | null;
         status?: 'ACTIVE' | 'DEPRECATED';
       },
     ) => {

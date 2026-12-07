@@ -17,6 +17,13 @@ import type { DynamicPlan, PlanVersion } from '../types/api';
 import { formatBusinessContact, formatBusinessName, formatDate, toPlanCode } from '../lib/format';
 import { reportingTimeZone } from '../lib/firebase';
 import { Badge, EmptyState, ErrorState, LoadingRows, Modal, Notice, SearchInput } from '../components/ui';
+import {
+  defaultScheduleWindow,
+  formatScheduleDuration,
+  ScheduleTimePicker,
+  toLocalDateTimeInput,
+  validateScheduleWindow,
+} from '../components/ScheduleTimePicker';
 import { CapabilityGate } from '../components/CapabilityGate';
 import { notifyNotificationsUpdated } from '../components/NotificationBell';
 import { useToast } from '../components/Toast';
@@ -46,6 +53,9 @@ export function PlanEditor(): React.JSX.Element {
   const [visibility, setVisibility] = useState<'PUBLIC' | 'EXCLUSIVE'>('PUBLIC');
   const [exclusiveBizIds, setExclusiveBizIds] = useState<string[]>([]);
   const [planStatus, setPlanStatus] = useState<'ACTIVE' | 'DEPRECATED'>('ACTIVE');
+  const [useScheduleTime, setUseScheduleTime] = useState(false);
+  const [scheduledStartLocal, setScheduledStartLocal] = useState('');
+  const [scheduledEndLocal, setScheduledEndLocal] = useState('');
   const [selectedCaps, setSelectedCaps] = useState<Record<string, boolean | number | string>>({
     'pos.billing': true,
     'pos.offline': true,
@@ -124,6 +134,10 @@ export function PlanEditor(): React.JSX.Element {
     setUserLimit('5');
     setVisibility('PUBLIC');
     setExclusiveBizIds([]);
+    const defaults = defaultScheduleWindow(2);
+    setUseScheduleTime(false);
+    setScheduledStartLocal(defaults.startLocal);
+    setScheduledEndLocal(defaults.endLocal);
     setSelectedCaps(buildDefaultCapsFromCatalog());
     setCreating(true);
   };
@@ -137,6 +151,16 @@ export function PlanEditor(): React.JSX.Element {
     setVisibility(plan.visibility === 'EXCLUSIVE' ? 'EXCLUSIVE' : 'PUBLIC');
     setExclusiveBizIds(plan.exclusiveBusinessIds ?? []);
     setPlanStatus(plan.status);
+    if (plan.scheduledStartAt && plan.scheduledEndAt) {
+      setUseScheduleTime(true);
+      setScheduledStartLocal(toLocalDateTimeInput(plan.scheduledStartAt));
+      setScheduledEndLocal(toLocalDateTimeInput(plan.scheduledEndAt));
+    } else {
+      const defaults = defaultScheduleWindow(plan.durationMinutes || 2);
+      setUseScheduleTime(false);
+      setScheduledStartLocal(defaults.startLocal);
+      setScheduledEndLocal(defaults.endLocal);
+    }
     setEditingPlan(plan);
   };
 
@@ -185,6 +209,11 @@ export function PlanEditor(): React.JSX.Element {
       toast.warning('Select at least one business for an Exclusive plan');
       return;
     }
+    const scheduleCheck = validateScheduleWindow(useScheduleTime, scheduledStartLocal, scheduledEndLocal);
+    if (!scheduleCheck.valid) {
+      toast.warning(scheduleCheck.error || 'Invalid schedule start/end time');
+      return;
+    }
     try {
       await createPlan.mutate({
         planId: normalizedId,
@@ -195,6 +224,13 @@ export function PlanEditor(): React.JSX.Element {
         priceMinor: Number(priceMinor) || 0,
         visibility,
         exclusiveBusinessIds: visibility === 'EXCLUSIVE' ? exclusiveBizIds : [],
+        ...(scheduleCheck.startIso && scheduleCheck.endIso
+          ? {
+              scheduledStartAt: scheduleCheck.startIso,
+              scheduledEndAt: scheduleCheck.endIso,
+              durationMinutes: scheduleCheck.durationMinutes,
+            }
+          : {}),
         version: {
           version: 1,
           capabilities: selectedCaps,
@@ -225,6 +261,11 @@ export function PlanEditor(): React.JSX.Element {
       toast.warning('Select at least one business for an Exclusive plan');
       return;
     }
+    const scheduleCheck = validateScheduleWindow(useScheduleTime, scheduledStartLocal, scheduledEndLocal);
+    if (!scheduleCheck.valid) {
+      toast.warning(scheduleCheck.error || 'Invalid schedule start/end time');
+      return;
+    }
     try {
       await updatePlan.mutate(editingPlan.planId, {
         name: name.trim(),
@@ -234,6 +275,9 @@ export function PlanEditor(): React.JSX.Element {
         priceMinor: Number(priceMinor) || 0,
         visibility,
         exclusiveBusinessIds: visibility === 'EXCLUSIVE' ? exclusiveBizIds : [],
+        scheduledStartAt: useScheduleTime ? (scheduleCheck.startIso ?? null) : null,
+        scheduledEndAt: useScheduleTime ? (scheduleCheck.endIso ?? null) : null,
+        durationMinutes: useScheduleTime ? (scheduleCheck.durationMinutes ?? null) : null,
         status: planStatus,
       });
       toast.success('Plan updated');
@@ -606,7 +650,23 @@ export function PlanEditor(): React.JSX.Element {
                         <div><small className="muted">{(plan.exclusiveBusinessIds || []).length} business(es)</small></div>
                       ) : null}
                     </td>
-                    <td>{plan.billingCycleDays}d</td>
+                    <td>
+                      {plan.scheduledStartAt && plan.scheduledEndAt ? (
+                        <div>
+                          <strong>{formatScheduleDuration(plan.scheduledStartAt, plan.scheduledEndAt) || `${plan.billingCycleDays}d`}</strong>
+                          <div>
+                            <small className="muted">
+                              {formatDate(new Date(plan.scheduledStartAt).getTime(), reportingTimeZone)} →{' '}
+                              {formatDate(new Date(plan.scheduledEndAt).getTime(), reportingTimeZone)}
+                            </small>
+                          </div>
+                        </div>
+                      ) : plan.durationMinutes ? (
+                        <strong>{plan.durationMinutes} min(s)</strong>
+                      ) : (
+                        `${plan.billingCycleDays}d`
+                      )}
+                    </td>
                     <td><Badge value={`v${plan.currentVersion}`} /></td>
                     <td><Badge value={plan.status || 'ACTIVE'} /></td>
                     <td>{formatDate(plan.createdAt ? new Date(plan.createdAt).getTime() : 0, reportingTimeZone)}</td>
@@ -700,6 +760,21 @@ export function PlanEditor(): React.JSX.Element {
             <div className="form-field"><label htmlFor="plan-biz-limit">Business limit</label><input id="plan-biz-limit" type="number" min="1" value={businessLimit} onChange={(e) => setBusinessLimit(e.target.value)} /></div>
             <div className="form-field"><label htmlFor="plan-device-limit">Device limit</label><input id="plan-device-limit" type="number" min="1" value={deviceLimit} onChange={(e) => setDeviceLimit(e.target.value)} /></div>
             <div className="form-field"><label htmlFor="plan-user-limit">User limit</label><input id="plan-user-limit" type="number" min="1" value={userLimit} onChange={(e) => setUserLimit(e.target.value)} /></div>
+            <ScheduleTimePicker
+              enabled={useScheduleTime}
+              startLocal={scheduledStartLocal}
+              endLocal={scheduledEndLocal}
+              onToggle={(next) => {
+                if (next && (!scheduledStartLocal || !scheduledEndLocal)) {
+                  const win = defaultScheduleWindow(2);
+                  setScheduledStartLocal(win.startLocal);
+                  setScheduledEndLocal(win.endLocal);
+                }
+                setUseScheduleTime(next);
+              }}
+              onChangeStart={setScheduledStartLocal}
+              onChangeEnd={setScheduledEndLocal}
+            />
             {renderExclusiveBusinessPicker()}
             {renderCapabilitySelector(selectedCaps, setSelectedCaps)}
           </form>
@@ -726,6 +801,21 @@ export function PlanEditor(): React.JSX.Element {
             <div className="form-field full"><label htmlFor="edit-plan-desc">Description</label><input id="edit-plan-desc" value={description} onChange={(e) => setDescription(e.target.value)} /></div>
             <div className="form-field"><label htmlFor="edit-plan-cycle">Billing cycle (days)</label><input id="edit-plan-cycle" type="number" min="1" value={billingCycleDays} onChange={(e) => setBillingCycleDays(e.target.value)} /></div>
             <div className="form-field"><label htmlFor="edit-plan-minor">Price (minor units)</label><input id="edit-plan-minor" type="number" min="0" value={priceMinor} onChange={(e) => setPriceMinor(e.target.value)} /></div>
+            <ScheduleTimePicker
+              enabled={useScheduleTime}
+              startLocal={scheduledStartLocal}
+              endLocal={scheduledEndLocal}
+              onToggle={(next) => {
+                if (next && (!scheduledStartLocal || !scheduledEndLocal)) {
+                  const win = defaultScheduleWindow(2);
+                  setScheduledStartLocal(win.startLocal);
+                  setScheduledEndLocal(win.endLocal);
+                }
+                setUseScheduleTime(next);
+              }}
+              onChangeStart={setScheduledStartLocal}
+              onChangeEnd={setScheduledEndLocal}
+            />
             {renderExclusiveBusinessPicker()}
           </form>
         </Modal>

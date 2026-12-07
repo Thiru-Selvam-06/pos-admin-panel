@@ -7,6 +7,12 @@ import {
   type DynamicPlan,
 } from '../lib/api-client';
 import { Modal, Notice } from './ui';
+import {
+  defaultScheduleWindow,
+  ScheduleTimePicker,
+  toLocalDateTimeInput,
+  validateScheduleWindow,
+} from './ScheduleTimePicker';
 import { formatBusinessLabel } from '../lib/format';
 import { notifyNotificationsUpdated } from './NotificationBell';
 import { useToast } from './Toast';
@@ -38,6 +44,10 @@ export function AddSubscriptionModal({
   const [durationDays, setDurationDays] = useState<string>('30');
   const [trialDays, setTrialDays] = useState<string>('0');
   const [planVersion, setPlanVersion] = useState<string>('1');
+  const initialWindow = defaultScheduleWindow(2);
+  const [useExactTime, setUseExactTime] = useState(false);
+  const [exactStartLocal, setExactStartLocal] = useState(initialWindow.startLocal);
+  const [exactEndLocal, setExactEndLocal] = useState(initialWindow.endLocal);
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const toast = useToast();
@@ -99,6 +109,19 @@ export function AddSubscriptionModal({
       setDurationDays(String(preset.days));
       setPlanVersion(String(preset.version));
     }
+    const dynamic = dynamicPlans.find((p) => p.planId === nextPlan);
+    if (dynamic?.scheduledStartAt && dynamic?.scheduledEndAt) {
+      setUseExactTime(true);
+      setExactStartLocal(toLocalDateTimeInput(dynamic.scheduledStartAt));
+      setExactEndLocal(toLocalDateTimeInput(dynamic.scheduledEndAt));
+    } else if (dynamic?.durationMinutes && dynamic.durationMinutes > 0) {
+      const win = defaultScheduleWindow(dynamic.durationMinutes);
+      setUseExactTime(true);
+      setExactStartLocal(win.startLocal);
+      setExactEndLocal(win.endLocal);
+    } else {
+      setUseExactTime(false);
+    }
   };
 
   const submit = async (e?: React.FormEvent) => {
@@ -110,19 +133,39 @@ export function AddSubscriptionModal({
       return;
     }
 
-    const days = Number(durationDays);
-    if (!Number.isFinite(days) || days < 1) {
-      setServerError('Duration must be at least 1 day.');
-      return;
-    }
-
     const version = Number(planVersion) || 1;
     const trialCount = Number(trialDays);
-    const start = startDate ? new Date(`${startDate}T00:00:00.000Z`) : new Date();
-    const expires = new Date(start.getTime() + Math.floor(days) * 86_400_000);
+    let startIso: string;
+    let expiresIso: string;
+    let effectiveDays: number;
+
+    if (useExactTime) {
+      const scheduleCheck = validateScheduleWindow(true, exactStartLocal, exactEndLocal);
+      if (!scheduleCheck.valid || !scheduleCheck.startIso || !scheduleCheck.endIso) {
+        setServerError(scheduleCheck.error || 'Invalid Start or End time.');
+        return;
+      }
+      startIso = scheduleCheck.startIso;
+      expiresIso = scheduleCheck.endIso;
+      effectiveDays = Math.max(1, Math.ceil((new Date(expiresIso).getTime() - new Date(startIso).getTime()) / 86_400_000));
+    } else {
+      const days = Number(durationDays);
+      if (!Number.isFinite(days) || days < 1) {
+        setServerError('Duration must be at least 1 day.');
+        return;
+      }
+      const start = startDate ? new Date(`${startDate}T00:00:00.000Z`) : new Date();
+      const expires = new Date(start.getTime() + Math.floor(days) * 86_400_000);
+      startIso = start.toISOString();
+      expiresIso = expires.toISOString();
+      effectiveDays = Math.floor(days);
+    }
+
     const trialEndsAt =
       Number.isFinite(trialCount) && trialCount > 0
-        ? new Date(start.getTime() + Math.min(Math.floor(trialCount), Math.floor(days)) * 86_400_000).toISOString()
+        ? new Date(
+            new Date(startIso).getTime() + Math.min(Math.floor(trialCount), effectiveDays) * 86_400_000,
+          ).toISOString()
         : undefined;
 
     setSubmitting(true);
@@ -131,8 +174,8 @@ export function AddSubscriptionModal({
         businessId: businessId.trim(),
         planId,
         planVersion: version,
-        startsAt: start.toISOString(),
-        expiresAt: expires.toISOString(),
+        startsAt: startIso,
+        expiresAt: expiresIso,
         trialEndsAt,
       });
       const selectedPlan = planOptions.find((p) => p.id === planId);
@@ -243,34 +286,54 @@ export function AddSubscriptionModal({
           />
         </div>
 
-        <div className="form-field">
-          <label htmlFor="assign-start-date">
-            Start Date <b>*</b>
-          </label>
-          <input
-            id="assign-start-date"
-            type="date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            disabled={submitting}
-            required
-          />
-        </div>
+        {!useExactTime ? (
+          <>
+            <div className="form-field">
+              <label htmlFor="assign-start-date">
+                Start Date <b>*</b>
+              </label>
+              <input
+                id="assign-start-date"
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                disabled={submitting}
+                required
+              />
+            </div>
 
-        <div className="form-field">
-          <label htmlFor="assign-duration">
-            Duration (days) <b>*</b>
-          </label>
-          <input
-            id="assign-duration"
-            type="number"
-            min="1"
-            value={durationDays}
-            onChange={(e) => setDurationDays(e.target.value)}
-            disabled={submitting}
-            required
-          />
-        </div>
+            <div className="form-field">
+              <label htmlFor="assign-duration">
+                Duration (days) <b>*</b>
+              </label>
+              <input
+                id="assign-duration"
+                type="number"
+                min="1"
+                value={durationDays}
+                onChange={(e) => setDurationDays(e.target.value)}
+                disabled={submitting}
+                required
+              />
+            </div>
+          </>
+        ) : null}
+
+        <ScheduleTimePicker
+          enabled={useExactTime}
+          startLocal={exactStartLocal}
+          endLocal={exactEndLocal}
+          onToggle={(next) => {
+            if (next && (!exactStartLocal || !exactEndLocal)) {
+              const win = defaultScheduleWindow(2);
+              setExactStartLocal(win.startLocal);
+              setExactEndLocal(win.endLocal);
+            }
+            setUseExactTime(next);
+          }}
+          onChangeStart={setExactStartLocal}
+          onChangeEnd={setExactEndLocal}
+        />
 
         <div className="form-field full">
           <label htmlFor="assign-trial-days">

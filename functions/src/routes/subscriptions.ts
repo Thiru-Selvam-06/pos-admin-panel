@@ -184,7 +184,7 @@ router.post('/:businessId/renew', requireCapability('sub.renew'), async (req: Au
 router.post('/:businessId/change-plan', requireCapability('sub.assign'), async (req: AuthenticatedRequest, res) => {
   try {
     const { businessId } = req.params;
-    const { planId, planVersion, extensionDays, note } = req.body;
+    const { planId, planVersion, startsAt, expiresAt, extensionDays, note } = req.body;
 
     if (!req.admin || !req.adminUid) {
       res.status(401).json({ success: false, error: 'Not authenticated' });
@@ -193,7 +193,7 @@ router.post('/:businessId/change-plan', requireCapability('sub.assign'), async (
 
     const subscription = await subscriptionService.changeSubscriptionPlan(
       businessId,
-      { planId, planVersion, extensionDays, note },
+      { planId, planVersion, startsAt, expiresAt, extensionDays, note },
       req.adminUid,
       req.admin.email,
     );

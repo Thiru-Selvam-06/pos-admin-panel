@@ -325,6 +325,9 @@ export function createPlan(data: {
   priceMinor?: number;
   visibility?: 'PUBLIC' | 'EXCLUSIVE';
   exclusiveBusinessIds?: string[];
+  scheduledStartAt?: string | null;
+  scheduledEndAt?: string | null;
+  durationMinutes?: number | null;
   version: PlanVersion;
 }): Promise<DynamicPlan> {
   return functionsApiClient.createPlan(data);
@@ -340,6 +343,9 @@ export function updatePlan(
     priceMinor?: number;
     visibility?: 'PUBLIC' | 'EXCLUSIVE';
     exclusiveBusinessIds?: string[];
+    scheduledStartAt?: string | null;
+    scheduledEndAt?: string | null;
+    durationMinutes?: number | null;
     status?: 'ACTIVE' | 'DEPRECATED';
   },
 ): Promise<DynamicPlan> {

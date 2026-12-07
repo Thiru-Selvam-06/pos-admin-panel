@@ -27,6 +27,11 @@ import { FilterPanel, useFilters, type Filter } from '../components/FilterPanel'
 import { BulkActionsBar, useBulkSelection, type BulkAction } from '../components/BulkActions';
 import { AddSubscriptionModal } from '../components/AddSubscriptionModal';
 import { ChangePlanModal } from '../components/ChangePlanModal';
+import {
+  defaultScheduleWindow,
+  ScheduleTimePicker,
+  validateScheduleWindow,
+} from '../components/ScheduleTimePicker';
 import { CapabilityGate } from '../components/CapabilityGate';
 import { notifyNotificationsUpdated } from '../components/NotificationBell';
 
@@ -77,6 +82,9 @@ export function Subscriptions(): React.JSX.Element {
   const [presetDeviceLimit, setPresetDeviceLimit] = useState('2');
   const [presetUserLimit, setPresetUserLimit] = useState('5');
   const [presetVisibility, setPresetVisibility] = useState<'PUBLIC' | 'EXCLUSIVE'>('PUBLIC');
+  const [presetUseSchedule, setPresetUseSchedule] = useState(false);
+  const [presetStartLocal, setPresetStartLocal] = useState('');
+  const [presetEndLocal, setPresetEndLocal] = useState('');
   const [seedingPresets, setSeedingPresets] = useState(false);
   const [viewing, setViewing] = useState<Subscription | null>(null);
   const [changingPlan, setChangingPlan] = useState<Subscription | null>(null);
@@ -218,6 +226,11 @@ export function Subscriptions(): React.JSX.Element {
     const billingCycleDays = Math.max(1, Number(presetDays) || 30);
     const priceInr = Math.max(0, Number(presetPriceInr) || 0);
     const priceMinor = Math.round(priceInr * 100);
+    const scheduleCheck = validateScheduleWindow(presetUseSchedule, presetStartLocal, presetEndLocal);
+    if (!scheduleCheck.valid) {
+      toast.warning(scheduleCheck.error || 'Invalid Start or End schedule time');
+      return;
+    }
 
     try {
       await createPlan.mutate({
@@ -229,6 +242,13 @@ export function Subscriptions(): React.JSX.Element {
         priceMinor,
         visibility: presetVisibility,
         exclusiveBusinessIds: [],
+        ...(scheduleCheck.startIso && scheduleCheck.endIso
+          ? {
+              scheduledStartAt: scheduleCheck.startIso,
+              scheduledEndAt: scheduleCheck.endIso,
+              durationMinutes: scheduleCheck.durationMinutes,
+            }
+          : {}),
         version: {
           version: 1,
           capabilities: { 'pos.billing': true, 'pos.offline': true },
@@ -850,6 +870,21 @@ export function Subscriptions(): React.JSX.Element {
                 placeholder="Short description shown on plan"
               />
             </div>
+            <ScheduleTimePicker
+              enabled={presetUseSchedule}
+              startLocal={presetStartLocal}
+              endLocal={presetEndLocal}
+              onToggle={(next) => {
+                if (next && (!presetStartLocal || !presetEndLocal)) {
+                  const win = defaultScheduleWindow(2);
+                  setPresetStartLocal(win.startLocal);
+                  setPresetEndLocal(win.endLocal);
+                }
+                setPresetUseSchedule(next);
+              }}
+              onChangeStart={setPresetStartLocal}
+              onChangeEnd={setPresetEndLocal}
+            />
             <div className="form-field full">
               <Notice>
                 Need advanced capabilities or exclusive business restrictions? Open <strong>Plan editor</strong> after creating the preset.

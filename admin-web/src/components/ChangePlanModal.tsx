@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 import { changeSubscriptionPlan, listPlans, type DynamicPlan, type Subscription } from '../lib/api-client';
 import { Modal, Notice } from './ui';
+import {
+  defaultScheduleWindow,
+  ScheduleTimePicker,
+  toLocalDateTimeInput,
+  validateScheduleWindow,
+} from './ScheduleTimePicker';
 import { notifyNotificationsUpdated } from './NotificationBell';
 import { useToast } from './Toast';
 
@@ -26,6 +32,10 @@ export function ChangePlanModal({
   const [planVersion, setPlanVersion] = useState(String(subscription.planVersion));
   const [extensionDays, setExtensionDays] = useState('0');
   const [note, setNote] = useState('');
+  const initialWindow = defaultScheduleWindow(2);
+  const [useExactTime, setUseExactTime] = useState(false);
+  const [exactStartLocal, setExactStartLocal] = useState(initialWindow.startLocal);
+  const [exactEndLocal, setExactEndLocal] = useState(initialWindow.endLocal);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
@@ -65,17 +75,44 @@ export function ChangePlanModal({
     if (match) {
       setPlanVersion(String(match.version));
     }
+    const dynamic = dynamicPlans.find((p) => p.planId === nextId);
+    if (dynamic?.scheduledStartAt && dynamic?.scheduledEndAt) {
+      setUseExactTime(true);
+      setExactStartLocal(toLocalDateTimeInput(dynamic.scheduledStartAt));
+      setExactEndLocal(toLocalDateTimeInput(dynamic.scheduledEndAt));
+    } else if (dynamic?.durationMinutes && dynamic.durationMinutes > 0) {
+      const win = defaultScheduleWindow(dynamic.durationMinutes);
+      setUseExactTime(true);
+      setExactStartLocal(win.startLocal);
+      setExactEndLocal(win.endLocal);
+    } else {
+      setUseExactTime(false);
+    }
   };
 
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault();
     setError(null);
+    let startsAt: string | undefined;
+    let expiresAt: string | undefined;
+    if (useExactTime) {
+      const check = validateScheduleWindow(true, exactStartLocal, exactEndLocal);
+      if (!check.valid || !check.startIso || !check.endIso) {
+        setError(check.error || 'Invalid Start or End time.');
+        return;
+      }
+      startsAt = check.startIso;
+      expiresAt = check.endIso;
+    }
+
     setSubmitting(true);
     try {
       await changeSubscriptionPlan(subscription.businessId, {
         planId,
         planVersion: Number(planVersion) || 1,
-        extensionDays: Number(extensionDays) > 0 ? Number(extensionDays) : undefined,
+        startsAt,
+        expiresAt,
+        extensionDays: !useExactTime && Number(extensionDays) > 0 ? Number(extensionDays) : undefined,
         note: note.trim() || undefined,
       });
       toast.success(`Updated subscription to "${planId}"`);
@@ -123,16 +160,18 @@ export function ChangePlanModal({
             onChange={(e) => setPlanVersion(e.target.value)}
           />
         </div>
-        <div className="form-field">
-          <label htmlFor="cp-extend">Optional Extend Days</label>
-          <input
-            id="cp-extend"
-            type="number"
-            min="0"
-            value={extensionDays}
-            onChange={(e) => setExtensionDays(e.target.value)}
-          />
-        </div>
+        {!useExactTime ? (
+          <div className="form-field">
+            <label htmlFor="cp-extend">Optional Extend Days</label>
+            <input
+              id="cp-extend"
+              type="number"
+              min="0"
+              value={extensionDays}
+              onChange={(e) => setExtensionDays(e.target.value)}
+            />
+          </div>
+        ) : null}
         <div className="form-field">
           <label htmlFor="cp-note">Note / Reason</label>
           <input
@@ -142,6 +181,21 @@ export function ChangePlanModal({
             placeholder="Upgrade / downgrade reason"
           />
         </div>
+        <ScheduleTimePicker
+          enabled={useExactTime}
+          startLocal={exactStartLocal}
+          endLocal={exactEndLocal}
+          onToggle={(next) => {
+            if (next && (!exactStartLocal || !exactEndLocal)) {
+              const win = defaultScheduleWindow(2);
+              setExactStartLocal(win.startLocal);
+              setExactEndLocal(win.endLocal);
+            }
+            setUseExactTime(next);
+          }}
+          onChangeStart={setExactStartLocal}
+          onChangeEnd={setExactEndLocal}
+        />
       </form>
       {error ? <div className="field-error" role="alert" style={{ marginTop: '0.75rem' }}>{error}</div> : null}
       <Notice>

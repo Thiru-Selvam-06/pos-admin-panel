@@ -160,6 +160,8 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
       : null;
 
     const subStatus = subscription?.status || 'TRIAL';
+    const startsAtMs = subscription?.startsAt ? new Date(subscription.startsAt).getTime() : NaN;
+    const isScheduledFuture = Number.isFinite(startsAtMs) && startsAtMs > Date.now();
     const expiresAtMs = subscription?.expiresAt ? new Date(subscription.expiresAt).getTime() : NaN;
     const daysUntilExpiry = Number.isFinite(expiresAtMs)
       ? Math.max(0, Math.ceil((expiresAtMs - Date.now()) / (24 * 60 * 60 * 1000)))
@@ -179,7 +181,9 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
       accessMode = 'READ_ONLY';
       canRead = true;
       canWrite = false;
-      blockReason = 'Subscription expired or suspended. Read-only mode: new billing is blocked until renewal.';
+      blockReason = isScheduledFuture
+        ? `Subscription is scheduled to activate at ${subscription!.startsAt}.`
+        : 'Subscription expired or suspended. Read-only mode: new billing is blocked until renewal.';
     } else if (subStatus === 'EXPIRING') {
       accessMode = 'EXPIRING_WARNING';
     }

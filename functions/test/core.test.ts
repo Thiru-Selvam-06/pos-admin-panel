@@ -78,6 +78,30 @@ describe('Functions Core Security & Logic', () => {
       });
       expect(status).to.equal('PAID');
     });
+
+    it('handles future-scheduled plans and 2-minute short test expiry schedules', () => {
+      const now = Date.now();
+      const scheduledFuture = computeStatus({
+        ...baseSub,
+        startsAt: new Date(now + 60_000).toISOString(),
+        expiresAt: new Date(now + 180_000).toISOString(),
+      });
+      expect(scheduledFuture).to.equal('FROZEN');
+
+      const shortActive = computeStatus({
+        ...baseSub,
+        startsAt: new Date(now - 20_000).toISOString(),
+        expiresAt: new Date(now + 100_000).toISOString(),
+      });
+      expect(shortActive).to.equal('PAID');
+
+      const shortExpiring = computeStatus({
+        ...baseSub,
+        startsAt: new Date(now - 100_000).toISOString(),
+        expiresAt: new Date(now + 20_000).toISOString(),
+      });
+      expect(shortExpiring).to.equal('EXPIRING');
+    });
   });
 
   describe('auth middleware', () => {

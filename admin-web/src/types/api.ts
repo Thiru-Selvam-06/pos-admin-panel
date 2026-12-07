@@ -133,6 +133,8 @@ export interface AssignSubscriptionPayload {
 export interface ChangeSubscriptionPlanPayload {
   planId: string;
   planVersion: number;
+  startsAt?: string;
+  expiresAt?: string;
   extensionDays?: number;
   note?: string;
 }
@@ -244,6 +246,9 @@ export interface DynamicPlan {
   features: string[];
   visibility: 'PUBLIC' | 'EXCLUSIVE';
   exclusiveBusinessIds: string[];
+  scheduledStartAt?: string | null;
+  scheduledEndAt?: string | null;
+  durationMinutes?: number | null;
   status: 'ACTIVE' | 'DEPRECATED';
   createdAt: string;
   updatedAt: string;

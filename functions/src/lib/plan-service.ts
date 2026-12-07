@@ -89,6 +89,9 @@ export async function createPlan(
     features?: string[];
     visibility?: 'PUBLIC' | 'EXCLUSIVE';
     exclusiveBusinessIds?: string[];
+    scheduledStartAt?: string | null;
+    scheduledEndAt?: string | null;
+    durationMinutes?: number | null;
     version: Partial<PlanVersionDoc> & {
       version: number;
       limits: { businessLimit: number; deviceLimit: number; userLimit: number };
@@ -119,6 +122,30 @@ export async function createPlan(
     ? Array.from(new Set(payload.exclusiveBusinessIds.map((id) => id.trim()).filter(Boolean)))
     : [];
 
+  let scheduledStartAt: string | null = null;
+  let scheduledEndAt: string | null = null;
+  let durationMinutes: number | null =
+    payload.durationMinutes !== undefined && payload.durationMinutes !== null && Number(payload.durationMinutes) > 0
+      ? Math.round(Number(payload.durationMinutes))
+      : null;
+
+  if (payload.scheduledStartAt || payload.scheduledEndAt) {
+    if (!payload.scheduledStartAt || !payload.scheduledEndAt) {
+      throw new Error('Both start date/time and end date/time must be specified when setting a custom schedule');
+    }
+    const startMs = new Date(payload.scheduledStartAt).getTime();
+    const endMs = new Date(payload.scheduledEndAt).getTime();
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) {
+      throw new Error('Invalid scheduled start or end date/time');
+    }
+    if (endMs <= startMs) {
+      throw new Error('Plan scheduled end time must be after start time');
+    }
+    scheduledStartAt = new Date(startMs).toISOString();
+    scheduledEndAt = new Date(endMs).toISOString();
+    durationMinutes = Math.max(1, Math.round((endMs - startMs) / 60_000));
+  }
+
   const initialVersion: PlanVersionDoc = {
     version: payload.version.version || 1,
     capabilities: payload.version.capabilities || {},
@@ -145,6 +172,9 @@ export async function createPlan(
     features: payload.features || [],
     visibility,
     exclusiveBusinessIds,
+    ...(scheduledStartAt ? { scheduledStartAt } : {}),
+    ...(scheduledEndAt ? { scheduledEndAt } : {}),
+    ...(durationMinutes !== null ? { durationMinutes } : {}),
     status: 'ACTIVE',
     createdAt: now,
     updatedAt: now,
@@ -185,6 +215,9 @@ export async function updatePlan(
     features?: string[];
     visibility?: 'PUBLIC' | 'EXCLUSIVE';
     exclusiveBusinessIds?: string[];
+    scheduledStartAt?: string | null;
+    scheduledEndAt?: string | null;
+    durationMinutes?: number | null;
     status?: 'ACTIVE' | 'DEPRECATED';
   },
   adminUid: string,
@@ -198,6 +231,38 @@ export async function updatePlan(
 
   const before = normalizePlan(snap.id, snap.data());
   const now = new Date().toISOString();
+
+  let scheduledStartAt = before.scheduledStartAt ?? null;
+  let scheduledEndAt = before.scheduledEndAt ?? null;
+  let durationMinutes = before.durationMinutes ?? null;
+
+  if (payload.scheduledStartAt === null || payload.scheduledEndAt === null) {
+    scheduledStartAt = null;
+    scheduledEndAt = null;
+    durationMinutes = payload.durationMinutes ?? null;
+  } else if (payload.scheduledStartAt !== undefined || payload.scheduledEndAt !== undefined) {
+    const rawStart = payload.scheduledStartAt ?? before.scheduledStartAt;
+    const rawEnd = payload.scheduledEndAt ?? before.scheduledEndAt;
+    if (!rawStart || !rawEnd) {
+      throw new Error('Both start date/time and end date/time must be specified when setting a custom schedule');
+    }
+    const startMs = new Date(rawStart).getTime();
+    const endMs = new Date(rawEnd).getTime();
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) {
+      throw new Error('Invalid scheduled start or end date/time');
+    }
+    if (endMs <= startMs) {
+      throw new Error('Plan scheduled end time must be after start time');
+    }
+    scheduledStartAt = new Date(startMs).toISOString();
+    scheduledEndAt = new Date(endMs).toISOString();
+    durationMinutes = Math.max(1, Math.round((endMs - startMs) / 60_000));
+  } else if (payload.durationMinutes !== undefined) {
+    durationMinutes =
+      payload.durationMinutes !== null && Number(payload.durationMinutes) > 0
+        ? Math.round(Number(payload.durationMinutes))
+        : null;
+  }
 
   const updated: PlanDoc = {
     ...before,
@@ -213,6 +278,9 @@ export async function updatePlan(
       payload.exclusiveBusinessIds !== undefined
         ? Array.from(new Set(payload.exclusiveBusinessIds.map((id) => id.trim()).filter(Boolean)))
         : before.exclusiveBusinessIds,
+    scheduledStartAt,
+    scheduledEndAt,
+    durationMinutes,
     status: payload.status !== undefined ? payload.status : before.status,
     updatedAt: now,
   };
@@ -230,6 +298,9 @@ export async function updatePlan(
     features: updated.features,
     visibility: updated.visibility,
     exclusiveBusinessIds: updated.exclusiveBusinessIds,
+    scheduledStartAt,
+    scheduledEndAt,
+    durationMinutes,
     status: updated.status,
     updatedAt: updated.updatedAt,
   });

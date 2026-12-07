@@ -374,4 +374,27 @@ describe('Admin action buttons and visible modals', () => {
     expect(screen.getByText(/Thiru/)).toBeInTheDocument();
     expect(screen.queryByText(/First Cry/)).not.toBeInTheDocument();
   });
+
+  it('allows toggling optional exact start & end time schedule in PlanEditor for 2-minute expiry tests', () => {
+    renderWithProviders(<PlanEditor />);
+    fireEvent.click(screen.getByRole('button', { name: /Create plan/i }));
+    const toggleBtn = screen.getByTestId('toggle-schedule-time-button');
+    expect(screen.queryByLabelText(/Start Date & Time/i)).not.toBeInTheDocument();
+
+    fireEvent.click(toggleBtn);
+    const startInput = screen.getByLabelText(/Start Date & Time/i) as HTMLInputElement;
+    const endInput = screen.getByLabelText(/End Date & Time/i) as HTMLInputElement;
+    fireEvent.change(startInput, { target: { value: '2026-12-07T14:44' } });
+    fireEvent.change(endInput, { target: { value: '2026-12-07T14:46' } });
+    expect(screen.getByText('Duration: 2 min(s)')).toBeInTheDocument();
+  });
+
+  it('allows toggling optional exact start & end time schedule in Assign Subscription modal', () => {
+    renderWithProviders(<Subscriptions />);
+    fireEvent.click(screen.getByRole('button', { name: /Assign subscription/i }));
+    const toggleBtn = screen.getByTestId('toggle-schedule-time-button');
+    fireEvent.click(toggleBtn);
+    fireEvent.click(screen.getByRole('button', { name: '+2 mins' }));
+    expect(screen.getByText('Duration: 2 min(s)')).toBeInTheDocument();
+  });
 });
