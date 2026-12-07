@@ -391,6 +391,10 @@ export const functionsApiClient = {
     return apiDelete<{ deleted: number; hasMore: boolean }>('/audit', { before, limit });
   },
 
+  deleteSingleAuditLog(id: string): Promise<void> {
+    return apiDelete<void>(`/audit/${encodeURIComponent(id)}`);
+  },
+
   // Admins
   listAdmins(): Promise<{ admins: AdminProfile[] }> {
     return apiGet<{ admins: AdminProfile[] }>('/admins');

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { AuthenticatedRequest } from '../types';
 import { requireCapability, requireSuperAdmin } from '../middleware/auth';
-import { deleteAuditLogs, queryAuditLogs } from '../lib/audit-service';
+import { deleteAuditLogs, deleteSingleAuditLog, queryAuditLogs } from '../lib/audit-service';
 
 const router = Router();
 
@@ -64,6 +64,28 @@ router.delete(
       res.status(400).json({
         success: false,
         error: error instanceof Error ? error.message : 'Failed to delete audit logs',
+      });
+    }
+  },
+);
+
+/**
+ * DELETE /audit/:id
+ * Delete a single audit log entry by ID (Super Admin only)
+ */
+router.delete(
+  '/:id',
+  requireCapability('audit.delete'),
+  requireSuperAdmin,
+  async (req: AuthenticatedRequest, res) => {
+    try {
+      await deleteSingleAuditLog(req.params.id);
+      res.status(204).send();
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Failed to delete audit log';
+      res.status(msg === 'Audit log not found' ? 404 : 400).json({
+        success: false,
+        error: msg,
       });
     }
   },

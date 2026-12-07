@@ -16,6 +16,7 @@ import {
   deleteBusinessError,
   deleteNotification,
   deletePlan,
+  deleteSingleAuditLog,
   deprecatePlanVersion,
   disableAccount,
   exportData,
@@ -974,6 +975,19 @@ export function useDeleteAuditLogs() {
   }, []);
 
   return { mutate, loading, error };
+}
+
+export function useDeleteSingleAuditLog() {
+  const [loading, setLoading] = useState(false);
+  const mutate = useCallback(async (id: string) => {
+    setLoading(true);
+    try {
+      await deleteSingleAuditLog(id);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  return { mutate, loading };
 }
 
 

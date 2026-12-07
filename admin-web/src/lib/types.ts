@@ -8,7 +8,8 @@ export type PageId =
   | 'admin-management'
   | 'plan-editor'
   | 'audit-logs'
-  | 'notifications';
+  | 'notifications'
+  | 'errors';
 
 /** A row returned by an admin callable. Field names come from Firestore, so reads stay defensive. */
 export interface AdminRow {

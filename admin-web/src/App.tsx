@@ -52,6 +52,7 @@ function resolvePageId(pathname: string): PageId {
   if (pathname.startsWith('/payments')) return 'payments';
   if (pathname.startsWith('/audit-logs')) return 'audit-logs';
   if (pathname.startsWith('/activity')) return 'activity';
+  if (pathname.startsWith('/errors')) return 'errors';
   if (pathname.startsWith('/admin-management')) return 'admin-management';
   if (pathname.startsWith('/plan-editor')) return 'plan-editor';
   if (pathname.startsWith('/notifications')) return 'notifications';
@@ -152,6 +153,7 @@ export function App(): React.JSX.Element {
             <Route path="payments" element={<Suspense fallback={<RouteLoadingFallback />}><Payments /></Suspense>} />
             <Route path="audit-logs" element={<Suspense fallback={<RouteLoadingFallback />}><AuditLogs /></Suspense>} />
             <Route path="activity" element={<Suspense fallback={<RouteLoadingFallback />}><Activity /></Suspense>} />
+            <Route path="errors" element={<Suspense fallback={<RouteLoadingFallback />}><Activity initialView="errors" /></Suspense>} />
             <Route path="admin-management" element={<Suspense fallback={<RouteLoadingFallback />}><AdminManagement /></Suspense>} />
             <Route path="plan-editor" element={<Suspense fallback={<RouteLoadingFallback />}><PlanEditor /></Suspense>} />
             <Route path="notifications" element={<Suspense fallback={<RouteLoadingFallback />}><BroadcastNotifications /></Suspense>} />

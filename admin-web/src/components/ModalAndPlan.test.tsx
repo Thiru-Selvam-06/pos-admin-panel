@@ -75,6 +75,8 @@ vi.mock('../lib/api-client', () => ({
   updateBusinessAccess: vi.fn(),
   downloadBusinessReport: vi.fn(),
   searchSubscriptionByPhone: vi.fn().mockResolvedValue(null),
+  deleteSingleAuditLog: vi.fn().mockResolvedValue(undefined),
+  deleteAuditLogs: vi.fn().mockResolvedValue({ deleted: 0, hasMore: false }),
   createBusiness: vi.fn(),
   assignSubscription: vi.fn(),
   createAdmin: vi.fn(),
@@ -95,6 +97,8 @@ import { BroadcastNotifications } from '../pages/BroadcastNotifications';
 import { Dashboard } from '../pages/Dashboard';
 import { BusinessDetails } from '../pages/BusinessDetails';
 import { PhoneSearch } from '../pages/PhoneSearch';
+import { AuditLogs } from '../pages/AuditLogs';
+import { Activity } from '../pages/Activity';
 
 function renderWithProviders(node: React.ReactElement) {
   return render(
@@ -612,5 +616,37 @@ describe('Admin action buttons and visible modals', () => {
     );
     expect(await screen.findByText('Business Error & Crash Logs')).toBeInTheDocument();
     expect(await screen.findByText('Invoice upload rejected due to timeout')).toBeInTheDocument();
+  });
+
+  it('shows per-row Delete buttons on AuditLogs & Activity rows and Error Logs nav item', async () => {
+    const api = await import('../lib/api-client');
+    vi.mocked(api.listAuditLogs).mockResolvedValue({
+      logs: [
+        {
+          id: 'audit_row_1',
+          timestamp: '2026-12-07T09:00:00.000Z',
+          adminUid: 'admin_1',
+          adminEmail: 'aidhuntinformatics@gmail.com',
+          action: 'plan.update',
+          resourceType: 'plan',
+          resourceId: 'WEEKLY',
+        },
+      ],
+      hasMore: false,
+    });
+
+    renderWithProviders(
+      <AppShell page="errors" onNavigate={vi.fn()} email="admin@markos.test" onSignOut={vi.fn()}>
+        <AuditLogs />
+      </AppShell>,
+    );
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+    expect(within(nav).getByRole('button', { name: /Error Logs/i })).toBeInTheDocument();
+    await screen.findByText('WEEKLY');
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+
+    renderWithProviders(<Activity />);
+    await screen.findByText(/WEEKLY/);
+    expect(screen.getAllByRole('button', { name: 'Delete' }).length).toBeGreaterThanOrEqual(2);
   });
 });

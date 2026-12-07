@@ -160,3 +160,15 @@ export async function deleteAuditLogs(params: {
 
   return { deleted: docsToDelete.length, hasMore };
 }
+
+/**
+ * Delete a single audit log entry by ID (Super Admin only).
+ */
+export async function deleteSingleAuditLog(id: string): Promise<void> {
+  const ref = db.collection('adminAuditLogs').doc(id);
+  const snap = await ref.get();
+  if (!snap.exists) {
+    throw new Error('Audit log not found');
+  }
+  await ref.delete();
+}

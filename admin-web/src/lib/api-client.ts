@@ -274,6 +274,10 @@ export function deleteAuditLogs(
   return functionsApiClient.deleteAuditLogs(before, limit);
 }
 
+export function deleteSingleAuditLog(id: string): Promise<void> {
+  return functionsApiClient.deleteSingleAuditLog(id);
+}
+
 // ==================== Export ====================
 
 export function exportData(): Promise<ExportResponse> {
@@ -512,6 +516,7 @@ export const apiClient = {
   reversePayment,
   listAuditLogs,
   deleteAuditLogs,
+  deleteSingleAuditLog,
   exportData,
   listAdmins,
   createAdmin,

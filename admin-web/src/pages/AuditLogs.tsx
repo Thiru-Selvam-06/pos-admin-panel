@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useAuditLogs, useDeleteAuditLogs } from '../data/useAdminData';
+import { useAuditLogs, useDeleteAuditLogs, useDeleteSingleAuditLog } from '../data/useAdminData';
 import type { AuditLog } from '../types/api';
 import { formatDate } from '../lib/format';
 import { AUDIT_ACTION_OPTIONS, formatAuditAction } from '../lib/audit-labels';
@@ -45,6 +45,8 @@ export function AuditLogs(): React.JSX.Element {
   const [archiveLimit, setArchiveLimit] = useState('100');
 
   const deleteAuditLogs = useDeleteAuditLogs();
+  const deleteSingleLog = useDeleteSingleAuditLog();
+  const [deletingRowId, setDeletingRowId] = useState<string | null>(null);
   const toast = useToast();
 
   const trimmedActor = actorFilter.trim();
@@ -98,6 +100,23 @@ export function AuditLogs(): React.JSX.Element {
       logs.reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to archive audit logs');
+    }
+  };
+
+  const handleDeleteRow = async (row: AuditLog) => {
+    if (!confirm(`Delete audit log entry "${formatAuditAction(row.action)}" (${row.id})?`)) return;
+    setDeletingRowId(row.id);
+    try {
+      await deleteSingleLog.mutate(row.id);
+      toast.success('Audit log deleted');
+      if (selectedLog?.id === row.id) {
+        setSelectedLog(null);
+      }
+      logs.reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete audit log');
+    } finally {
+      setDeletingRowId(null);
     }
   };
 
@@ -222,9 +241,21 @@ export function AuditLogs(): React.JSX.Element {
                     <td><Badge value={row.resourceType} /></td>
                     <td><code className="payment-id">{row.resourceId}</code></td>
                     <td>
-                      <button className="text-action" onClick={() => setSelectedLog(row)}>
-                        View diff
-                      </button>
+                      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <button className="text-action" onClick={() => setSelectedLog(row)}>
+                          View diff
+                        </button>
+                        <CapabilityGate capability="audit.delete">
+                          <button
+                            type="button"
+                            className="text-action text-danger"
+                            disabled={deletingRowId === row.id}
+                            onClick={() => void handleDeleteRow(row)}
+                          >
+                            {deletingRowId === row.id ? 'Deleting…' : 'Delete'}
+                          </button>
+                        </CapabilityGate>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -259,7 +290,7 @@ export function AuditLogs(): React.JSX.Element {
       </article>
 
       <Notice>
-        Audit logs are written server-side on every mutation and cannot be edited or deleted from the console.
+        Audit logs are recorded automatically by backend functions. Super Admins can delete individual log entries or archive entries older than a chosen date.
       </Notice>
 
       {selectedLog ? (
@@ -268,9 +299,21 @@ export function AuditLogs(): React.JSX.Element {
           subtitle={`${selectedLog.action} · ${selectedLog.resourceType}:${selectedLog.resourceId}`}
           onClose={() => setSelectedLog(null)}
           footer={
-            <button className="button button-primary" onClick={() => setSelectedLog(null)}>
-              Close
-            </button>
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <CapabilityGate capability="audit.delete">
+                <button
+                  type="button"
+                  className="button button-danger"
+                  disabled={deletingRowId === selectedLog.id}
+                  onClick={() => void handleDeleteRow(selectedLog)}
+                >
+                  {deletingRowId === selectedLog.id ? 'Deleting…' : 'Delete log'}
+                </button>
+              </CapabilityGate>
+              <button className="button button-primary" onClick={() => setSelectedLog(null)}>
+                Close
+              </button>
+            </div>
           }
         >
           <div className="form-grid">

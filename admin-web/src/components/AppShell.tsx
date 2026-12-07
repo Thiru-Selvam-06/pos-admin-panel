@@ -13,6 +13,7 @@ const NAV: { id: PageId; label: string; icon: string }[] = [
   { id: 'payments', label: 'Payments', icon: '▤' },
   { id: 'audit-logs', label: 'Audit Logs', icon: '◰' },
   { id: 'activity', label: 'Activity', icon: '◷' },
+  { id: 'errors', label: 'Error Logs', icon: '⚠' },
   { id: 'admin-management', label: 'Admins', icon: '◑' },
   { id: 'plan-editor', label: 'Plans', icon: '◇' },
   { id: 'notifications', label: 'Notifications', icon: '🔔' },

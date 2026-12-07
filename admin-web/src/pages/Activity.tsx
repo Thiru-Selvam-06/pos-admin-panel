@@ -1,28 +1,40 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   useAuditLogs,
   useBusinessErrors,
   useClearBusinessErrors,
   useDeleteBusinessError,
+  useDeleteSingleAuditLog,
   useResolveBusinessError,
 } from '../data/useAdminData';
 import type { AuditLog } from '../types/api';
 import { formatDate } from '../lib/format';
 import { AUDIT_ACTION_OPTIONS, formatAuditAction } from '../lib/audit-labels';
 import { reportingTimeZone } from '../lib/firebase';
-import { Badge, EmptyState, EnhancedPagination, ErrorState, LoadingRows, Notice, SortableTable, type Column } from '../components/ui';
+import { Badge, EmptyState, EnhancedPagination, ErrorState, LoadingRows, Modal, Notice, SortableTable, type Column } from '../components/ui';
+import { CapabilityGate } from '../components/CapabilityGate';
 import { FilterPanel, useFilters, type Filter } from '../components/FilterPanel';
 import { useToast } from '../components/Toast';
 
 const PAGE_SIZE = 25;
 
-export function Activity(): React.JSX.Element {
+export function Activity({
+  initialView = 'table',
+}: {
+  initialView?: 'table' | 'timeline' | 'errors';
+} = {}): React.JSX.Element {
   const navigate = useNavigate();
   const toast = useToast();
   const [cursorStack, setCursorStack] = useState<(string | undefined)[]>([undefined]);
   const [pageIndex, setPageIndex] = useState(0);
-  const [viewMode, setViewMode] = useState<'table' | 'timeline' | 'errors'>('table');
+  const [viewMode, setViewMode] = useState<'table' | 'timeline' | 'errors'>(initialView);
+  const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
+  const [deletingRowId, setDeletingRowId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setViewMode(initialView);
+  }, [initialView]);
 
   const filterConfig: Filter[] = [
     { key: 'search', label: 'Search', type: 'text', placeholder: 'Action, admin, or resource ID' },
@@ -68,6 +80,28 @@ export function Activity(): React.JSX.Element {
       sortable: true,
       render: (row) => formatDate(new Date(row.timestamp).getTime(), reportingTimeZone),
     },
+    {
+      key: 'actions',
+      label: 'ACTIONS',
+      sortable: false,
+      render: (row) => (
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <button type="button" className="text-action" onClick={() => setSelectedLog(row)}>
+            Details
+          </button>
+          <CapabilityGate capability="audit.delete">
+            <button
+              type="button"
+              className="text-action text-danger"
+              disabled={deletingRowId === row.id}
+              onClick={() => void handleDeleteActivity(row)}
+            >
+              {deletingRowId === row.id ? 'Deleting…' : 'Delete'}
+            </button>
+          </CapabilityGate>
+        </div>
+      ),
+    },
   ];
 
   const activity = useAuditLogs({
@@ -79,6 +113,24 @@ export function Activity(): React.JSX.Element {
   const resolveErr = useResolveBusinessError();
   const deleteErr = useDeleteBusinessError();
   const clearErrs = useClearBusinessErrors();
+  const deleteSingleLog = useDeleteSingleAuditLog();
+
+  const handleDeleteActivity = async (row: AuditLog) => {
+    if (!confirm(`Delete activity entry "${formatAuditAction(row.action)}"?`)) return;
+    setDeletingRowId(row.id);
+    try {
+      await deleteSingleLog.mutate(row.id);
+      toast.success('Activity entry deleted');
+      if (selectedLog?.id === row.id) {
+        setSelectedLog(null);
+      }
+      activity.reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete activity');
+    } finally {
+      setDeletingRowId(null);
+    }
+  };
 
   const items = activity.data?.logs ?? [];
 
@@ -341,10 +393,25 @@ export function Activity(): React.JSX.Element {
                               <strong>{formatAuditAction(log.action)}</strong>{' '}
                               <span className="timeline-item-actor">by {log.adminEmail}</span>
                             </div>
-                            <div className="timeline-item-target">
+                            <div className="timeline-item-target" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                               <span className="timeline-item-target-label">
                                 {log.resourceType}: {log.resourceId}
                               </span>
+                              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                                <button type="button" className="text-action" onClick={() => setSelectedLog(log)}>
+                                  Details
+                                </button>
+                                <CapabilityGate capability="audit.delete">
+                                  <button
+                                    type="button"
+                                    className="text-action text-danger"
+                                    disabled={deletingRowId === log.id}
+                                    onClick={() => void handleDeleteActivity(log)}
+                                  >
+                                    {deletingRowId === log.id ? 'Deleting…' : 'Delete'}
+                                  </button>
+                                </CapabilityGate>
+                              </div>
                             </div>
                           </div>
                         </div>
@@ -383,8 +450,55 @@ export function Activity(): React.JSX.Element {
       </article>
 
       <Notice>
-        Administrative actions are written by trusted backend functions and cannot be edited from the browser.
+        Administrative actions are logged automatically by trusted backend functions; Super Admins can delete individual activity entries or manage reported Business Errors above.
       </Notice>
+
+      {selectedLog ? (
+        <Modal
+          title={formatAuditAction(selectedLog.action)}
+          subtitle={`${selectedLog.resourceType} · ${selectedLog.resourceId}`}
+          onClose={() => setSelectedLog(null)}
+          wide
+          footer={
+            <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <CapabilityGate capability="audit.delete">
+                <button
+                  type="button"
+                  className="button button-danger"
+                  disabled={deletingRowId === selectedLog.id}
+                  onClick={() => void handleDeleteActivity(selectedLog)}
+                >
+                  {deletingRowId === selectedLog.id ? 'Deleting…' : 'Delete activity'}
+                </button>
+              </CapabilityGate>
+              <button type="button" className="button button-primary" onClick={() => setSelectedLog(null)}>
+                Close
+              </button>
+            </div>
+          }
+        >
+          <div className="form-grid">
+            <div className="form-field">
+              <label>Administrator</label>
+              <strong>{selectedLog.adminEmail}</strong>
+            </div>
+            <div className="form-field">
+              <label>Timestamp</label>
+              <span>{formatDate(new Date(selectedLog.timestamp).getTime(), reportingTimeZone)}</span>
+            </div>
+            <div className="form-field full">
+              <label>Payload / Details</label>
+              <pre className="json-diff-block">
+                {JSON.stringify(
+                  { before: selectedLog.before, after: selectedLog.after, metadata: selectedLog.metadata },
+                  null,
+                  2,
+                )}
+              </pre>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
     </section>
   );
 }
