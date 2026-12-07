@@ -1,3 +1,5 @@
+import { AlertTriangle } from 'lucide-react';
+
 interface LastAdminWarningProps {
   isLastSuperAdmin: boolean;
   adminEmail: string;
@@ -14,7 +16,7 @@ export function LastAdminWarning({ isLastSuperAdmin, adminEmail }: LastAdminWarn
 
   return (
     <div className="warning-banner critical">
-      <div className="warning-icon">⚠</div>
+      <div className="warning-icon"><AlertTriangle size={18} strokeWidth={2} /></div>
       <div className="warning-content">
         <strong>Critical: Last Super Admin</strong>
         <p>

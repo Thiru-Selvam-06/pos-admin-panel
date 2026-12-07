@@ -1,14 +1,16 @@
 import { useState, type ReactNode } from 'react';
+import { AlertCircle, Inbox, Info, Layers, Search } from 'lucide-react';
 
 type Tone = 'purple' | 'blue' | 'green' | 'amber';
 
-export function MetricCard({ label, value, hint, tone = 'purple', tag, trend, onClick }: {
+export function MetricCard({ label, value, hint, tone = 'purple', tag, trend, icon, onClick }: {
   label: string;
   value: string;
   hint: ReactNode;
   tone?: Tone;
   tag?: string;
   trend?: string;
+  icon?: ReactNode;
   onClick?: () => void;
 }): React.JSX.Element {
   return (
@@ -17,7 +19,7 @@ export function MetricCard({ label, value, hint, tone = 'purple', tag, trend, on
       onClick={onClick}
       style={onClick ? { cursor: 'pointer' } : undefined}
     >
-      <div className="metric-top"><span>{label}</span><span className={`metric-icon ${tone}`}>◈</span></div>
+      <div className="metric-top"><span>{label}</span><span className={`metric-icon ${tone}`}>{icon ?? <Layers size={18} strokeWidth={1.85} />}</span></div>
       <div className="metric-value">{value}</div>
       <div className="metric-foot">
         <span className="muted">{hint}</span>
@@ -52,7 +54,7 @@ export function EmptyState({ title, message, action }: {
 }): React.JSX.Element {
   return (
     <div className="table-empty">
-      <div className="empty-symbol">▤</div>
+      <div className="empty-symbol"><Inbox size={24} strokeWidth={1.6} /></div>
       <strong>{title}</strong>
       <span>{message}</span>
       {action}
@@ -63,7 +65,7 @@ export function EmptyState({ title, message, action }: {
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }): React.JSX.Element {
   return (
     <div className="table-empty" role="alert">
-      <div className="empty-symbol">!</div>
+      <div className="empty-symbol"><AlertCircle size={24} strokeWidth={1.75} /></div>
       <strong>Could not load live data</strong>
       <span>{message}</span>
       {onRetry ? <button className="button button-secondary" onClick={onRetry}>Retry</button> : null}
@@ -134,7 +136,7 @@ export function SearchInput({ value, onChange, placeholder }: {
 }): React.JSX.Element {
   return (
     <div className="search-box">
-      <span>⌕</span>
+      <span style={{ display: 'inline-flex', alignItems: 'center' }}><Search size={15} strokeWidth={1.9} /></span>
       <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={placeholder} />
     </div>
   );
@@ -427,7 +429,7 @@ export function SortableTable<T = any>({
         </table>
       ) : (
         <div className="table-empty">
-          <div className="empty-symbol">▤</div>
+          <div className="empty-symbol"><Inbox size={24} strokeWidth={1.6} /></div>
           <strong>No data</strong>
           <span>{emptyMessage}</span>
         </div>
@@ -471,5 +473,5 @@ export function Modal({ title, subtitle, onClose, children, footer, wide }: {
 }
 
 export function Notice({ children }: { children: ReactNode }): React.JSX.Element {
-  return <div className="notice"><span>ⓘ</span><p>{children}</p></div>;
+  return <div className="notice"><span><Info size={13} strokeWidth={2.2} /></span><p>{children}</p></div>;
 }

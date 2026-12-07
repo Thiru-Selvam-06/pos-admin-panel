@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Clock, CreditCard, Download, Settings, Store, Wallet } from 'lucide-react';
 import {
   useAuditLogs,
   useBusinesses,
@@ -228,12 +229,12 @@ export function Dashboard(): React.JSX.Element {
           </CapabilityGate>
           <CapabilityGate capability="export.all">
             <button className="button button-secondary" onClick={() => void handleExport()} disabled={exporting}>
-              {exporting ? 'Exporting…' : '↓ Export JSON'}
+              {exporting ? 'Exporting…' : <><Download size={14} strokeWidth={2} /> Export JSON</>}
             </button>
           </CapabilityGate>
           <CapabilityGate capability="plan.write">
             <button className="button button-secondary" onClick={openAppPolicyModal}>
-              ⚙ Client App Policy
+              <Settings size={14} strokeWidth={2} /> Client App Policy
             </button>
           </CapabilityGate>
         </div>
@@ -248,6 +249,7 @@ export function Dashboard(): React.JSX.Element {
           hint={`${recentNewBizCount} new (7d) · ${bizItems.filter((b) => b.status === 'ACTIVE').length} active`}
           tone="purple"
           tag="LIVE"
+          icon={<Store size={17} strokeWidth={1.9} />}
           onClick={() => navigate('/businesses')}
         />
         <MetricCard
@@ -296,6 +298,7 @@ export function Dashboard(): React.JSX.Element {
           }
           tone="green"
           tag="LIVE"
+          icon={<CreditCard size={17} strokeWidth={1.9} />}
           onClick={() => navigate('/subscriptions')}
         />
         <MetricCard
@@ -327,6 +330,7 @@ export function Dashboard(): React.JSX.Element {
             </>
           }
           tone="amber"
+          icon={<Clock size={17} strokeWidth={1.9} />}
           onClick={() => navigate('/subscriptions?status=EXPIRING')}
         />
         <MetricCard
@@ -335,6 +339,7 @@ export function Dashboard(): React.JSX.Element {
           hint={`${paymentItems.length} recent record(s)`}
           tone="blue"
           tag="LIVE"
+          icon={<Wallet size={17} strokeWidth={1.9} />}
           onClick={() => navigate('/payments')}
         />
       </div>

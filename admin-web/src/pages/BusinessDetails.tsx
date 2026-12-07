@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { AlertTriangle, Check, KeyRound, Lock } from 'lucide-react';
 import {
   useAccount,
   useArchiveBusiness,
@@ -678,7 +679,7 @@ export function BusinessDetails(): React.JSX.Element {
           >
             {createdAccountBanner ? (
               <div className="notice" style={{ margin: 'var(--space-3)' }}>
-                <span>✓</span>
+                <span><Check size={14} strokeWidth={2.2} /></span>
                 <p>
                   POS Account created! Firebase UID:{' '}
                   <strong><code>{createdAccountBanner.firebaseUid || createdAccountBanner.id}</code></strong>
@@ -688,7 +689,7 @@ export function BusinessDetails(): React.JSX.Element {
 
             {resetLinkBanner ? (
               <div className="notice" style={{ margin: 'var(--space-3)' }}>
-                <span>🔑</span>
+                <span><KeyRound size={14} strokeWidth={2} /></span>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <p style={{ marginBottom: '0.35rem' }}>
                     Password reset link generated for <strong>{resetLinkBanner.email}</strong> (share directly with user):
@@ -919,7 +920,7 @@ export function BusinessDetails(): React.JSX.Element {
                   Object.keys(biz.accessOverrides.limits ?? {}).length > 0 ||
                   biz.accessOverrides.note) ? (
                   <div className="notice" data-testid="saved-overrides-banner">
-                    <span>✓</span>
+                    <span><Check size={14} strokeWidth={2.2} /></span>
                     <div>
                       <strong>Saved custom overrides are active for this business</strong>
                       {biz.accessOverrides.updatedAt ? (
@@ -1340,7 +1341,7 @@ export function BusinessDetails(): React.JSX.Element {
               <div style={{ padding: 'var(--space-4)', display: 'grid', gap: '1.25rem' }}>
                 {controls.data?.forceReauthAt ? (
                   <div className="notice">
-                    <span>🔒</span>
+                    <span><Lock size={14} strokeWidth={2} /></span>
                     <p>
                       Last forced sign-out:{' '}
                       <strong>{formatDate(controls.data.forceReauthAt, reportingTimeZone)}</strong>
@@ -1732,7 +1733,7 @@ export function BusinessDetails(): React.JSX.Element {
         >
           <div style={{ display: 'grid', gap: '1rem' }}>
             <div className="notice">
-              <span>⚠</span>
+              <span><AlertTriangle size={14} strokeWidth={2} /></span>
               <div>
                 <strong>Permanent Deletion:</strong> This removes the business, subscription, payment history,
                 POS account &amp; Firebase Auth user, registered devices, team members, and error telemetry permanently.

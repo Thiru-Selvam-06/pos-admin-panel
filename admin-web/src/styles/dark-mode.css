@@ -1,25 +1,25 @@
 /* Dark Mode Styles */
 
 [data-theme='dark'] {
-  /* Color tokens - Dark mode */
-  --color-navy-sidebar: #0F1220;
-  --color-sidebar-selected: #1E2340;
-  --color-canvas: #141828;
-  --color-surface: #1E2340;
-  --color-main-text: #E8EBF1;
-  --color-secondary-text: #8490A5;
-  --color-border: #2D3348;
-  --color-primary-purple: #8B82F0;
-  --color-primary-purple-hover: #7A6FE8;
-  --color-primary-purple-light: #2D2B5E;
-  --color-success-green: #3FD0A0;
-  --color-success-green-light: #1A3D34;
+  /* Color tokens - True Neutral Obsidian Dark Mode */
+  --color-navy-sidebar: #0B0C10;
+  --color-sidebar-selected: #171923;
+  --color-canvas: #08090C;
+  --color-surface: #111318;
+  --color-main-text: #F2F4F8;
+  --color-secondary-text: #8C93A6;
+  --color-border: #242733;
+  --color-primary-purple: #5C6BFF;
+  --color-primary-purple-hover: #4C5BFF;
+  --color-primary-purple-light: rgba(92, 107, 255, 0.16);
+  --color-success-green: #2DD498;
+  --color-success-green-light: rgba(45, 212, 152, 0.14);
   --color-info-blue: #6BA8F5;
-  --color-info-blue-light: #1A2D4A;
+  --color-info-blue-light: rgba(107, 168, 245, 0.15);
   --color-warning-amber: #F5B84A;
-  --color-warning-amber-light: #3D321A;
-  --color-error-red: #F87070;
-  --color-error-red-light: #3D1A1A;
+  --color-warning-amber-light: rgba(245, 184, 74, 0.14);
+  --color-error-red: #F87171;
+  --color-error-red-light: rgba(248, 113, 113, 0.15);
 
   /* Scrollbar */
   ::-webkit-scrollbar-thumb {
@@ -85,7 +85,7 @@
   }
 
   .table-wrap tbody tr:hover td {
-    background-color: var(--color-navy-sidebar);
+    background-color: rgba(255, 255, 255, 0.03);
   }
 
   .table-empty {
@@ -437,7 +437,7 @@
 
   /* Topbar */
   .topbar {
-    background-color: var(--color-surface);
+    background-color: rgba(17, 19, 24, 0.92);
     border-bottom-color: var(--color-border);
   }
 
@@ -460,8 +460,9 @@
 
   /* Live pill */
   .live-pill {
-    background-color: var(--color-warning-amber-light);
-    color: var(--color-warning-amber);
+    background-color: var(--color-success-green-light);
+    color: var(--color-success-green);
+    border-color: rgba(45, 212, 152, 0.45);
   }
 
   .preview-pill {

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Info } from 'lucide-react';
 import { callAdmin } from '../lib/api';
 import { formatDate } from '../lib/format';
 import { reportingTimeZone } from '../lib/firebase';
@@ -65,7 +66,7 @@ export function ManageSubscriptionModal({ subscription, onClose, onSaved }: {
         ) : null}
         <div className="form-field full"><label>Reason / note</label><textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="Optional audit note" /></div>
       </div>
-      <div className="modal-info"><span>ⓘ</span><p>Current expiry: {formatDate(subscription['expiresAtMs'], reportingTimeZone)}. Changes are recorded in the audit log and never overwrite payment history.</p></div>
+      <div className="modal-info"><span><Info size={14} strokeWidth={2} /></span><p>Current expiry: {formatDate(subscription['expiresAtMs'], reportingTimeZone)}. Changes are recorded in the audit log and never overwrite payment history.</p></div>
       {error ? <div className="field-error" role="alert">{error}</div> : null}
       <Notice>Every lifecycle change is written by the trusted backend using server time.</Notice>
     </Modal>

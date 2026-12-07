@@ -147,11 +147,13 @@
 }
 
 .nav-icon {
-  font-size: var(--font-size-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   line-height: 1;
   flex-shrink: 0;
   width: 20px;
-  text-align: center;
+  height: 20px;
 }
 
 .sidebar.collapsed .nav-item span:not(.nav-icon),
@@ -429,7 +431,8 @@
 .page-heading h1 {
   font-family: var(--font-heading);
   font-size: var(--font-size-3xl);
-  font-weight: var(--font-weight-extrabold);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: -0.025em;
   line-height: var(--line-height-tight);
   color: var(--color-main-text);
 }
@@ -680,10 +683,10 @@
 
 .metric-value {
   font-family: var(--font-heading);
-  font-size: 1.75rem;
-  font-weight: var(--font-weight-extrabold);
+  font-size: 1.85rem;
+  font-weight: var(--font-weight-bold);
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.03em;
   line-height: 1.15;
   color: var(--color-main-text);
   margin-bottom: var(--space-2);
@@ -803,8 +806,9 @@
 
 .panel-heading h2 {
   font-family: var(--font-heading);
-  font-size: var(--font-size-sm);
+  font-size: 0.9375rem;
   font-weight: var(--font-weight-bold);
+  letter-spacing: -0.015em;
   color: var(--color-main-text);
 }
 

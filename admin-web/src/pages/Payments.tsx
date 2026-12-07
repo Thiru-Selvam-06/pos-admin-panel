@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { CheckCircle2, IndianRupee, RotateCcw } from 'lucide-react';
 import { useBusinesses, usePayments, useReversePayment } from '../data/useAdminData';
 import type { Payment } from '../types/api';
 import { formatBusinessLabel, formatDate, formatMinor } from '../lib/format';
@@ -315,7 +316,7 @@ export function Payments(): React.JSX.Element {
         <article className="metric-card">
           <div className="metric-top">
             <span>Net on page</span>
-            <span className="metric-icon green">₹</span>
+            <span className="metric-icon green"><IndianRupee size={17} strokeWidth={2} /></span>
           </div>
           <div className="metric-value">
             {payments.loading ? '—' : formatMinor(netMinor, primaryCurrency)}
@@ -325,7 +326,7 @@ export function Payments(): React.JSX.Element {
         <article className="metric-card">
           <div className="metric-top">
             <span>Completed</span>
-            <span className="metric-icon blue">✓</span>
+            <span className="metric-icon blue"><CheckCircle2 size={17} strokeWidth={2} /></span>
           </div>
           <div className="metric-value">{payments.loading ? '—' : completedItems.length}</div>
           <div className="metric-foot"><span className="muted">Active payment records</span></div>
@@ -333,7 +334,7 @@ export function Payments(): React.JSX.Element {
         <article className="metric-card">
           <div className="metric-top">
             <span>Reversals</span>
-            <span className="metric-icon amber">↩</span>
+            <span className="metric-icon amber"><RotateCcw size={17} strokeWidth={2} /></span>
           </div>
           <div className="metric-value">
             {payments.loading ? '—' : filteredItems.filter((p) => p.isReversal).length}

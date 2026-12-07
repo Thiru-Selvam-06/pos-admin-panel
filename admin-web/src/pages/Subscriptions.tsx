@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { CheckCircle2, Clock, Hourglass, Search, Snowflake } from 'lucide-react';
 import {
   useBusinesses,
   useCreatePlan,
@@ -584,7 +585,7 @@ export function Subscriptions(): React.JSX.Element {
         </div>
         <div className="heading-actions">
           <button className="button button-secondary" onClick={() => navigate('/phone-search')}>
-            ⌕ Phone search
+            <Search size={14} strokeWidth={2} /> Phone search
           </button>
           <CapabilityGate capability="plan.write">
             <button
@@ -748,7 +749,7 @@ export function Subscriptions(): React.JSX.Element {
         <article className="metric-card" style={{ cursor: 'pointer' }} onClick={() => selectTab('PAID')}>
           <div className="metric-top">
             <span>Paid (Active)</span>
-            <span className="metric-icon green">✓</span>
+            <span className="metric-icon green"><CheckCircle2 size={17} strokeWidth={2} /></span>
           </div>
           <div className="metric-value">{subscriptions.loading ? '—' : paidCount}</div>
           <div className="metric-foot"><span className="muted">Active paid plans</span></div>
@@ -756,7 +757,7 @@ export function Subscriptions(): React.JSX.Element {
         <article className="metric-card" style={{ cursor: 'pointer' }} onClick={() => selectTab('TRIAL')}>
           <div className="metric-top">
             <span>Trial</span>
-            <span className="metric-icon blue">◷</span>
+            <span className="metric-icon blue"><Clock size={17} strokeWidth={2} /></span>
           </div>
           <div className="metric-value">{subscriptions.loading ? '—' : trialCount}</div>
           <div className="metric-foot"><span className="muted">Trial active</span></div>
@@ -764,7 +765,7 @@ export function Subscriptions(): React.JSX.Element {
         <article className="metric-card" style={{ cursor: 'pointer' }} onClick={() => selectTab('EXPIRING')}>
           <div className="metric-top">
             <span>Expiring soon</span>
-            <span className="metric-icon amber">⌛</span>
+            <span className="metric-icon amber"><Hourglass size={17} strokeWidth={2} /></span>
           </div>
           <div className="metric-value">{subscriptions.loading ? '—' : expiringCount}</div>
           <div className="metric-foot"><span className="muted">Within 3 days</span></div>
@@ -772,7 +773,7 @@ export function Subscriptions(): React.JSX.Element {
         <article className="metric-card" style={{ cursor: 'pointer' }} onClick={() => selectTab('FROZEN')}>
           <div className="metric-top">
             <span>Frozen</span>
-            <span className="metric-icon purple">◎</span>
+            <span className="metric-icon purple"><Snowflake size={17} strokeWidth={2} /></span>
           </div>
           <div className="metric-value">{subscriptions.loading ? '—' : frozenCount}</div>
           <div className="metric-foot"><span className="muted">Expired or suspended</span></div>

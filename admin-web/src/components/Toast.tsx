@@ -1,4 +1,5 @@
 import { createContext, useContext, useReducer, type ReactNode, type FC } from 'react';
+import { AlertTriangle, Check, Info, X } from 'lucide-react';
 import { ConfirmProvider } from './ConfirmDialog';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
@@ -92,10 +93,10 @@ const ToastContainer: FC<ToastContainerProps> = ({ toasts, onRemove }) => {
         >
           <div className="toast-content">
             <span className="toast-icon" aria-hidden="true">
-              {toast.type === 'success' && '✓'}
-              {toast.type === 'error' && '✕'}
-              {toast.type === 'warning' && '⚠'}
-              {toast.type === 'info' && 'ⓘ'}
+              {toast.type === 'success' && <Check size={14} strokeWidth={2.3} />}
+              {toast.type === 'error' && <X size={14} strokeWidth={2.3} />}
+              {toast.type === 'warning' && <AlertTriangle size={14} strokeWidth={2.1} />}
+              {toast.type === 'info' && <Info size={14} strokeWidth={2.1} />}
             </span>
             <span className="toast-message">{toast.message}</span>
           </div>

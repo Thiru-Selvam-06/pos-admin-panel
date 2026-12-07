@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Bell } from 'lucide-react';
 import {
   deleteNotification,
   listNotifications,
@@ -117,7 +118,7 @@ export function NotificationBell(): React.JSX.Element {
         }}
         data-testid="notification-bell"
       >
-        🔔
+        <Bell size={17} strokeWidth={1.85} />
         {unreadCount > 0 ? (
           <span className="notification-badge" data-testid="notification-count">
             {unreadCount > 99 ? '99+' : unreadCount}

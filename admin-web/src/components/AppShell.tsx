@@ -1,22 +1,40 @@
 import { useState, type ReactNode } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  ArrowUpRight,
+  Bell,
+  ClipboardList,
+  CreditCard,
+  HelpCircle,
+  Layers,
+  LayoutDashboard,
+  Menu,
+  Moon,
+  Receipt,
+  Search,
+  ShieldCheck,
+  Store,
+  Sun,
+} from 'lucide-react';
 import type { PageId } from '../lib/types';
 import { KeyboardShortcutsHelp, useGlobalShortcuts } from './KeyboardShortcutsHelp';
 import { NotificationBell } from './NotificationBell';
 import { useTheme } from '../hooks/useTheme';
 import { useAuth } from '../auth/AuthProvider';
 
-const NAV: { id: PageId; label: string; icon: string }[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: '▦' },
-  { id: 'businesses', label: 'Businesses', icon: '♙' },
-  { id: 'subscriptions', label: 'Subscriptions', icon: '◈' },
-  { id: 'phone-search', label: 'Phone Search', icon: '⌕' },
-  { id: 'payments', label: 'Payments', icon: '▤' },
-  { id: 'audit-logs', label: 'Audit Logs', icon: '◰' },
-  { id: 'activity', label: 'Activity', icon: '◷' },
-  { id: 'errors', label: 'Error Logs', icon: '⚠' },
-  { id: 'admin-management', label: 'Admins', icon: '◑' },
-  { id: 'plan-editor', label: 'Plans', icon: '◇' },
-  { id: 'notifications', label: 'Notifications', icon: '🔔' },
+const NAV: { id: PageId; label: string; icon: ReactNode }[] = [
+  { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={17} strokeWidth={1.85} /> },
+  { id: 'businesses', label: 'Businesses', icon: <Store size={17} strokeWidth={1.85} /> },
+  { id: 'subscriptions', label: 'Subscriptions', icon: <CreditCard size={17} strokeWidth={1.85} /> },
+  { id: 'phone-search', label: 'Phone Search', icon: <Search size={17} strokeWidth={1.85} /> },
+  { id: 'payments', label: 'Payments', icon: <Receipt size={17} strokeWidth={1.85} /> },
+  { id: 'audit-logs', label: 'Audit Logs', icon: <ClipboardList size={17} strokeWidth={1.85} /> },
+  { id: 'activity', label: 'Activity', icon: <Activity size={17} strokeWidth={1.85} /> },
+  { id: 'errors', label: 'Error Logs', icon: <AlertTriangle size={17} strokeWidth={1.85} /> },
+  { id: 'admin-management', label: 'Admins', icon: <ShieldCheck size={17} strokeWidth={1.85} /> },
+  { id: 'plan-editor', label: 'Plans', icon: <Layers size={17} strokeWidth={1.85} /> },
+  { id: 'notifications', label: 'Notifications', icon: <Bell size={17} strokeWidth={1.85} /> },
 ];
 
 export function AppShell({
@@ -102,11 +120,12 @@ export function AppShell({
             </div>
           </div>
           <div className="support-card">
-            <div className="support-icon">?</div>
+            <div className="support-icon"><HelpCircle size={16} strokeWidth={2} /></div>
             <div>
               <strong>Need a hand?</strong>
               <span>Contact project owner</span>
             </div>
+            <span className="arrow"><ArrowUpRight size={14} /></span>
           </div>
         </div>
       </aside>
@@ -118,7 +137,7 @@ export function AppShell({
               className="mobile-nav-button"
               aria-label="Open navigation"
               onClick={() => setMobileOpen((open) => !open)}
-            >☰</button>
+            ><Menu size={18} strokeWidth={2} /></button>
             <span>Mark OS</span><b>/</b><strong>{title}</strong>
           </div>
           <div className="top-actions">
@@ -130,7 +149,7 @@ export function AppShell({
               aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
               title={theme === 'light' ? 'Dark mode (Ctrl+Shift+L)' : 'Light mode (Ctrl+Shift+L)'}
             >
-              {theme === 'light' ? '🌙' : '☀️'}
+              {theme === 'light' ? <Moon size={16} strokeWidth={1.9} /> : <Sun size={16} strokeWidth={1.9} />}
             </button>
             <button className="button button-secondary" onClick={onSignOut} data-testid="logout-button">Sign out</button>
             <div className="notification-wrapper">
