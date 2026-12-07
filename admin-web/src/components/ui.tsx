@@ -424,12 +424,13 @@ export function SortableTable<T = any>({
   );
 }
 
-export function Modal({ title, subtitle, onClose, children, footer }: {
+export function Modal({ title, subtitle, onClose, children, footer, wide }: {
   title: string;
   subtitle?: string;
   onClose: () => void;
   children: ReactNode;
   footer: ReactNode;
+  wide?: boolean;
 }): React.JSX.Element {
   return (
     <div
@@ -439,7 +440,13 @@ export function Modal({ title, subtitle, onClose, children, footer }: {
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
+      <div
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        style={wide ? { maxWidth: '740px' } : undefined}
+      >
         <div className="modal-head">
           <div><div className="eyebrow">MARK OS ADMIN</div><h2>{title}</h2>{subtitle ? <p>{subtitle}</p> : null}</div>
           <button className="close-button" onClick={onClose} aria-label="Close">×</button>

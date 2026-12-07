@@ -320,6 +320,7 @@ export function BusinessDetails(): React.JSX.Element {
       ) : business.error ? (
         <ErrorState message={business.error} onRetry={business.reload} />
       ) : biz ? (
+        <>
         <div className="dashboard-grid">
           <Panel title="Business Information" subtitle="Core registration details">
             <div className="form-grid" style={{ padding: 'var(--space-4)' }}>
@@ -610,6 +611,7 @@ export function BusinessDetails(): React.JSX.Element {
               </div>
             </div>
           </Panel>
+        </div>
 
           <Panel
             title="Feature Access & Limit Overrides"
@@ -744,7 +746,7 @@ export function BusinessDetails(): React.JSX.Element {
               </div>
             </CapabilityGate>
           </Panel>
-        </div>
+        </>
       ) : null}
 
       {editingBiz && biz ? (

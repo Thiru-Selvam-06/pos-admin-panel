@@ -91,7 +91,8 @@ Writes `businesses/{businessId}.lastClientSync` so the **Business Details** scre
 
 ### F. `GET /client/notifications?businessId=<businessId>` *(Auth Required — Active User Popups)*
 Returns active broadcast notifications where `status != 'CANCELLED'`, `scheduledFor <= now`, not yet expired (`expiresAt`), matching the business subscription audience (`ALL`, `TRIAL`, or `PAID`), and not dismissed by this user (`users/{uid}/dismissedNotifications`).
-Response `data`: `{ notifications: [{ id, title, message, priority, targetAudience, sendMode, scheduledFor, expiresAt, showAsPopup, createdAt }] }`
+Response `data`: `{ notifications: [{ id, title, message, imageUrl, priority, targetAudience, sendMode, scheduledFor, expiresAt, showAsPopup, createdAt }] }`
+> Note: `imageUrl` (optional) may be an `https://` URL or a compressed `data:image/*` base64 URI ready to render inside the POS app's full-screen popup viewer.
 
 ### G. `POST /client/notifications/{notificationId}/dismiss` *(Auth Required)*
 Marks `notificationId` dismissed for the authenticated Firebase Auth user so the popup does not appear again on subsequent syncs.

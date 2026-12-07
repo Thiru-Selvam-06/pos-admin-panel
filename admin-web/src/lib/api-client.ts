@@ -30,6 +30,8 @@ import type {
   PaginatedResponse,
   Payment,
   PaymentMethod,
+  PhoneSearchMatch,
+  PhoneSearchResponse,
   PlanVersion,
   RecordPaymentPayload,
   RenewSubscriptionPayload,
@@ -78,6 +80,8 @@ export type {
   PaginatedResponse,
   Payment,
   PaymentMethod,
+  PhoneSearchMatch,
+  PhoneSearchResponse,
   PlanVersion,
   RecordPaymentPayload,
   RenewSubscriptionPayload,
@@ -209,7 +213,7 @@ export function changeSubscriptionPlan(
   return functionsApiClient.changeSubscriptionPlan(businessId, data);
 }
 
-export function searchSubscriptionByPhone(phoneE164: string): Promise<Subscription | null> {
+export function searchSubscriptionByPhone(phoneE164: string): Promise<PhoneSearchResponse | null> {
   return functionsApiClient.searchSubscriptionByPhone(phoneE164);
 }
 

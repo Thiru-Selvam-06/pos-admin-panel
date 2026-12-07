@@ -42,6 +42,7 @@ export interface BroadcastNotificationDoc {
   id: string;
   title: string;
   message: string;
+  imageUrl?: string | null;
   priority: 'INFO' | 'WARNING' | 'URGENT';
   targetAudience: 'ALL' | 'TRIAL' | 'PAID';
   sendMode: 'IMMEDIATE' | 'SCHEDULED';

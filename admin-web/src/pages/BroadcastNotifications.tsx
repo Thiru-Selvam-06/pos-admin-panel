@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   useBroadcasts,
   useCreateBroadcast,
@@ -12,9 +12,43 @@ import type {
 } from '../types/api';
 import { formatDate } from '../lib/format';
 import { reportingTimeZone } from '../lib/firebase';
-import { Badge, EmptyState, ErrorState, LoadingRows, Notice, Panel } from '../components/ui';
+import { Badge, EmptyState, ErrorState, LoadingRows, Modal, Notice, Panel } from '../components/ui';
 import { CapabilityGate } from '../components/CapabilityGate';
 import { useToast } from '../components/Toast';
+
+async function compressImageFileToDataUrl(file: File): Promise<string> {
+  const rawUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed to read image file'));
+    reader.readAsDataURL(file);
+  });
+
+  if (rawUrl.length <= 350_000) {
+    return rawUrl;
+  }
+
+  return await new Promise<string>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 1080;
+      const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(rawUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const compressed = canvas.toDataURL('image/jpeg', 0.82);
+      resolve(compressed.length < rawUrl.length ? compressed : rawUrl);
+    };
+    img.onerror = () => reject(new Error('Invalid image file'));
+    img.src = rawUrl;
+  });
+}
 
 export function BroadcastNotifications(): React.JSX.Element {
   const broadcastsQuery = useBroadcasts(50);
@@ -24,6 +58,7 @@ export function BroadcastNotifications(): React.JSX.Element {
 
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
   const [priority, setPriority] = useState<BroadcastPriority>('INFO');
   const [targetAudience, setTargetAudience] = useState<BroadcastAudience>('ALL');
   const [sendMode, setSendMode] = useState<BroadcastSendMode>('IMMEDIATE');
@@ -31,8 +66,53 @@ export function BroadcastNotifications(): React.JSX.Element {
   const [expiresAt, setExpiresAt] = useState('');
   const [showAsPopup, setShowAsPopup] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<BroadcastNotification | null>(null);
 
   const items: BroadcastNotification[] = broadcastsQuery.data?.broadcasts ?? [];
+
+  const handleImageFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.warning('Please select a PNG, JPG, WEBP, or GIF image file.');
+      return;
+    }
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      if (dataUrl.length > 600_000) {
+        toast.warning('Image is still over 450 KB after compression. Use a smaller image or paste an https:// image URL.');
+        return;
+      }
+      setImageUrl(dataUrl);
+      toast.success('Image attached to notification');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to process selected image');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const openDraftPreview = () => {
+    setViewing({
+      id: 'preview',
+      title: title.trim() || 'Sample Popup Notification',
+      message: message.trim() || 'Your full notification message will appear here in the popup viewer for users.',
+      imageUrl: imageUrl.trim() || null,
+      priority,
+      targetAudience,
+      sendMode,
+      scheduledFor:
+        sendMode === 'SCHEDULED' && scheduledFor
+          ? new Date(scheduledFor).toISOString()
+          : new Date().toISOString(),
+      expiresAt: expiresAt ? new Date(expiresAt).toISOString() : undefined,
+      showAsPopup,
+      status: sendMode === 'SCHEDULED' ? 'SCHEDULED' : 'SENT',
+      createdAt: new Date().toISOString(),
+      createdByUid: 'preview',
+      createdByEmail: 'Admin preview',
+    });
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -55,6 +135,7 @@ export function BroadcastNotifications(): React.JSX.Element {
       await createBroadcast.mutate({
         title: title.trim(),
         message: message.trim(),
+        imageUrl: imageUrl.trim() || undefined,
         priority,
         targetAudience,
         sendMode,
@@ -70,6 +151,7 @@ export function BroadcastNotifications(): React.JSX.Element {
       );
       setTitle('');
       setMessage('');
+      setImageUrl('');
       setPriority('INFO');
       setTargetAudience('ALL');
       setSendMode('IMMEDIATE');
@@ -89,6 +171,9 @@ export function BroadcastNotifications(): React.JSX.Element {
     try {
       await deleteBroadcast.mutate(item.id);
       toast.success('Notification removed');
+      if (viewing?.id === item.id) {
+        setViewing(null);
+      }
       broadcastsQuery.reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to remove notification');
@@ -98,13 +183,13 @@ export function BroadcastNotifications(): React.JSX.Element {
   };
 
   return (
-    <div className="page-stack">
+    <section className="page active">
       <div className="page-heading">
         <div>
           <div className="eyebrow">USER ANNOUNCEMENTS</div>
           <h1>Notifications</h1>
           <p>
-            Send immediate or scheduled popup announcements to POS app users across all, trial, or paid businesses.
+            Send immediate or scheduled popup announcements (with optional images) to POS app users across all, trial, or paid businesses.
           </p>
         </div>
         <div className="heading-actions">
@@ -118,19 +203,23 @@ export function BroadcastNotifications(): React.JSX.Element {
         </div>
       </div>
 
-      <Notice>
-        <strong>How user popups work:</strong> Immediate notifications become active right away for matching POS users. Scheduled notifications become active once the scheduled date &amp; time is reached, and appear as an in-app popup on the user&apos;s next sync or launch until dismissed or expired.
-      </Notice>
+      <div style={{ marginBottom: 'var(--space-5)' }}>
+        <Notice>
+          <strong>How user popups work:</strong> Immediate notifications become active right away for matching POS users. Scheduled notifications become active once the scheduled date &amp; time is reached, and open as a full popup with your message and optional image until dismissed or expired.
+        </Notice>
+      </div>
 
       <div className="dashboard-grid">
-        <Panel title="Send Notification" subtitle="Compose a user-wide announcement or popup">
+        <Panel title="Send Notification" subtitle="Compose a user-wide announcement, popup, or image banner">
           <CapabilityGate
             capability="biz.edit"
             fallback={
-              <p className="muted">You need edit permissions to publish user-wide notifications.</p>
+              <div style={{ padding: 'var(--space-5)' }}>
+                <p className="muted">You need edit permissions to publish user-wide notifications.</p>
+              </div>
             }
           >
-            <form onSubmit={(e) => void handleSubmit(e)} style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: 'var(--space-4)' }}>
+            <form onSubmit={(e) => void handleSubmit(e)} style={{ display: 'flex', flexDirection: 'column', gap: '1rem', padding: 'var(--space-5)' }}>
               <div className="form-field">
                 <label htmlFor="broadcast-title">Title</label>
                 <input
@@ -149,11 +238,69 @@ export function BroadcastNotifications(): React.JSX.Element {
                   id="broadcast-message"
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
-                  placeholder="Write the popup announcement shown to POS users..."
-                  rows={4}
+                  placeholder="Write the full popup announcement shown to POS users..."
+                  rows={5}
                   maxLength={2000}
                   required
                 />
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="broadcast-image-url">Notification image (optional URL or upload)</label>
+                <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <input
+                    id="broadcast-image-url"
+                    type="url"
+                    style={{ flex: '1 1 220px' }}
+                    value={imageUrl.startsWith('data:image/') ? '' : imageUrl}
+                    onChange={(e) => setImageUrl(e.target.value)}
+                    placeholder="https://example.com/banner.png (or choose an image file)"
+                  />
+                  <label className="button button-secondary" style={{ margin: 0, cursor: 'pointer' }}>
+                    Upload image
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      style={{ display: 'none' }}
+                      aria-label="Upload notification image"
+                      onChange={(e) => void handleImageFile(e)}
+                    />
+                  </label>
+                  {imageUrl ? (
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => setImageUrl('')}
+                    >
+                      Remove image
+                    </button>
+                  ) : null}
+                </div>
+                {imageUrl ? (
+                  <div
+                    style={{
+                      marginTop: '0.65rem',
+                      padding: '0.5rem',
+                      border: '1px solid var(--color-border)',
+                      borderRadius: 'var(--radius-md)',
+                      backgroundColor: 'var(--color-canvas)',
+                    }}
+                  >
+                    <img
+                      src={imageUrl}
+                      alt="Notification banner preview"
+                      style={{
+                        display: 'block',
+                        width: '100%',
+                        maxHeight: '220px',
+                        objectFit: 'contain',
+                        borderRadius: 'var(--radius-sm)',
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <small className="muted">Paste any public image URL or upload an image file (up to ~450 KB) to send as part of the popup notification.</small>
+                )}
               </div>
 
               <div className="form-grid">
@@ -242,7 +389,14 @@ export function BroadcastNotifications(): React.JSX.Element {
                 <span>Show as full popup dialog to every matching app user</span>
               </label>
 
-              <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
+              <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={openDraftPreview}
+                >
+                  Preview full popup
+                </button>
                 <button
                   type="submit"
                   className="button button-primary"
@@ -261,7 +415,7 @@ export function BroadcastNotifications(): React.JSX.Element {
 
         <Panel
           title="Sent & Scheduled Broadcasts"
-          subtitle={`${items.length} announcement(s)`}
+          subtitle={`${items.length} announcement(s) — click Full view to open the full popup viewer`}
         >
           {broadcastsQuery.loading ? (
             <LoadingRows count={5} />
@@ -280,15 +434,49 @@ export function BroadcastNotifications(): React.JSX.Element {
                     <th>NOTIFICATION</th>
                     <th>AUDIENCE</th>
                     <th>STATUS / SCHEDULE</th>
-                    <th>ACTION</th>
+                    <th>ACTIONS</th>
                   </tr>
                 </thead>
                 <tbody>
                   {items.map((item) => (
                     <tr key={item.id}>
                       <td>
-                        <strong>{item.title}</strong>
-                        <p className="muted" style={{ margin: '0.25rem 0 0', fontSize: '0.82rem' }}>
+                        <button
+                          type="button"
+                          className="text-action"
+                          style={{ padding: 0, textAlign: 'left', fontWeight: 700 }}
+                          onClick={() => setViewing(item)}
+                        >
+                          {item.title}
+                        </button>
+                        {item.imageUrl ? (
+                          <div style={{ marginTop: '0.4rem' }}>
+                            <img
+                              src={item.imageUrl}
+                              alt={item.title}
+                              onClick={() => setViewing(item)}
+                              style={{
+                                maxWidth: '140px',
+                                maxHeight: '72px',
+                                objectFit: 'cover',
+                                borderRadius: 'var(--radius-sm)',
+                                border: '1px solid var(--color-border)',
+                                cursor: 'pointer',
+                              }}
+                            />
+                          </div>
+                        ) : null}
+                        <p
+                          className="muted"
+                          style={{
+                            margin: '0.3rem 0 0',
+                            fontSize: '0.82rem',
+                            display: '-webkit-box',
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: 'vertical',
+                            overflow: 'hidden',
+                          }}
+                        >
                           {item.message}
                         </p>
                         <small className="muted">
@@ -315,16 +503,25 @@ export function BroadcastNotifications(): React.JSX.Element {
                         ) : null}
                       </td>
                       <td>
-                        <CapabilityGate capability="biz.edit">
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', alignItems: 'flex-start' }}>
                           <button
                             type="button"
-                            className="text-action text-danger"
-                            disabled={deletingId === item.id}
-                            onClick={() => void handleCancelOrDelete(item)}
+                            className="text-action"
+                            onClick={() => setViewing(item)}
                           >
-                            {deletingId === item.id ? 'Removing…' : 'Delete'}
+                            Full view
                           </button>
-                        </CapabilityGate>
+                          <CapabilityGate capability="biz.edit">
+                            <button
+                              type="button"
+                              className="text-action text-danger"
+                              disabled={deletingId === item.id}
+                              onClick={() => void handleCancelOrDelete(item)}
+                            >
+                              {deletingId === item.id ? 'Removing…' : 'Delete'}
+                            </button>
+                          </CapabilityGate>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -334,6 +531,84 @@ export function BroadcastNotifications(): React.JSX.Element {
           )}
         </Panel>
       </div>
-    </div>
+
+      {viewing ? (
+        <Modal
+          title={viewing.title}
+          onClose={() => setViewing(null)}
+          subtitle={`${viewing.showAsPopup ? 'Full Popup Dialog' : 'Banner Notification'} · Audience: ${viewing.targetAudience}`}
+          wide
+          footer={
+            <button
+              type="button"
+              className="button button-primary"
+              onClick={() => setViewing(null)}
+            >
+              Close viewer
+            </button>
+          }
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+            <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center' }}>
+              <Badge value={viewing.priority} />
+              <Badge value={viewing.status} />
+              <Badge value={viewing.targetAudience} />
+              <span className="muted" style={{ fontSize: 'var(--font-size-xs)', marginLeft: 'auto' }}>
+                {viewing.sendMode === 'SCHEDULED' ? 'Scheduled for ' : 'Sent '}
+                {formatDate(new Date(viewing.scheduledFor).getTime(), reportingTimeZone)}
+              </span>
+            </div>
+
+            {viewing.imageUrl ? (
+              <div
+                style={{
+                  border: '1px solid var(--color-border)',
+                  borderRadius: 'var(--radius-md)',
+                  backgroundColor: 'var(--color-canvas)',
+                  padding: 'var(--space-3)',
+                  textAlign: 'center',
+                }}
+              >
+                <img
+                  src={viewing.imageUrl}
+                  alt={viewing.title}
+                  style={{
+                    maxWidth: '100%',
+                    maxHeight: '420px',
+                    objectFit: 'contain',
+                    borderRadius: 'var(--radius-sm)',
+                  }}
+                />
+              </div>
+            ) : null}
+
+            <div
+              data-testid="popup-full-message"
+              style={{
+                padding: 'var(--space-4)',
+                borderRadius: 'var(--radius-md)',
+                border: '1px solid var(--color-border)',
+                backgroundColor: 'var(--color-canvas)',
+                whiteSpace: 'pre-wrap',
+                wordBreak: 'break-word',
+                lineHeight: 1.65,
+                fontSize: 'var(--font-size-base)',
+                maxHeight: '50vh',
+                overflowY: 'auto',
+              }}
+            >
+              {viewing.message}
+            </div>
+
+            <small className="muted">
+              Published by {viewing.createdByEmail}
+              {viewing.expiresAt
+                ? ` · Expires ${formatDate(new Date(viewing.expiresAt).getTime(), reportingTimeZone)}`
+                : ''}
+            </small>
+          </div>
+        </Modal>
+      ) : null}
+    </section>
   );
 }

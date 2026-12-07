@@ -10,10 +10,18 @@
   transition: all var(--transition-normal);
 }
 
+.list-panel > .filter-panel {
+  border: none;
+  border-bottom: 1px solid var(--color-border);
+  border-radius: 0;
+  margin-bottom: 0;
+}
+
 .filter-panel-toggle {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
+  gap: var(--space-3);
   width: 100%;
   padding: var(--space-3) var(--space-5);
   background-color: var(--color-canvas);
@@ -42,6 +50,7 @@
 }
 
 .toggle-icon {
+  margin-left: auto;
   font-size: var(--font-size-xs);
   color: var(--color-secondary-text);
   transition: transform var(--transition-fast);
@@ -89,6 +98,8 @@
 .filter-item input,
 .filter-item select {
   padding: var(--space-2) var(--space-3);
+  height: 38px;
+  box-sizing: border-box;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   font-family: var(--font-body);

@@ -58,7 +58,6 @@ export function FilterPanel({
             <select
               value={startValue}
               onChange={(e: ChangeEvent<HTMLSelectElement>) => handleChange(filter.key, e.target.value)}
-              className="button button-secondary"
             >
               <option value="">All</option>
               {filter.options?.map(opt => (

@@ -66,6 +66,7 @@ vi.mock('../lib/api-client', () => ({
   getSubscription: vi.fn().mockResolvedValue(null),
   updateBusinessAccess: vi.fn(),
   downloadBusinessReport: vi.fn(),
+  searchSubscriptionByPhone: vi.fn().mockResolvedValue(null),
   createBusiness: vi.fn(),
   assignSubscription: vi.fn(),
   createAdmin: vi.fn(),
@@ -85,6 +86,7 @@ import { PlanEditor } from '../pages/PlanEditor';
 import { BroadcastNotifications } from '../pages/BroadcastNotifications';
 import { Dashboard } from '../pages/Dashboard';
 import { BusinessDetails } from '../pages/BusinessDetails';
+import { PhoneSearch } from '../pages/PhoneSearch';
 
 function renderWithProviders(node: React.ReactElement) {
   return render(
@@ -305,5 +307,71 @@ describe('Admin action buttons and visible modals', () => {
     expect(screen.getByRole('button', { name: /Download Full Business Report \(CSV\)/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Download Last 30 Days Sales \(CSV\)/i })).toBeInTheDocument();
     expect(screen.getByText('Feature Access & Limit Overrides')).toBeInTheDocument();
+  });
+
+  it('supports notification image input and full popup viewer in BroadcastNotifications', async () => {
+    const api = await import('../lib/api-client');
+    vi.mocked(api.listBroadcasts).mockResolvedValueOnce({
+      broadcasts: [
+        {
+          id: 'b_1',
+          title: 'Mega Update',
+          message: 'Line 1 of a detailed announcement\nLine 2 full viewer check',
+          imageUrl: 'https://example.com/banner.png',
+          priority: 'URGENT',
+          targetAudience: 'ALL',
+          sendMode: 'IMMEDIATE',
+          scheduledFor: new Date().toISOString(),
+          showAsPopup: true,
+          status: 'SENT',
+          createdAt: new Date().toISOString(),
+          createdByUid: 'admin_1',
+          createdByEmail: 'admin@markos.test',
+        },
+      ],
+    });
+    renderWithProviders(<BroadcastNotifications />);
+    expect(screen.getByLabelText('Notification image (optional URL or upload)')).toBeInTheDocument();
+    expect(screen.getByLabelText('Upload notification image')).toBeInTheDocument();
+    const fullViewBtn = await screen.findByRole('button', { name: 'Full view' });
+    fireEvent.click(fullViewBtn);
+    expect(screen.getByTestId('popup-full-message')).toHaveTextContent('Line 2 full viewer check');
+  });
+
+  it('finds businesses by 10-digit phone number and lists directory in PhoneSearch', async () => {
+    const api = await import('../lib/api-client');
+    vi.mocked(api.listBusinesses).mockResolvedValueOnce({
+      items: [
+        {
+          id: 'biz_95da',
+          name: 'Thiru',
+          phone: '+918939889471',
+          ownerEmail: '',
+          status: 'ACTIVE',
+          createdAt: '2026-12-07T08:13:00.000Z',
+          updatedAt: '2026-12-07T08:13:00.000Z',
+          createdBy: 'pos',
+        },
+        {
+          id: 'biz_other',
+          name: 'First Cry',
+          phone: '8925624885',
+          ownerEmail: 'first@example.com',
+          status: 'ACTIVE',
+          createdAt: '2026-11-30T17:36:00.000Z',
+          updatedAt: '2026-11-30T17:36:00.000Z',
+          createdBy: 'pos',
+        },
+      ],
+      hasMore: false,
+    });
+    renderWithProviders(<PhoneSearch />);
+    expect(await screen.findByText(/Thiru/)).toBeInTheDocument();
+    expect(screen.getByText(/First Cry/)).toBeInTheDocument();
+    const input = screen.getByLabelText('Phone Number');
+    fireEvent.change(input, { target: { value: '8939889471' } });
+    expect(screen.getByText(/Matching Businesses \(1\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Thiru/)).toBeInTheDocument();
+    expect(screen.queryByText(/First Cry/)).not.toBeInTheDocument();
   });
 });

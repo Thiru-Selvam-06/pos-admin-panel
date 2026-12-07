@@ -32,6 +32,7 @@ export async function createBroadcast(
   payload: {
     title: string;
     message: string;
+    imageUrl?: string;
     priority?: 'INFO' | 'WARNING' | 'URGENT';
     targetAudience?: 'ALL' | 'TRIAL' | 'PAID';
     sendMode?: 'IMMEDIATE' | 'SCHEDULED';
@@ -46,6 +47,20 @@ export async function createBroadcast(
   const message = String(payload.message || '').trim();
   if (!title || !message) {
     throw new Error('Title and message are required');
+  }
+
+  let imageUrl: string | null = null;
+  if (typeof payload.imageUrl === 'string' && payload.imageUrl.trim()) {
+    const trimmedImg = payload.imageUrl.trim();
+    const isHttp = /^https?:\/\//i.test(trimmedImg);
+    const isDataImage = /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(trimmedImg);
+    if (!isHttp && !isDataImage) {
+      throw new Error('Image must be an HTTP/HTTPS URL or a valid PNG/JPEG/WEBP/GIF image upload');
+    }
+    if (trimmedImg.length > 600_000) {
+      throw new Error('Uploaded notification image is too large (max ~450 KB). Please use a smaller image or an image URL.');
+    }
+    imageUrl = trimmedImg;
   }
 
   const nowMs = Date.now();
@@ -89,6 +104,7 @@ export async function createBroadcast(
     id: ref.id,
     title,
     message,
+    imageUrl,
     priority,
     targetAudience,
     sendMode,

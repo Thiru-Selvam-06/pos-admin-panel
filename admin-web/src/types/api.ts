@@ -329,6 +329,7 @@ export interface BroadcastNotification {
   id: string;
   title: string;
   message: string;
+  imageUrl?: string | null;
   priority: BroadcastPriority;
   targetAudience: BroadcastAudience;
   sendMode: BroadcastSendMode;
@@ -344,10 +345,22 @@ export interface BroadcastNotification {
 export interface CreateBroadcastPayload {
   title: string;
   message: string;
+  imageUrl?: string;
   priority: BroadcastPriority;
   targetAudience: BroadcastAudience;
   sendMode: BroadcastSendMode;
   scheduledFor?: string;
   expiresAt?: string;
   showAsPopup?: boolean;
+}
+
+export interface PhoneSearchMatch {
+  business: Business;
+  subscription: Subscription;
+}
+
+export interface PhoneSearchResponse extends Subscription {
+  business?: Business;
+  subscription?: Subscription;
+  matches?: PhoneSearchMatch[];
 }

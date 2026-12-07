@@ -18,6 +18,7 @@ import type {
   OfflineTicket,
   PaginatedResponse,
   Payment,
+  PhoneSearchResponse,
   PlanVersion,
   RecordPaymentPayload,
   RenewSubscriptionPayload,
@@ -320,9 +321,9 @@ export const functionsApiClient = {
     );
   },
 
-  async searchSubscriptionByPhone(phoneE164: string): Promise<Subscription | null> {
+  async searchSubscriptionByPhone(phoneE164: string): Promise<PhoneSearchResponse | null> {
     try {
-      return await apiGet<Subscription>(
+      return await apiGet<PhoneSearchResponse>(
         `/subscriptions/search/phone${buildQuery({ phoneE164 })}`,
       );
     } catch (err) {
