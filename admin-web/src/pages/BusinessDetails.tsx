@@ -1,16 +1,20 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   useAccount,
   useBusiness,
   useDisableAccount,
+  useEntitlementCatalog,
+  usePlans,
   useRenewSubscription,
   useResumeBusiness,
   useResumeSubscription,
   useSubscription,
   useSuspendBusiness,
   useSuspendSubscription,
+  useUpdateBusinessAccess,
 } from '../data/useAdminData';
+import { downloadBusinessReport } from '../lib/api-client';
 import type { Account } from '../types/api';
 import { formatBusinessName, formatDate } from '../lib/format';
 import { reportingTimeZone } from '../lib/firebase';
@@ -30,6 +34,8 @@ export function BusinessDetails(): React.JSX.Element {
   const business = useBusiness(id);
   const account = useAccount(id);
   const subscription = useSubscription(id);
+  const catalog = useEntitlementCatalog();
+  const plans = usePlans();
 
   const suspendBiz = useSuspendBusiness();
   const resumeBiz = useResumeBusiness();
@@ -37,6 +43,7 @@ export function BusinessDetails(): React.JSX.Element {
   const suspendSub = useSuspendSubscription();
   const resumeSub = useResumeSubscription();
   const renewSub = useRenewSubscription();
+  const updateAccess = useUpdateBusinessAccess();
 
   const [editingBiz, setEditingBiz] = useState(false);
   const [transferringBiz, setTransferringBiz] = useState(false);
@@ -48,6 +55,13 @@ export function BusinessDetails(): React.JSX.Element {
   const [renewingSub, setRenewingSub] = useState(false);
   const [extensionDays, setExtensionDays] = useState('30');
   const [renewNote, setRenewNote] = useState('');
+
+  const [capOverrides, setCapOverrides] = useState<Record<string, 'inherit' | 'allow' | 'restrict'>>({});
+  const [bizLimitOverride, setBizLimitOverride] = useState('');
+  const [deviceLimitOverride, setDeviceLimitOverride] = useState('');
+  const [userLimitOverride, setUserLimitOverride] = useState('');
+  const [overrideNote, setOverrideNote] = useState('');
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
 
   if (!id) {
     return (
@@ -61,6 +75,131 @@ export function BusinessDetails(): React.JSX.Element {
   const acc = account.data;
   const sub = subscription.data;
   const hasAssignedPlan = Boolean(sub && !sub.isUnassignedTrial);
+
+  useEffect(() => {
+    const ov = biz?.accessOverrides;
+    const nextCaps: Record<string, 'inherit' | 'allow' | 'restrict'> = {};
+    if (ov?.capabilities) {
+      for (const [k, val] of Object.entries(ov.capabilities)) {
+        if (typeof val === 'boolean') {
+          nextCaps[k] = val ? 'allow' : 'restrict';
+        }
+      }
+    }
+    setCapOverrides(nextCaps);
+    setBizLimitOverride(ov?.limits?.businessLimit !== undefined ? String(ov.limits.businessLimit) : '');
+    setDeviceLimitOverride(ov?.limits?.deviceLimit !== undefined ? String(ov.limits.deviceLimit) : '');
+    setUserLimitOverride(ov?.limits?.userLimit !== undefined ? String(ov.limits.userLimit) : '');
+    setOverrideNote(ov?.note ?? '');
+  }, [biz]);
+
+  const assignedPlanCapabilities = useMemo(() => {
+    if (!sub || sub.isUnassignedTrial) return {} as Record<string, boolean | number | string>;
+    const planDoc = (plans.data?.plans ?? []).find((p) => p.planId === sub.planId);
+    const ver = planDoc?.versions.find((v) => v.version === sub.planVersion) ?? planDoc?.versions[0];
+    return ver?.capabilities ?? {};
+  }, [plans.data?.plans, sub]);
+
+  const featureItems = useMemo(() => {
+    const groups = catalog.data?.groups ?? [];
+    const seen = new Set<string>();
+    const list: { key: string; label: string; category: string }[] = [];
+    for (const group of groups) {
+      for (const cap of group.capabilities) {
+        if (!seen.has(cap.key)) {
+          seen.add(cap.key);
+          list.push({ key: cap.key, label: cap.label, category: group.label });
+        }
+      }
+    }
+    for (const key of Object.keys(capOverrides)) {
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push({ key, label: key, category: 'Custom' });
+      }
+    }
+    return list;
+  }, [catalog.data?.groups, capOverrides]);
+
+  const handleDownloadReport = async (type: 'full' | 'sales30d', format: 'csv' | 'json') => {
+    if (!biz) return;
+    const key = `${type}-${format}`;
+    setDownloadingKey(key);
+    try {
+      const result = await downloadBusinessReport(biz.id, type, format);
+      const url = URL.createObjectURL(result.blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = result.filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast.success(`Downloaded ${result.filename}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to generate report');
+    } finally {
+      setDownloadingKey(null);
+    }
+  };
+
+  const handleSaveOverrides = async () => {
+    if (!biz) return;
+    const capabilities: Record<string, boolean> = {};
+    for (const [key, mode] of Object.entries(capOverrides)) {
+      if (mode === 'allow') capabilities[key] = true;
+      else if (mode === 'restrict') capabilities[key] = false;
+    }
+
+    const limits: { businessLimit?: number; deviceLimit?: number; userLimit?: number } = {};
+    if (bizLimitOverride.trim() !== '') {
+      const n = Number(bizLimitOverride);
+      if (!Number.isFinite(n) || n < 1) {
+        toast.warning('Business limit must be at least 1.');
+        return;
+      }
+      limits.businessLimit = Math.floor(n);
+    }
+    if (deviceLimitOverride.trim() !== '') {
+      const n = Number(deviceLimitOverride);
+      if (!Number.isFinite(n) || n < 1) {
+        toast.warning('Device limit must be at least 1.');
+        return;
+      }
+      limits.deviceLimit = Math.floor(n);
+    }
+    if (userLimitOverride.trim() !== '') {
+      const n = Number(userLimitOverride);
+      if (!Number.isFinite(n) || n < 1) {
+        toast.warning('User limit must be at least 1.');
+        return;
+      }
+      limits.userLimit = Math.floor(n);
+    }
+
+    try {
+      await updateAccess.mutate(biz.id, {
+        capabilities,
+        limits,
+        note: overrideNote.trim() || undefined,
+      });
+      toast.success('Business access overrides saved');
+      business.reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update access overrides');
+    }
+  };
+
+  const handleResetOverrides = async () => {
+    if (!biz || !confirm('Reset all custom overrides so this business follows its assigned plan defaults?')) return;
+    try {
+      await updateAccess.mutate(biz.id, { capabilities: {}, limits: {}, note: '' });
+      toast.success('Access overrides cleared');
+      business.reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to reset access overrides');
+    }
+  };
 
   const handleSuspendBusiness = async () => {
     if (!biz || !confirm(`Suspend "${formatBusinessName(biz)}"? POS access will be blocked.`)) return;
@@ -425,6 +564,185 @@ export function BusinessDetails(): React.JSX.Element {
                 }
               />
             )}
+          </Panel>
+
+          <Panel
+            title="On-Demand Reports"
+            subtitle="Generated live when downloaded — nothing is stored in Firebase or the admin console"
+          >
+            <div style={{ padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <p className="muted" style={{ margin: 0, fontSize: '0.88rem' }}>
+                Export live inventory items, stock ledger entries, outlets, team members, or last 30 days sales records directly to your computer.
+              </p>
+              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="button button-primary"
+                  disabled={downloadingKey !== null}
+                  onClick={() => void handleDownloadReport('full', 'csv')}
+                >
+                  {downloadingKey === 'full-csv' ? 'Generating CSV…' : 'Download Full Business Report (CSV)'}
+                </button>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={downloadingKey !== null}
+                  onClick={() => void handleDownloadReport('full', 'json')}
+                >
+                  {downloadingKey === 'full-json' ? 'Generating JSON…' : 'Download Full Business Report (JSON)'}
+                </button>
+                <button
+                  type="button"
+                  className="button button-primary"
+                  disabled={downloadingKey !== null}
+                  onClick={() => void handleDownloadReport('sales30d', 'csv')}
+                >
+                  {downloadingKey === 'sales30d-csv' ? 'Generating CSV…' : 'Download Last 30 Days Sales (CSV)'}
+                </button>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={downloadingKey !== null}
+                  onClick={() => void handleDownloadReport('sales30d', 'json')}
+                >
+                  {downloadingKey === 'sales30d-json' ? 'Generating JSON…' : 'Download Last 30 Days Sales (JSON)'}
+                </button>
+              </div>
+            </div>
+          </Panel>
+
+          <Panel
+            title="Feature Access & Limit Overrides"
+            subtitle="Extend or restrict specific features regardless of the assigned plan allowances"
+          >
+            <CapabilityGate
+              capability="biz.edit"
+              fallback={<p className="muted">You need business edit permissions to configure access overrides.</p>}
+            >
+              <div style={{ padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                {featureItems.length > 0 ? (
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>FEATURE</th>
+                          <th>PLAN ALLOWANCE</th>
+                          <th>OVERRIDE</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {featureItems.map((feat) => {
+                          const planVal = assignedPlanCapabilities[feat.key];
+                          const mode = capOverrides[feat.key] ?? 'inherit';
+                          return (
+                            <tr key={feat.key}>
+                              <td>
+                                <strong>{feat.label}</strong>
+                                <div><small className="muted"><code>{feat.key}</code> · {feat.category}</small></div>
+                              </td>
+                              <td>
+                                {hasAssignedPlan ? (
+                                  <Badge
+                                    value={planVal ? 'ACTIVE' : 'DISABLED'}
+                                    label={planVal ? 'Allowed by plan' : 'Not in plan'}
+                                  />
+                                ) : (
+                                  <span className="muted">Trial / Unassigned</span>
+                                )}
+                              </td>
+                              <td>
+                                <select
+                                  aria-label={`Override ${feat.label}`}
+                                  value={mode}
+                                  onChange={(e) =>
+                                    setCapOverrides((prev) => ({
+                                      ...prev,
+                                      [feat.key]: e.target.value as 'inherit' | 'allow' | 'restrict',
+                                    }))
+                                  }
+                                >
+                                  <option value="inherit">Inherit from plan</option>
+                                  <option value="allow">Allow (Extend access)</option>
+                                  <option value="restrict">Restrict (Block access)</option>
+                                </select>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="muted">No entitlement catalog features loaded yet.</p>
+                )}
+
+                <div className="form-grid">
+                  <div className="form-field">
+                    <label htmlFor="override-biz-limit">Business limit override</label>
+                    <input
+                      id="override-biz-limit"
+                      type="number"
+                      min={1}
+                      placeholder="Inherit from plan"
+                      value={bizLimitOverride}
+                      onChange={(e) => setBizLimitOverride(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-field">
+                    <label htmlFor="override-device-limit">Device limit override</label>
+                    <input
+                      id="override-device-limit"
+                      type="number"
+                      min={1}
+                      placeholder="Inherit from plan"
+                      value={deviceLimitOverride}
+                      onChange={(e) => setDeviceLimitOverride(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-field">
+                    <label htmlFor="override-user-limit">User limit override</label>
+                    <input
+                      id="override-user-limit"
+                      type="number"
+                      min={1}
+                      placeholder="Inherit from plan"
+                      value={userLimitOverride}
+                      onChange={(e) => setUserLimitOverride(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="form-field">
+                  <label htmlFor="override-note">Override note (audit reason)</label>
+                  <input
+                    id="override-note"
+                    value={overrideNote}
+                    onChange={(e) => setOverrideNote(e.target.value)}
+                    placeholder="e.g., Extended multi-outlet report access for pilot store"
+                    maxLength={280}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    disabled={updateAccess.loading}
+                    onClick={() => void handleResetOverrides()}
+                  >
+                    Reset to plan defaults
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    disabled={updateAccess.loading}
+                    onClick={() => void handleSaveOverrides()}
+                  >
+                    {updateAccess.loading ? 'Saving…' : 'Save access overrides'}
+                  </button>
+                </div>
+              </div>
+            </CapabilityGate>
           </Panel>
         </div>
       ) : null}

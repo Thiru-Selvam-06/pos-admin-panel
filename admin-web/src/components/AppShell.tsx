@@ -15,7 +15,7 @@ const NAV: { id: PageId; label: string; icon: string }[] = [
   { id: 'activity', label: 'Activity', icon: '◷' },
   { id: 'admin-management', label: 'Admins', icon: '◑' },
   { id: 'plan-editor', label: 'Plans', icon: '◇' },
-  { id: 'tickets', label: 'Offline Tickets', icon: '🎫' },
+  { id: 'notifications', label: 'Notifications', icon: '🔔' },
 ];
 
 export function AppShell({
@@ -93,18 +93,18 @@ export function AppShell({
           ))}
         </nav>
         <div className="sidebar-bottom">
+          <div className="admin-mini" title={email || 'Admin access'}>
+            <div className="avatar">{(email || 'A').charAt(0).toUpperCase()}</div>
+            <div className="admin-copy">
+              <strong>{adminProfile?.role ? adminProfile.role.replace(/_/g, ' ') : 'Administrator'}</strong>
+              <span>{email || 'Admin access'}</span>
+            </div>
+          </div>
           <div className="support-card">
             <div className="support-icon">?</div>
             <div>
               <strong>Need a hand?</strong>
-              <span>Ask your project owner about the admin claim</span>
-            </div>
-          </div>
-          <div className="admin-mini">
-            <div className="avatar">{(email || 'A').charAt(0).toUpperCase()}</div>
-            <div className="admin-copy">
-              <strong>Administrator</strong>
-              <span>{email || 'Admin access'}</span>
+              <span>Contact project owner</span>
             </div>
           </div>
         </div>

@@ -47,6 +47,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // User-wide admin broadcast notifications (popup announcements): signed-in users can read, admin writes via Cloud Functions
+    match /userBroadcastNotifications/{notificationId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
     // Server-computed SHA-256 phone index - completely blocked (server-only)
     // Phone hashing MUST remain server-side for security
     match /subscriptionPhoneIndex/{phoneHash} {
@@ -639,6 +645,10 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'updatedAt']);
 
         allow delete: if isSignedIn() && isValidId(userId) && docId == 'contact' && request.auth.uid == userId;
+      }
+
+      match /dismissedNotifications/{notificationId} {
+        allow read, write: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
       }
 
       match /businessMemberships/{businessId} {

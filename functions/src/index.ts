@@ -23,6 +23,7 @@ import ticketsRouter from './routes/tickets';
 import configRouter from './routes/config';
 import migrationsRouter from './routes/migrations';
 import notificationsRouter from './routes/notifications';
+import broadcastsRouter from './routes/broadcasts';
 
 const app = express();
 
@@ -203,6 +204,7 @@ app.use('/pos', authenticate, rateLimit({ keyPrefix: 'tickets', maxRequests: 30 
 app.use('/config', authenticate, rateLimit({ keyPrefix: 'config', maxRequests: 20 }), configRouter);
 app.use('/migrations', authenticate, rateLimit({ keyPrefix: 'migrations', maxRequests: 15 }), migrationsRouter);
 app.use('/notifications', authenticate, rateLimit({ keyPrefix: 'notifications', maxRequests: 60 }), notificationsRouter);
+app.use('/broadcasts', authenticate, rateLimit({ keyPrefix: 'broadcasts', maxRequests: 30 }), broadcastsRouter);
 
 // 404 handler
 app.use((_req, res) => {

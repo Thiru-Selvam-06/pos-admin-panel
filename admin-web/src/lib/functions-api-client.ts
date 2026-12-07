@@ -5,9 +5,11 @@ import type {
   AdminProfile,
   AssignSubscriptionPayload,
   AuditLogsResponse,
+  BroadcastNotification,
   Business,
   ChangeSubscriptionPlanPayload,
   CreateAccountPayload,
+  CreateBroadcastPayload,
   CreateBusinessPayload,
   DynamicPlan,
   EntitlementCatalog,
@@ -24,6 +26,7 @@ import type {
   Subscription,
   TransferBusinessPayload,
   UpdateAccountPayload,
+  UpdateBusinessAccessPayload,
   UpdateBusinessPayload,
 } from '../types/api';
 
@@ -519,5 +522,68 @@ export const functionsApiClient = {
 
   markAllNotificationsRead(): Promise<{ updated: number }> {
     return apiPost<{ updated: number }>('/notifications/read-all', {});
+  },
+
+  // Business Access Overrides
+  updateBusinessAccess(id: string, data: UpdateBusinessAccessPayload): Promise<Business> {
+    return apiPatch<Business>(`/businesses/${encodeURIComponent(id)}/access`, data);
+  },
+
+  // On-Demand Ephemeral Business Reports
+  async downloadBusinessReport(
+    businessId: string,
+    type: 'full' | 'sales30d' = 'full',
+    format: 'csv' | 'json' = 'csv',
+  ): Promise<{ filename: string; contentType: string; blob: Blob }> {
+    const token = await getAuthToken();
+    const qs = buildQuery({ type, format });
+    const response = await fetch(
+      `${API_BASE_URL}/businesses/${encodeURIComponent(businessId)}/report${qs}`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      },
+    );
+
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null) as {
+        error?: string;
+        message?: string;
+      } | null;
+      const serverMessage = payload?.error || payload?.message;
+      if (response.status === 401 && unauthorizedHandler) {
+        unauthorizedHandler();
+      }
+      throw new ApiHttpError(
+        response.status,
+        formatHttpError(response.status, serverMessage),
+        serverMessage,
+      );
+    }
+
+    const disposition = response.headers.get('content-disposition') ?? '';
+    const match = /filename="?([^"]+)"?/i.exec(disposition);
+    const filename =
+      match?.[1] || `report-${businessId}-${type}.${format}`;
+    const contentType = response.headers.get('content-type') || 'application/octet-stream';
+    const blob = await response.blob();
+    return { filename, contentType, blob };
+  },
+
+  // User-Wide Broadcast Notifications
+  listBroadcasts(limit = 50): Promise<{ broadcasts: BroadcastNotification[] }> {
+    return apiGet<{ broadcasts: BroadcastNotification[] }>(
+      `/broadcasts${buildQuery({ limit })}`,
+    );
+  },
+
+  createBroadcast(data: CreateBroadcastPayload): Promise<BroadcastNotification> {
+    return apiPost<BroadcastNotification>('/broadcasts', data);
+  },
+
+  deleteBroadcast(id: string): Promise<void> {
+    return apiDelete<void>(`/broadcasts/${encodeURIComponent(id)}`);
   },
 };

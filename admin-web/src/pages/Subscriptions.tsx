@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   useBusinesses,
   useCreatePlan,
@@ -36,7 +36,33 @@ const PAGE_SIZE = 50;
 
 export function Subscriptions(): React.JSX.Element {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<StatusTab>('ALL');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialStatus = searchParams.get('status')?.toUpperCase() as StatusTab | undefined;
+  const validInitial = initialStatus && STATUS_TABS.includes(initialStatus) ? initialStatus : 'ALL';
+  const [activeTab, setActiveTab] = useState<StatusTab>(validInitial);
+
+  useEffect(() => {
+    const paramStatus = searchParams.get('status')?.toUpperCase() as StatusTab | undefined;
+    const nextTab = paramStatus && STATUS_TABS.includes(paramStatus) ? paramStatus : 'ALL';
+    setActiveTab((prev) => {
+      if (prev !== nextTab) {
+        setPageIndex(0);
+        setCursorStack([undefined]);
+      }
+      return nextTab;
+    });
+  }, [searchParams]);
+
+  const selectTab = (tab: StatusTab) => {
+    setActiveTab(tab);
+    setPageIndex(0);
+    setCursorStack([undefined]);
+    if (tab === 'ALL') {
+      setSearchParams({}, { replace: true });
+    } else {
+      setSearchParams({ status: tab }, { replace: true });
+    }
+  };
   const [cursorStack, setCursorStack] = useState<(string | undefined)[]>([undefined]);
   const [pageIndex, setPageIndex] = useState(0);
   const [adding, setAdding] = useState(false);
@@ -586,7 +612,7 @@ export function Subscriptions(): React.JSX.Element {
       ) : null}
 
       <div className="metric-grid compact-metrics">
-        <article className="metric-card">
+        <article className="metric-card" style={{ cursor: 'pointer' }} onClick={() => selectTab('PAID')}>
           <div className="metric-top">
             <span>Paid (Active)</span>
             <span className="metric-icon green">✓</span>
@@ -594,7 +620,7 @@ export function Subscriptions(): React.JSX.Element {
           <div className="metric-value">{subscriptions.loading ? '—' : paidCount}</div>
           <div className="metric-foot"><span className="muted">Active paid plans</span></div>
         </article>
-        <article className="metric-card">
+        <article className="metric-card" style={{ cursor: 'pointer' }} onClick={() => selectTab('TRIAL')}>
           <div className="metric-top">
             <span>Trial</span>
             <span className="metric-icon blue">◷</span>
@@ -602,15 +628,15 @@ export function Subscriptions(): React.JSX.Element {
           <div className="metric-value">{subscriptions.loading ? '—' : trialCount}</div>
           <div className="metric-foot"><span className="muted">Trial active</span></div>
         </article>
-        <article className="metric-card">
+        <article className="metric-card" style={{ cursor: 'pointer' }} onClick={() => selectTab('EXPIRING')}>
           <div className="metric-top">
             <span>Expiring soon</span>
             <span className="metric-icon amber">⌛</span>
           </div>
           <div className="metric-value">{subscriptions.loading ? '—' : expiringCount}</div>
-          <div className="metric-foot"><span className="muted">Within 7 days</span></div>
+          <div className="metric-foot"><span className="muted">Within 3 days</span></div>
         </article>
-        <article className="metric-card">
+        <article className="metric-card" style={{ cursor: 'pointer' }} onClick={() => selectTab('FROZEN')}>
           <div className="metric-top">
             <span>Frozen</span>
             <span className="metric-icon purple">◎</span>
@@ -629,11 +655,7 @@ export function Subscriptions(): React.JSX.Element {
                 role="tab"
                 aria-selected={activeTab === tab}
                 className={`filter-tab ${activeTab === tab ? 'active' : ''}`}
-                onClick={() => {
-                  setActiveTab(tab);
-                  setPageIndex(0);
-                  setCursorStack([undefined]);
-                }}
+                onClick={() => selectTab(tab)}
               >
                 {tab}
               </button>

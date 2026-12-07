@@ -16,6 +16,28 @@ export interface AdminProfile {
 
 export type BusinessStatus = 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
 
+export interface BusinessAccessOverrides {
+  capabilities?: Record<string, boolean>;
+  limits?: {
+    businessLimit?: number;
+    deviceLimit?: number;
+    userLimit?: number;
+  };
+  note?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface UpdateBusinessAccessPayload {
+  capabilities?: Record<string, boolean>;
+  limits?: {
+    businessLimit?: number;
+    deviceLimit?: number;
+    userLimit?: number;
+  };
+  note?: string;
+}
+
 export interface Business {
   id: string;
   name: string;
@@ -26,6 +48,7 @@ export interface Business {
   ownerUid?: string;
   accountId?: string;
   planTier?: string;
+  accessOverrides?: BusinessAccessOverrides;
   lastClientSync?: {
     at: string;
     uid: string;
@@ -295,4 +318,36 @@ export interface AdminNotification {
   actorEmail: string;
   createdAt: string;
   metadata?: Record<string, unknown>;
+}
+
+export type BroadcastPriority = 'INFO' | 'WARNING' | 'URGENT';
+export type BroadcastAudience = 'ALL' | 'TRIAL' | 'PAID';
+export type BroadcastSendMode = 'IMMEDIATE' | 'SCHEDULED';
+export type BroadcastStatus = 'SENT' | 'SCHEDULED' | 'CANCELLED';
+
+export interface BroadcastNotification {
+  id: string;
+  title: string;
+  message: string;
+  priority: BroadcastPriority;
+  targetAudience: BroadcastAudience;
+  sendMode: BroadcastSendMode;
+  scheduledFor: string;
+  expiresAt?: string;
+  showAsPopup: boolean;
+  status: BroadcastStatus;
+  createdAt: string;
+  createdByUid: string;
+  createdByEmail: string;
+}
+
+export interface CreateBroadcastPayload {
+  title: string;
+  message: string;
+  priority: BroadcastPriority;
+  targetAudience: BroadcastAudience;
+  sendMode: BroadcastSendMode;
+  scheduledFor?: string;
+  expiresAt?: string;
+  showAsPopup?: boolean;
 }

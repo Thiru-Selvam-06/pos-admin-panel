@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { AuthenticatedRequest } from '../types';
 import { requireCapability } from '../middleware/auth';
 import * as businessService from '../lib/business-service';
+import { generateBusinessReport, ReportFormat, ReportType } from '../lib/report-service';
 
 const router = Router();
 
@@ -204,6 +205,53 @@ router.post('/:id/transfer', requireCapability('biz.transfer'), async (req: Auth
       success: false, 
       error: error instanceof Error ? error.message : 'Failed to transfer business' 
     });
+  }
+});
+
+/**
+ * PATCH /businesses/:id/access
+ * Extend or restrict per-business capabilities & limits on top of plan allowances
+ */
+router.patch('/:id/access', requireCapability('biz.edit'), async (req: AuthenticatedRequest, res) => {
+  try {
+    if (!req.admin || !req.adminUid) {
+      res.status(401).json({ success: false, error: 'Not authenticated' });
+      return;
+    }
+    const updated = await businessService.updateBusinessAccessOverrides(
+      req.params.id,
+      req.body || {},
+      req.adminUid,
+      req.admin.email,
+    );
+    res.json({ success: true, data: updated });
+  } catch (error) {
+    console.error('Update access overrides error:', error);
+    const msg = error instanceof Error ? error.message : 'Failed to update business access overrides';
+    res.status(msg === 'Business not found' ? 404 : 400).json({ success: false, error: msg });
+  }
+});
+
+/**
+ * GET /businesses/:id/report?type=full|sales30d&format=csv|json
+ * Generate an on-demand ephemeral report (inventory + 30d sales) without storing it in Firebase
+ */
+router.get('/:id/report', requireCapability('biz.read'), async (req: AuthenticatedRequest, res) => {
+  try {
+    const rawType = String(req.query.type || 'full').toLowerCase();
+    const rawFormat = String(req.query.format || 'csv').toLowerCase();
+    const type: ReportType = rawType === 'sales30d' ? 'sales30d' : 'full';
+    const format: ReportFormat = rawFormat === 'json' ? 'json' : 'csv';
+
+    const report = await generateBusinessReport(req.params.id, type, format);
+    res.setHeader('Content-Type', report.contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${report.filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).send(report.content);
+  } catch (error) {
+    console.error('Generate business report error:', error);
+    const msg = error instanceof Error ? error.message : 'Failed to generate business report';
+    res.status(msg === 'Business not found' ? 404 : 500).json({ success: false, error: msg });
   }
 });
 

@@ -88,9 +88,9 @@ export function computeStatus(sub: SubscriptionDoc): SubscriptionStatus {
     return 'FROZEN';
   }
 
-  // If expiring within 7 days
+  // If expiring within the last 3 days (so 7-day weekly plans stay PAID for days 1-4)
   const daysUntilExpiry = (expiresAt - now) / (24 * 60 * 60 * 1000);
-  if (daysUntilExpiry <= 7) {
+  if (daysUntilExpiry <= 3) {
     return 'EXPIRING';
   }
 

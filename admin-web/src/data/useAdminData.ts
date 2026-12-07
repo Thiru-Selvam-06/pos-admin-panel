@@ -4,11 +4,13 @@ import {
   changeSubscriptionPlan,
   createAccount,
   createAdmin,
+  createBroadcast,
   createBusiness,
   createPlan,
   createPlanVersion,
   deleteAdmin,
   deleteAuditLogs,
+  deleteBroadcast,
   deletePlan,
   deprecatePlanVersion,
   disableAccount,
@@ -21,6 +23,7 @@ import {
   getSubscription,
   listAdmins,
   listAuditLogs,
+  listBroadcasts,
   listBusinesses,
   listPayments,
   listPlans,
@@ -39,6 +42,7 @@ import {
   updateAccount,
   updateAdmin,
   updateBusiness,
+  updateBusinessAccess,
   updateEntitlementCatalog,
   updatePlan,
   updatePlanVersion,
@@ -46,9 +50,11 @@ import {
   type AdminDoc,
   type AssignSubscriptionPayload,
   type AuditLogsResponse,
+  type BroadcastNotification,
   type Business,
   type ChangeSubscriptionPlanPayload,
   type CreateAccountPayload,
+  type CreateBroadcastPayload,
   type CreateBusinessPayload,
   type DynamicPlan,
   type EntitlementCatalog,
@@ -63,6 +69,7 @@ import {
   type Subscription,
   type TransferBusinessPayload,
   type UpdateAccountPayload,
+  type UpdateBusinessAccessPayload,
   type UpdateBusinessPayload,
 } from '../lib/api-client';
 
@@ -942,6 +949,76 @@ export function useDeleteAuditLogs() {
       return await deleteAuditLogs(before, limit);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to delete audit logs';
+      setError(msg);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  return { mutate, loading, error };
+}
+
+
+// ==================== Business Access Overrides & Broadcasts ====================
+
+export function useUpdateBusinessAccess() {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const mutate = useCallback(async (businessId: string, payload: UpdateBusinessAccessPayload) => {
+    setLoading(true);
+    setError(null);
+    try {
+      return await updateBusinessAccess(businessId, payload);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to update business access overrides';
+      setError(msg);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  return { mutate, loading, error };
+}
+
+export function useBroadcasts(limit = 50, enabled = true): ApiCallState<{ broadcasts: BroadcastNotification[] }> {
+  return useApiCall(() => listBroadcasts(limit), enabled, [limit]);
+}
+
+export function useCreateBroadcast() {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const mutate = useCallback(async (payload: CreateBroadcastPayload) => {
+    setLoading(true);
+    setError(null);
+    try {
+      return await createBroadcast(payload);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to create notification';
+      setError(msg);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  return { mutate, loading, error };
+}
+
+export function useDeleteBroadcast() {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const mutate = useCallback(async (id: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      await deleteBroadcast(id);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to delete notification';
       setError(msg);
       throw err;
     } finally {

@@ -26,6 +26,34 @@ export interface AuthenticatedRequest extends Request {
 // Business
 // ============================================================================
 
+export interface BusinessAccessOverrides {
+  capabilities?: Record<string, boolean>;
+  limits?: {
+    businessLimit?: number;
+    deviceLimit?: number;
+    userLimit?: number;
+  };
+  note?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface BroadcastNotificationDoc {
+  id: string;
+  title: string;
+  message: string;
+  priority: 'INFO' | 'WARNING' | 'URGENT';
+  targetAudience: 'ALL' | 'TRIAL' | 'PAID';
+  sendMode: 'IMMEDIATE' | 'SCHEDULED';
+  scheduledFor: string;
+  expiresAt?: string | null;
+  showAsPopup: boolean;
+  status: 'SENT' | 'SCHEDULED' | 'CANCELLED';
+  createdAt: string;
+  createdByUid: string;
+  createdByEmail: string;
+}
+
 export interface BusinessDoc {
   id: string;
   name: string;
@@ -36,6 +64,7 @@ export interface BusinessDoc {
   ownerUid?: string;
   accountId?: string;
   planTier?: string;
+  accessOverrides?: BusinessAccessOverrides;
   lastClientSync?: {
     at: string;
     uid: string;

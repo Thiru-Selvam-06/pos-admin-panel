@@ -22,7 +22,9 @@ This document is the single source of truth for connecting the **Android POS use
 | **Trial → Paid / Trial with Plan** | Moves unassigned business (`isUnassignedTrial = true`, `planTier = "FREE"`) to named plan (`planName`) | Update top plan badge in Android settings/header from **Free Trial** to `planName` (`TRIAL` / `PAID`). |
 | **Rollout Plan Version** | Updates `subscriptions/{businessId}.planVersion` across active customers | Detect `planVersion` mismatch vs cached ticket → refresh `/client/entitlements` & `POST /client/ack`. |
 | **Suspend / Resume Subscription** | Updates `subscriptions/{businessId}.expiresAt` (`FROZEN` or extended `PAID`) | If `FROZEN`: switch app to **Read-Only** (block new sales/inventory edits; allow upload of queued pre-expiry records). On resume: restore full billing. |
-| **Extend / Renew Subscription** | Extends `subscriptions/{businessId}.expiresAt` | Refresh entitlement + ticket and clear expiry warning banner. |
+| **Extend / Renew Subscription** | Extends `subscriptions/{businessId}.expiresAt` (note: `EXPIRING` warning triggers only within the last **3 days** before expiry, so 7-day weekly plans stay `PAID` on days 1–4) | Refresh entitlement + ticket and clear expiry warning banner. |
+| **Per-Business Access Override** | Writes `businesses/{businessId}.accessOverrides` (`capabilities`, `limits`) merged over plan defaults by `/client/entitlements` & `/client/ticket` | Refresh `/client/entitlements` when `businesses/{businessId}` updates so extended or restricted capabilities take effect immediately. |
+| **User-Wide Broadcast Notification** | Writes `userBroadcastNotifications/{id}` (immediate or scheduled delivery for `ALL` / `TRIAL` / `PAID` audiences) | Poll `GET /client/notifications?businessId=...` or watch `userBroadcastNotifications`; show popup when `showAsPopup = true` and call `POST /client/notifications/{id}/dismiss` when user dismisses it. |
 | **Suspend / Resume Business** | Sets `businesses/{businessId}.status` to `SUSPENDED` or `ACTIVE` | If `SUSPENDED` / `ARCHIVED`: immediately lock POS workspace (`accessMode = BLOCKED`), show admin-suspension screen, stop writes. |
 | **Disable / Update POS Account** | Sets `accounts/{accountId}.status = "DISABLED"` and revokes/disables Firebase Auth user (`disabled: true`) | Force token refresh or `/client/entitlements` returns `403`; sign the user out cleanly and show "Account disabled by administrator". |
 | **Transfer Business Ownership** | Updates `businesses/{businessId}.ownerEmail` / clears old `ownerUid` | Check `businesses/{businessId}/members/{uid}` + `ownerUserId`; revoked users immediately lose access. |
@@ -87,6 +89,13 @@ Body:
 ```
 Writes `businesses/{businessId}.lastClientSync` so the **Business Details** screen in the Admin Panel displays the device's latest sync timestamp, app version, plan ID, and acknowledged state.
 
+### F. `GET /client/notifications?businessId=<businessId>` *(Auth Required — Active User Popups)*
+Returns active broadcast notifications where `status != 'CANCELLED'`, `scheduledFor <= now`, not yet expired (`expiresAt`), matching the business subscription audience (`ALL`, `TRIAL`, or `PAID`), and not dismissed by this user (`users/{uid}/dismissedNotifications`).
+Response `data`: `{ notifications: [{ id, title, message, priority, targetAudience, sendMode, scheduledFor, expiresAt, showAsPopup, createdAt }] }`
+
+### G. `POST /client/notifications/{notificationId}/dismiss` *(Auth Required)*
+Marks `notificationId` dismissed for the authenticated Firebase Auth user so the popup does not appear again on subsequent syncs.
+
 ---
 
 ## 3. Real-Time Firestore Listeners (Instant Admin Reflection)
@@ -131,7 +140,7 @@ Attach these three Firestore `addSnapshotListener` streams as soon as the user o
 
 ## 5. Included Kotlin Kit Files (`apps/android-kit`)
 
-- `sync/AdminPanelConnector.kt` — `AdminPanelRoutes`, HTTP methods (`/pos/jwks`, `/client/me`, `/client/entitlements`, `/client/ticket`, `/client/ack`), and `AdminPanelConnector.evaluateAccess(...)` / `hasCapability(...)`.
+- `sync/AdminPanelConnector.kt` — `AdminPanelRoutes`, HTTP methods (`/pos/jwks`, `/client/me`, `/client/entitlements`, `/client/ticket`, `/client/ack`, `/client/notifications`, `/client/notifications/{id}/dismiss`), and `AdminPanelConnector.evaluateAccess(...)` / `hasCapability(...)`.
 - `ticket/TicketVerifier.kt` — Offline `ES256` P-256 JWT verifier (`fromJwks(...)`, replay nonce protection).
 - `state/StateEnforcer.kt` — `TRIAL` / `PAID` / `EXPIRING` / `FROZEN` enforcement.
 - `clock/ClockDefense.kt` — Clock rollback detection.

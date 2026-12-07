@@ -57,7 +57,13 @@ describe('Functions Core Security & Logic', () => {
       expect(status).to.equal('FROZEN');
     });
 
-    it('returns EXPIRING when expiring within 7 days', () => {
+    it('returns EXPIRING only within last 3 days, keeping 7-day weekly plans PAID initially', () => {
+      const weeklyStartStatus = computeStatus({
+        ...baseSub,
+        expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+      });
+      expect(weeklyStartStatus).to.equal('PAID');
+
       const status = computeStatus({
         ...baseSub,
         expiresAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),

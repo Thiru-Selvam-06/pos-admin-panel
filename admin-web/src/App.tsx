@@ -42,7 +42,7 @@ const Activity = lazyWithRetry(() => import('./pages/Activity').then(m => ({ def
 const AdminManagement = lazyWithRetry(() => import('./pages/AdminManagement').then(m => ({ default: m.AdminManagement })));
 const PlanEditor = lazyWithRetry(() => import('./pages/PlanEditor').then(m => ({ default: m.PlanEditor })));
 const AuditLogs = lazyWithRetry(() => import('./pages/AuditLogs').then(m => ({ default: m.AuditLogs })));
-const Tickets = lazyWithRetry(() => import('./pages/Tickets').then(m => ({ default: m.Tickets })));
+const BroadcastNotifications = lazyWithRetry(() => import('./pages/BroadcastNotifications').then(m => ({ default: m.BroadcastNotifications })));
 
 function resolvePageId(pathname: string): PageId {
   if (pathname === '/' || pathname === '/dashboard') return 'dashboard';
@@ -54,7 +54,7 @@ function resolvePageId(pathname: string): PageId {
   if (pathname.startsWith('/activity')) return 'activity';
   if (pathname.startsWith('/admin-management')) return 'admin-management';
   if (pathname.startsWith('/plan-editor')) return 'plan-editor';
-  if (pathname.startsWith('/tickets')) return 'tickets';
+  if (pathname.startsWith('/notifications')) return 'notifications';
   return 'dashboard';
 }
 
@@ -154,7 +154,7 @@ export function App(): React.JSX.Element {
             <Route path="activity" element={<Suspense fallback={<RouteLoadingFallback />}><Activity /></Suspense>} />
             <Route path="admin-management" element={<Suspense fallback={<RouteLoadingFallback />}><AdminManagement /></Suspense>} />
             <Route path="plan-editor" element={<Suspense fallback={<RouteLoadingFallback />}><PlanEditor /></Suspense>} />
-            <Route path="tickets" element={<Suspense fallback={<RouteLoadingFallback />}><Tickets /></Suspense>} />
+            <Route path="notifications" element={<Suspense fallback={<RouteLoadingFallback />}><BroadcastNotifications /></Suspense>} />
           </Route>
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

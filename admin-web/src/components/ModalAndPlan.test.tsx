@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../auth/AuthProvider', () => ({
@@ -47,8 +47,25 @@ vi.mock('../lib/api-client', () => ({
   listAuditLogs: vi.fn().mockResolvedValue({ logs: [], hasMore: false }),
   listAdmins: vi.fn().mockResolvedValue({ admins: [] }),
   listPlans: vi.fn().mockResolvedValue({ plans: [] }),
-  getEntitlementCatalog: vi.fn().mockResolvedValue({ version: '1.0.0', groups: [] }),
+  getEntitlementCatalog: vi.fn().mockResolvedValue({
+    version: '1.0.0',
+    groups: [
+      {
+        id: 'analytics',
+        label: 'Analytics',
+        capabilities: [{ key: 'pos.reports', label: 'Reports', type: 'boolean', defaultValue: false }],
+      },
+    ],
+  }),
   listNotifications: vi.fn().mockResolvedValue({ notifications: [], unreadCount: 0 }),
+  listBroadcasts: vi.fn().mockResolvedValue({ broadcasts: [] }),
+  createBroadcast: vi.fn(),
+  deleteBroadcast: vi.fn(),
+  getBusiness: vi.fn().mockResolvedValue(null),
+  getAccount: vi.fn().mockResolvedValue(null),
+  getSubscription: vi.fn().mockResolvedValue(null),
+  updateBusinessAccess: vi.fn(),
+  downloadBusinessReport: vi.fn(),
   createBusiness: vi.fn(),
   assignSubscription: vi.fn(),
   createAdmin: vi.fn(),
@@ -60,10 +77,14 @@ vi.mock('../lib/api-client', () => ({
 }));
 
 import { ToastProvider } from './Toast';
+import { AppShell } from './AppShell';
 import { Businesses } from '../pages/Businesses';
 import { Subscriptions } from '../pages/Subscriptions';
 import { AdminManagement } from '../pages/AdminManagement';
 import { PlanEditor } from '../pages/PlanEditor';
+import { BroadcastNotifications } from '../pages/BroadcastNotifications';
+import { Dashboard } from '../pages/Dashboard';
+import { BusinessDetails } from '../pages/BusinessDetails';
 
 function renderWithProviders(node: React.ReactElement) {
   return render(
@@ -188,5 +209,101 @@ describe('Admin action buttons and visible modals', () => {
     await screen.findByText('Pro Plan');
     expect(screen.getByText('PRO')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+  });
+
+  it('replaces Offline Tickets with Notifications in AppShell navigation', () => {
+    renderWithProviders(
+      <AppShell page="dashboard" onNavigate={vi.fn()} email="admin@markos.test" onSignOut={vi.fn()}>
+        <div>Body</div>
+      </AppShell>,
+    );
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+    expect(within(nav).getByRole('button', { name: /Notifications/i })).toBeInTheDocument();
+    expect(within(nav).queryByRole('button', { name: /Offline Tickets/i })).not.toBeInTheDocument();
+  });
+
+  it('renders BroadcastNotifications with immediate & scheduled options', async () => {
+    renderWithProviders(<BroadcastNotifications />);
+    expect(screen.getByRole('heading', { name: 'Notifications' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Send notification now/i })).toBeInTheDocument();
+    const deliverySelect = screen.getByLabelText('Delivery schedule');
+    fireEvent.change(deliverySelect, { target: { value: 'SCHEDULED' } });
+    expect(screen.getByLabelText(/Scheduled date/i)).toBeInTheDocument();
+  });
+
+  it('pre-selects TRIAL tab when Subscriptions is opened with ?status=TRIAL', async () => {
+    render(
+      <MemoryRouter initialEntries={['/subscriptions?status=TRIAL']}>
+        <ToastProvider>
+          <Subscriptions />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    const trialTab = await screen.findByRole('tab', { name: 'TRIAL' });
+    expect(trialTab).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('shows clickable trial filter link and New Businesses panel tab on Dashboard', async () => {
+    const api = await import('../lib/api-client');
+    vi.mocked(api.listBusinesses).mockResolvedValueOnce({
+      items: [
+        {
+          id: 'biz_new_1',
+          name: 'Thiru Mart',
+          ownerEmail: 'thiru@example.com',
+          status: 'ACTIVE',
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          createdBy: 'pos',
+        },
+      ],
+      hasMore: false,
+    });
+    vi.mocked(api.listSubscriptions).mockResolvedValueOnce({
+      items: [
+        {
+          id: 'biz_new_1',
+          businessId: 'biz_new_1',
+          planId: 'FREE_TRIAL',
+          planVersion: 1,
+          startsAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+          status: 'TRIAL',
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          createdBy: 'pos',
+        },
+      ],
+      hasMore: false,
+    });
+    renderWithProviders(<Dashboard />);
+    expect(await screen.findByText(/Thiru Mart/)).toBeInTheDocument();
+    expect(screen.getByTestId('dashboard-trial-link')).toHaveTextContent('1 trial');
+  });
+
+  it('renders On-Demand Reports & Feature Access Overrides on BusinessDetails', async () => {
+    const api = await import('../lib/api-client');
+    vi.mocked(api.getBusiness).mockResolvedValueOnce({
+      id: 'biz_detail_1',
+      name: 'Detail Store',
+      ownerEmail: 'owner@example.com',
+      status: 'ACTIVE',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      createdBy: 'admin_1',
+    });
+    render(
+      <MemoryRouter initialEntries={['/businesses/biz_detail_1']}>
+        <ToastProvider>
+          <Routes>
+            <Route path="/businesses/:id" element={<BusinessDetails />} />
+          </Routes>
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('On-Demand Reports')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Download Full Business Report \(CSV\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Download Last 30 Days Sales \(CSV\)/i })).toBeInTheDocument();
+    expect(screen.getByText('Feature Access & Limit Overrides')).toBeInTheDocument();
   });
 });

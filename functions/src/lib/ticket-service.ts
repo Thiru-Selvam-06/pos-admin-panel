@@ -194,6 +194,23 @@ export async function buildSignedTicketForBusiness(
       ? Math.max(nowMs, Math.min(subExpiryMs, maxAllowedMs))
       : maxAllowedMs;
 
+  // Apply per-business admin access overrides (extend or restrict features/limits)
+  const overrides = bizData?.accessOverrides;
+  if (overrides && !isBusinessBlocked && state !== 'FROZEN') {
+    if (overrides.capabilities && typeof overrides.capabilities === 'object') {
+      capabilities = {
+        ...capabilities,
+        ...overrides.capabilities,
+      };
+    }
+    if (overrides.limits && typeof overrides.limits === 'object') {
+      limits = {
+        ...limits,
+        ...overrides.limits,
+      };
+    }
+  }
+
   const { kid } = getTicketSigningConfig();
   const issuedAt = new Date(nowMs).toISOString();
   const validUntil = new Date(validUntilMs).toISOString();

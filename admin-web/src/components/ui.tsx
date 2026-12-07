@@ -2,16 +2,21 @@ import { useState, type ReactNode } from 'react';
 
 type Tone = 'purple' | 'blue' | 'green' | 'amber';
 
-export function MetricCard({ label, value, hint, tone = 'purple', tag, trend }: {
+export function MetricCard({ label, value, hint, tone = 'purple', tag, trend, onClick }: {
   label: string;
   value: string;
-  hint: string;
+  hint: ReactNode;
   tone?: Tone;
   tag?: string;
   trend?: string;
+  onClick?: () => void;
 }): React.JSX.Element {
   return (
-    <article className="metric-card">
+    <article
+      className="metric-card"
+      onClick={onClick}
+      style={onClick ? { cursor: 'pointer' } : undefined}
+    >
       <div className="metric-top"><span>{label}</span><span className={`metric-icon ${tone}`}>◈</span></div>
       <div className="metric-value">{value}</div>
       <div className="metric-foot">

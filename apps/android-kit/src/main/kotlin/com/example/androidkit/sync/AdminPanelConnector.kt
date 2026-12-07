@@ -27,6 +27,7 @@ object AdminPanelRoutes {
     const val CLIENT_ENTITLEMENTS = "/client/entitlements"
     const val CLIENT_TICKET = "/client/ticket"
     const val CLIENT_ACK = "/client/ack"
+    const val CLIENT_NOTIFICATIONS = "/client/notifications"
 }
 
 enum class AdminBusinessStatus {
@@ -139,6 +140,25 @@ class AdminPanelConnector(
         }
         sb.append('}')
         return request("POST", "$normalizedBase${AdminPanelRoutes.CLIENT_ACK}", idToken = idToken, jsonBody = sb.toString())
+    }
+
+    /**
+     * Fetches active (immediate or already-due scheduled) admin broadcast popups/banners
+     * not yet dismissed by this Firebase Auth user.
+     */
+    fun fetchActiveBroadcastsJson(idToken: String, businessId: String? = null): HttpResponsePayload {
+        val qs = if (businessId.isNullOrBlank()) "" else "?businessId=${encodeParam(businessId)}"
+        return request("GET", "$normalizedBase${AdminPanelRoutes.CLIENT_NOTIFICATIONS}$qs", idToken = idToken, jsonBody = null)
+    }
+
+    /** Marks a broadcast popup notification as dismissed for the signed-in user. */
+    fun dismissBroadcastJson(idToken: String, notificationId: String): HttpResponsePayload {
+        return request(
+            "POST",
+            "$normalizedBase${AdminPanelRoutes.CLIENT_NOTIFICATIONS}/${encodeParam(notificationId)}/dismiss",
+            idToken = idToken,
+            jsonBody = "{}"
+        )
     }
 
     companion object {

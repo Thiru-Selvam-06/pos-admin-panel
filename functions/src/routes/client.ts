@@ -5,6 +5,10 @@ import { toIsoString } from '../lib/business-service';
 import { getSubscription } from '../lib/subscription-service';
 import { buildSignedTicketForBusiness } from '../lib/ticket-service';
 import { getPlan } from '../lib/plan-service';
+import {
+  dismissBroadcastForUser,
+  listActiveBroadcastsForUser,
+} from '../lib/broadcast-service';
 
 const router = Router();
 
@@ -218,6 +222,7 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
           visibility: planDoc?.visibility || 'PUBLIC',
           capabilities: signedTicket.capabilities,
           limits: signedTicket.limits,
+          hasCustomOverrides: Boolean(biz.accessOverrides),
         },
         enforcement: {
           accessMode,
@@ -337,6 +342,62 @@ router.post('/ack', async (req: PosUserRequest, res) => {
     res.status(500).json({
       success: false,
       error: error instanceof Error ? error.message : 'Failed to acknowledge admin state',
+    });
+  }
+});
+
+/**
+ * GET /client/notifications?businessId=...
+ * Fetch active admin broadcast popup notifications (immediate or scheduled & due)
+ */
+router.get('/notifications', async (req: PosUserRequest, res) => {
+  try {
+    const uid = req.userUid!;
+    const businessId = String(req.query.businessId || '').trim();
+    let subStatus: 'TRIAL' | 'PAID' | 'EXPIRING' | 'FROZEN' | undefined;
+    if (businessId) {
+      const sub = await getSubscription(businessId);
+      subStatus = sub?.status;
+    }
+    const notifications = await listActiveBroadcastsForUser({
+      uid,
+      subscriptionStatus: subStatus,
+    });
+    res.json({
+      success: true,
+      data: {
+        notifications,
+        serverTime: new Date().toISOString(),
+      },
+    });
+  } catch (error) {
+    console.error('Client /notifications error:', error);
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to load user notifications',
+    });
+  }
+});
+
+/**
+ * POST /client/notifications/:id/dismiss
+ * Dismiss a popup broadcast notification for the current user
+ */
+router.post('/notifications/:id/dismiss', async (req: PosUserRequest, res) => {
+  try {
+    const uid = req.userUid!;
+    const id = String(req.params.id || '').trim();
+    if (!id) {
+      res.status(400).json({ success: false, error: 'Notification ID is required' });
+      return;
+    }
+    await dismissBroadcastForUser(uid, id);
+    res.json({ success: true, data: { dismissed: true, id } });
+  } catch (error) {
+    console.error('Client /notifications/dismiss error:', error);
+    res.status(500).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to dismiss notification',
     });
   }
 });

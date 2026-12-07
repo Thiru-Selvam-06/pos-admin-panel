@@ -1,13 +1,15 @@
-import { 
-  BusinessDoc, 
-  CreateBusinessPayload, 
+import {
+  BusinessAccessOverrides,
+  BusinessDoc,
+  CreateBusinessPayload,
   UpdateBusinessPayload,
   TransferBusinessPayload,
   ListResponse,
   PaginationParams,
-  FilterParams 
+  FilterParams,
 } from '../types';
 import { writeAuditLog } from './audit-service';
+import { createAdminNotification } from './notification-service';
 import { auth, db } from './firebase-admin';
 
 export function toIsoString(value: any, fallbackMs?: any): string {
@@ -434,4 +436,82 @@ export async function transferBusiness(
   });
 
   return after as BusinessDoc;
+}
+
+/**
+ * Extend or restrict feature capabilities & operational limits per business on top of its plan.
+ */
+export async function updateBusinessAccessOverrides(
+  businessId: string,
+  payload: BusinessAccessOverrides,
+  adminUid: string,
+  adminEmail: string,
+): Promise<BusinessDoc> {
+  const businessRef = db.collection('businesses').doc(businessId);
+  const doc = await businessRef.get();
+  if (!doc.exists) {
+    throw new Error('Business not found');
+  }
+
+  const raw = doc.data() as any;
+  const beforeOverrides = raw?.accessOverrides || null;
+  const now = new Date().toISOString();
+
+  const sanitizedCaps: Record<string, boolean> = {};
+  if (payload.capabilities && typeof payload.capabilities === 'object') {
+    for (const [key, val] of Object.entries(payload.capabilities)) {
+      if (typeof key === 'string' && key.trim() && typeof val === 'boolean') {
+        sanitizedCaps[key.trim()] = val;
+      }
+    }
+  }
+
+  const sanitizedLimits: NonNullable<BusinessAccessOverrides['limits']> = {};
+  if (payload.limits && typeof payload.limits === 'object') {
+    for (const field of ['businessLimit', 'deviceLimit', 'userLimit'] as const) {
+      const n = Number((payload.limits as any)[field]);
+      if (Number.isFinite(n) && n >= 1) {
+        sanitizedLimits[field] = Math.floor(n);
+      }
+    }
+  }
+
+  const nextOverrides: BusinessAccessOverrides = {
+    capabilities: sanitizedCaps,
+    limits: sanitizedLimits,
+    note: typeof payload.note === 'string' && payload.note.trim() ? payload.note.trim() : undefined,
+    updatedAt: now,
+    updatedBy: adminEmail,
+  };
+
+  await businessRef.update({
+    accessOverrides: nextOverrides,
+    updatedAt: now,
+  });
+
+  await writeAuditLog({
+    adminUid,
+    adminEmail,
+    action: 'biz.access_override',
+    resourceType: 'business',
+    resourceId: businessId,
+    before: beforeOverrides,
+    after: nextOverrides,
+  });
+
+  const bizName = raw?.displayName || raw?.name || raw?.businessPhone || businessId;
+  await createAdminNotification({
+    type: 'SYSTEM',
+    title: `Access overrides updated: ${bizName}`,
+    message: `Per-business access overrides updated by ${adminEmail}.`,
+    link: `/businesses/${businessId}`,
+    actorEmail: adminEmail,
+    metadata: { businessId, overrides: nextOverrides },
+  });
+
+  const updatedSnap = await businessRef.get();
+  const contacts = raw?.ownerUserId || raw?.ownerUid
+    ? await resolveOwnerContacts([String(raw.ownerUserId || raw.ownerUid)])
+    : undefined;
+  return normalizeBusiness(updatedSnap.id, updatedSnap.data(), contacts);
 }

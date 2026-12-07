@@ -30,6 +30,7 @@ export function Dashboard(): React.JSX.Element {
   const [assigningSub, setAssigningSub] = useState(false);
   const [recordingPayment, setRecordingPayment] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [activityTab, setActivityTab] = useState<'new_businesses' | 'admin_actions'>('new_businesses');
 
   const businesses = useBusinesses({ limit: 100 });
   const subscriptions = useSubscriptions({ limit: 100 });
@@ -83,6 +84,26 @@ export function Dashboard(): React.JSX.Element {
   const expiringCount = subItems.filter((s) => s.status === 'EXPIRING').length;
   const frozenCount = subItems.filter((s) => s.status === 'FROZEN').length;
   const activeSubCount = paidCount + trialCount + expiringCount;
+
+  const sevenDaysAgoMs = Date.now() - 7 * 86_400_000;
+  const recentNewBusinesses = useMemo(
+    () =>
+      [...bizItems]
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .slice(0, 10),
+    [bizItems],
+  );
+  const recentNewBizCount = useMemo(
+    () => bizItems.filter((b) => new Date(b.createdAt).getTime() >= sevenDaysAgoMs).length,
+    [bizItems, sevenDaysAgoMs],
+  );
+  const subStatusByBiz = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of subItems) {
+      map.set(s.businessId, s.status);
+    }
+    return map;
+  }, [subItems]);
 
   const netRecentPaymentsMinor = paymentItems.reduce((sum, p) => sum + p.amountMinor, 0);
   const primaryCurrency = paymentItems[0]?.currency || 'INR';
@@ -152,22 +173,74 @@ export function Dashboard(): React.JSX.Element {
         <MetricCard
           label="Total businesses"
           value={businesses.loading ? '—' : String(bizItems.length) + (businesses.data?.hasMore ? '+' : '')}
-          hint={`${bizItems.filter((b) => b.status === 'ACTIVE').length} active`}
+          hint={`${recentNewBizCount} new (7d) · ${bizItems.filter((b) => b.status === 'ACTIVE').length} active`}
           tone="purple"
           tag="LIVE"
+          onClick={() => navigate('/businesses')}
         />
         <MetricCard
           label="Active subscriptions"
           value={subscriptions.loading ? '—' : String(activeSubCount)}
-          hint={`${paidCount} paid · ${trialCount} trial`}
+          hint={
+            <>
+              <button
+                type="button"
+                className="text-action"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigate('/subscriptions?status=PAID');
+                }}
+              >
+                {paidCount} paid
+              </button>
+              {' · '}
+              <button
+                type="button"
+                className="text-action"
+                data-testid="dashboard-trial-link"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigate('/subscriptions?status=TRIAL');
+                }}
+              >
+                {trialCount} trial
+              </button>
+            </>
+          }
           tone="green"
           tag="LIVE"
+          onClick={() => navigate('/subscriptions')}
         />
         <MetricCard
           label="Expiring / Frozen"
           value={subscriptions.loading ? '—' : `${expiringCount} / ${frozenCount}`}
-          hint="Needs renewal attention"
+          hint={
+            <>
+              <button
+                type="button"
+                className="text-action"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigate('/subscriptions?status=EXPIRING');
+                }}
+              >
+                {expiringCount} expiring
+              </button>
+              {' · '}
+              <button
+                type="button"
+                className="text-action"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigate('/subscriptions?status=FROZEN');
+                }}
+              >
+                {frozenCount} frozen
+              </button>
+            </>
+          }
           tone="amber"
+          onClick={() => navigate('/subscriptions?status=EXPIRING')}
         />
         <MetricCard
           label="Recent payments (last 10)"
@@ -175,20 +248,90 @@ export function Dashboard(): React.JSX.Element {
           hint={`${paymentItems.length} recent record(s)`}
           tone="blue"
           tag="LIVE"
+          onClick={() => navigate('/payments')}
         />
       </div>
 
       <div className="dashboard-grid">
         <Panel
           title="Recent activity"
-          subtitle="Last 10 administrator audit logs"
+          subtitle={
+            activityTab === 'new_businesses'
+              ? `${recentNewBizCount} new business(es) in the last 7 days`
+              : 'Last 10 administrator audit logs'
+          }
           action={
-            <button className="button button-secondary" onClick={() => navigate('/audit-logs')}>
-              View all
-            </button>
+            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={`button ${activityTab === 'new_businesses' ? 'button-primary' : 'button-secondary'}`}
+                onClick={() => setActivityTab('new_businesses')}
+              >
+                New Businesses ({bizItems.length})
+              </button>
+              <button
+                type="button"
+                className={`button ${activityTab === 'admin_actions' ? 'button-primary' : 'button-secondary'}`}
+                onClick={() => setActivityTab('admin_actions')}
+              >
+                Admin Actions
+              </button>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => navigate(activityTab === 'new_businesses' ? '/businesses' : '/audit-logs')}
+              >
+                View all
+              </button>
+            </div>
           }
         >
-          {auditLogs.loading ? (
+          {activityTab === 'new_businesses' ? (
+            businesses.loading ? (
+              <LoadingRows count={5} />
+            ) : businesses.error ? (
+              <ErrorState message={businesses.error} onRetry={businesses.reload} />
+            ) : recentNewBusinesses.length > 0 ? (
+              <div className="table-wrap">
+                <table className="compact-activity-table">
+                  <thead>
+                    <tr>
+                      <th>BUSINESS</th>
+                      <th>CONTACT</th>
+                      <th>PLAN / STATUS</th>
+                      <th>CREATED</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recentNewBusinesses.map((biz) => {
+                      const subStatus = subStatusByBiz.get(biz.id) || 'TRIAL';
+                      return (
+                        <tr
+                          key={biz.id}
+                          style={{ cursor: 'pointer' }}
+                          onClick={() => navigate(`/businesses/${biz.id}`)}
+                        >
+                          <td>
+                            <strong>{formatBusinessLabel(biz)}</strong>
+                            <div><small className="muted">{biz.id}</small></div>
+                          </td>
+                          <td>{biz.phone || biz.ownerEmail || '—'}</td>
+                          <td>
+                            <Badge value={subStatus} />
+                          </td>
+                          <td className="activity-time-cell">
+                            {formatDate(new Date(biz.createdAt).getTime(), reportingTimeZone)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <EmptyState title="No businesses yet" message="Newly registered POS businesses will appear here." />
+            )
+          ) : auditLogs.loading ? (
             <LoadingRows count={5} />
           ) : auditLogs.error ? (
             <ErrorState message={auditLogs.error} onRetry={auditLogs.reload} />

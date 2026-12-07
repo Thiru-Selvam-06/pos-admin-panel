@@ -20,6 +20,7 @@
   color: #FFFFFF;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   z-index: 50;
   transition: width var(--transition-normal);
 }
@@ -49,8 +50,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-5) var(--space-4);
+  padding: var(--space-4) var(--space-4);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
 }
 
 .brand-mark {
@@ -95,15 +97,18 @@
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.35);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-4) var(--space-1);
+  flex-shrink: 0;
 }
 
 .nav-list {
   flex: 1;
-  padding: var(--space-2) var(--space-2);
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-1) var(--space-2);
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: 2px;
 }
 
 .nav-item {
@@ -111,7 +116,7 @@
   align-items: center;
   gap: var(--space-3);
   width: 100%;
-  padding: var(--space-3) var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border: none;
   background: transparent;
   color: rgba(255, 255, 255, 0.7);
@@ -122,6 +127,7 @@
   cursor: pointer;
   transition: all var(--transition-fast);
   text-align: left;
+  flex-shrink: 0;
 }
 
 .nav-item:hover {
@@ -161,18 +167,19 @@
 }
 
 .sidebar-bottom {
-  padding: var(--space-4);
+  padding: var(--space-3);
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
+  flex-shrink: 0;
 }
 
 .support-card {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-3);
+  padding: var(--space-2) var(--space-3);
   background-color: rgba(255, 255, 255, 0.04);
   border-radius: var(--radius-md);
 }
@@ -235,6 +242,11 @@
   flex-shrink: 0;
 }
 
+.admin-copy {
+  min-width: 0;
+  overflow: hidden;
+}
+
 .admin-copy strong {
   font-size: var(--font-size-sm);
   display: block;
@@ -242,8 +254,12 @@
 }
 
 .admin-copy span {
+  display: block;
   font-size: var(--font-size-xs);
-  color: rgba(255, 255, 255, 0.55);
+  color: rgba(255, 255, 255, 0.65);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dots {
@@ -894,12 +910,15 @@
 }
 
 .list-toolbar .toolbar-actions {
-  flex: 1 1 360px;
-  min-width: 260px;
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+  align-items: stretch;
 }
 
 .list-toolbar .filter-panel {
   margin-bottom: 0;
+  width: 100%;
 }
 
 .search-box {

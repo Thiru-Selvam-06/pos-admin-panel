@@ -15,9 +15,12 @@ import type {
   AssignSubscriptionPayload,
   AuditLog,
   AuditLogsResponse,
+  BroadcastNotification,
   Business,
+  BusinessAccessOverrides,
   ChangeSubscriptionPlanPayload,
   CreateAccountPayload,
+  CreateBroadcastPayload,
   CreateBusinessPayload,
   DynamicPlan,
   EntitlementCatalog,
@@ -34,6 +37,7 @@ import type {
   Subscription,
   TransferBusinessPayload,
   UpdateAccountPayload,
+  UpdateBusinessAccessPayload,
   UpdateBusinessPayload,
 } from '../types/api';
 
@@ -59,9 +63,12 @@ export type {
   AssignSubscriptionPayload,
   AuditLog,
   AuditLogsResponse,
+  BroadcastNotification,
   Business,
+  BusinessAccessOverrides,
   ChangeSubscriptionPlanPayload,
   CreateAccountPayload,
+  CreateBroadcastPayload,
   CreateBusinessPayload,
   DynamicPlan,
   EntitlementCatalog,
@@ -78,6 +85,7 @@ export type {
   Subscription,
   TransferBusinessPayload,
   UpdateAccountPayload,
+  UpdateBusinessAccessPayload,
   UpdateBusinessPayload,
 };
 
@@ -393,6 +401,35 @@ export function markAllNotificationsRead(): Promise<{ updated: number }> {
   return functionsApiClient.markAllNotificationsRead();
 }
 
+export function updateBusinessAccess(
+  id: string,
+  data: UpdateBusinessAccessPayload,
+): Promise<Business> {
+  return functionsApiClient.updateBusinessAccess(id, data);
+}
+
+export function downloadBusinessReport(
+  businessId: string,
+  type: 'full' | 'sales30d' = 'full',
+  format: 'csv' | 'json' = 'csv',
+): Promise<{ filename: string; contentType: string; blob: Blob }> {
+  return functionsApiClient.downloadBusinessReport(businessId, type, format);
+}
+
+export function listBroadcasts(
+  limit = 50,
+): Promise<{ broadcasts: BroadcastNotification[] }> {
+  return functionsApiClient.listBroadcasts(limit);
+}
+
+export function createBroadcast(data: CreateBroadcastPayload): Promise<BroadcastNotification> {
+  return functionsApiClient.createBroadcast(data);
+}
+
+export function deleteBroadcast(id: string): Promise<void> {
+  return functionsApiClient.deleteBroadcast(id);
+}
+
 export class ApiClientError extends Error {
   constructor(
     public code: string,
@@ -454,4 +491,9 @@ export const apiClient = {
   listNotifications,
   markNotificationRead,
   markAllNotificationsRead,
+  updateBusinessAccess,
+  downloadBusinessReport,
+  listBroadcasts,
+  createBroadcast,
+  deleteBroadcast,
 };
