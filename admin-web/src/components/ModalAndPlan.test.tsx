@@ -71,6 +71,21 @@ vi.mock('../lib/api-client', () => ({
   clearBusinessErrors: vi.fn().mockResolvedValue({ deleted: 0 }),
   getBusiness: vi.fn().mockResolvedValue(null),
   getAccount: vi.fn().mockResolvedValue(null),
+  enableAccount: vi.fn(),
+  resetAccountPassword: vi.fn(),
+  archiveBusiness: vi.fn(),
+  getBusinessControls: vi.fn().mockResolvedValue({ members: [], devices: [], forceReauthAt: null }),
+  updateBusinessMemberStatus: vi.fn(),
+  revokeBusinessDevice: vi.fn(),
+  forceLogoutBusiness: vi.fn().mockResolvedValue({ revokedUidsCount: 1, forceReauthAt: '2026-12-07T09:30:00.000Z' }),
+  getClientAppPolicy: vi.fn().mockResolvedValue({
+    minSupportedAppVersion: '1.0.0',
+    latestAppVersion: '1.2.0',
+    forceUpdate: false,
+    maintenanceMode: false,
+    maintenanceMessage: 'Scheduled maintenance',
+  }),
+  updateClientAppPolicy: vi.fn(),
   getSubscription: vi.fn().mockResolvedValue(null),
   updateBusinessAccess: vi.fn(),
   downloadBusinessReport: vi.fn(),
@@ -648,5 +663,73 @@ describe('Admin action buttons and visible modals', () => {
     renderWithProviders(<Activity />);
     await screen.findByText(/WEEKLY/);
     expect(screen.getAllByRole('button', { name: 'Delete' }).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('renders POS devices, team member controls, account recovery, and Client App Policy modal', async () => {
+    const api = await import('../lib/api-client');
+    vi.mocked(api.getBusiness).mockResolvedValueOnce({
+      id: 'biz_sec_1',
+      name: 'Security Mart',
+      ownerEmail: 'owner@securitymart.com',
+      status: 'ACTIVE',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      createdBy: 'admin_1',
+    });
+    vi.mocked(api.getAccount).mockResolvedValueOnce({
+      id: 'acc_sec_1',
+      businessId: 'biz_sec_1',
+      email: 'owner@securitymart.com',
+      status: 'DISABLED',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      createdBy: 'admin_1',
+    });
+    vi.mocked(api.getBusinessControls).mockResolvedValueOnce({
+      members: [
+        {
+          uid: 'uid_cashier_1',
+          email: 'cashier@securitymart.com',
+          role: 'CASHIER',
+          status: 'ACTIVE',
+          updatedAt: '2026-12-07T08:00:00.000Z',
+        },
+      ],
+      devices: [
+        {
+          deviceId: 'android-pixel7-01',
+          uid: 'uid_cashier_1',
+          email: 'cashier@securitymart.com',
+          appVersion: '1.4.0',
+          status: 'ACTIVE',
+          lastSyncAt: '2026-12-07T08:30:00.000Z',
+        },
+      ],
+      forceReauthAt: '2026-12-07T07:00:00.000Z',
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/businesses/biz_sec_1']}>
+        <ToastProvider>
+          <Routes>
+            <Route path="/businesses/:id" element={<BusinessDetails />} />
+          </Routes>
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Registered POS Devices & Team Access')).toBeInTheDocument();
+    expect(await screen.findByText('android-pixel7-01')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Re-enable account' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset password' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Archive business' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Revoke device' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Revoke access' })).toBeInTheDocument();
+
+    renderWithProviders(<Dashboard />);
+    const policyBtn = await screen.findByRole('button', { name: /Client App Policy/i });
+    fireEvent.click(policyBtn);
+    expect(screen.getByRole('dialog', { name: /Client App Policy/i })).toBeInTheDocument();
+    expect(screen.getByLabelText('Minimum Supported Version')).toBeInTheDocument();
   });
 });

@@ -338,6 +338,37 @@ export interface BusinessErrorLogDoc {
   createdAt: string;
 }
 
+export interface ClientAppPolicyDoc {
+  minSupportedAppVersion: string;
+  latestAppVersion: string;
+  forceUpdate: boolean;
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface BusinessDeviceDoc {
+  deviceId: string;
+  uid: string;
+  email?: string;
+  appVersion?: string;
+  lastSyncAt: string;
+  status: 'ACTIVE' | 'REVOKED';
+  revokedAt?: string;
+  revokedBy?: string;
+}
+
+export interface BusinessMemberDoc {
+  uid: string;
+  email?: string;
+  phone?: string;
+  displayName?: string;
+  role: string;
+  status: 'ACTIVE' | 'REVOKED';
+  joinedAt?: string;
+}
+
 // ============================================================================
 // API Responses
 // ============================================================================

@@ -25,8 +25,12 @@ import migrationsRouter from './routes/migrations';
 import notificationsRouter from './routes/notifications';
 import broadcastsRouter from './routes/broadcasts';
 import errorsRouter from './routes/errors';
+import { sanitizeInputs, securityHeaders } from './middleware/sanitize';
 
 const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+app.use(securityHeaders);
 
 // Middleware - CORS restricted to admin panel origins only
 const allowedOrigins = [
@@ -49,7 +53,8 @@ app.use(cors({
   },
   credentials: true,
 }));
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
+app.use(sanitizeInputs);
 
 // Public health check endpoint (no auth required)
 app.get('/health', rateLimit({ keyPrefix: 'health', maxRequests: 60 }), (_req, res) => {
@@ -198,12 +203,12 @@ app.use('/subscriptions', authenticate, rateLimit({ keyPrefix: 'subscriptions', 
 app.use('/subscriptions', authenticate, rateLimit({ keyPrefix: 'phone-search', maxRequests: 30 }), phoneSearchRouter);
 app.use('/payments', authenticate, rateLimit({ keyPrefix: 'payments', maxRequests: 30 }), paymentsRouter);
 app.use('/audit', authenticate, rateLimit({ keyPrefix: 'audit', maxRequests: 40 }), auditRouter);
-app.use('/export', authenticate, rateLimit({ keyPrefix: 'export', maxRequests: 5 }), exportRouter);
-app.use('/admins', authenticate, rateLimit({ keyPrefix: 'admins', maxRequests: 20 }), adminsRouter);
+app.use('/export', authenticate, rateLimit({ keyPrefix: 'export', maxRequests: 5, distributed: true }), exportRouter);
+app.use('/admins', authenticate, rateLimit({ keyPrefix: 'admins', maxRequests: 20, distributed: true }), adminsRouter);
 app.use('/plans', authenticate, rateLimit({ keyPrefix: 'plans', maxRequests: 40 }), plansRouter);
 app.use('/pos', authenticate, rateLimit({ keyPrefix: 'tickets', maxRequests: 30 }), ticketsRouter);
 app.use('/config', authenticate, rateLimit({ keyPrefix: 'config', maxRequests: 20 }), configRouter);
-app.use('/migrations', authenticate, rateLimit({ keyPrefix: 'migrations', maxRequests: 15 }), migrationsRouter);
+app.use('/migrations', authenticate, rateLimit({ keyPrefix: 'migrations', maxRequests: 15, distributed: true }), migrationsRouter);
 app.use('/notifications', authenticate, rateLimit({ keyPrefix: 'notifications', maxRequests: 60 }), notificationsRouter);
 app.use('/broadcasts', authenticate, rateLimit({ keyPrefix: 'broadcasts', maxRequests: 30 }), broadcastsRouter);
 app.use('/errors', authenticate, rateLimit({ keyPrefix: 'errors', maxRequests: 60 }), errorsRouter);

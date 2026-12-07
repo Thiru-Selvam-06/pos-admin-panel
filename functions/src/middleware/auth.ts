@@ -21,8 +21,8 @@ export async function authenticate(
 
     const token = authHeader.substring(7);
 
-    // Verify Firebase ID token
-    const decodedToken = await auth.verifyIdToken(token);
+    // Verify Firebase ID token and check revocation
+    const decodedToken = await auth.verifyIdToken(token, true);
     const uid = decodedToken.uid;
 
     // Check admin custom claim
@@ -98,7 +98,12 @@ export async function authenticate(
     req.adminUid = uid;
 
     next();
-  } catch (error) {
+  } catch (error: any) {
+    const code = error?.code || '';
+    if (code === 'auth/id-token-revoked' || code === 'auth/user-disabled') {
+      res.status(403).json({ success: false, error: 'Admin session revoked or disabled' });
+      return;
+    }
     console.error('Authentication error:', error);
     res.status(401).json({ success: false, error: 'Invalid or expired token' });
   }

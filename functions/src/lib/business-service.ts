@@ -1,6 +1,9 @@
 import {
   BusinessAccessOverrides,
+  BusinessDeviceDoc,
   BusinessDoc,
+  BusinessMemberDoc,
+  ClientAppPolicyDoc,
   CreateBusinessPayload,
   UpdateBusinessPayload,
   TransferBusinessPayload,
@@ -514,4 +517,360 @@ export async function updateBusinessAccessOverrides(
     ? await resolveOwnerContacts([String(raw.ownerUserId || raw.ownerUid)])
     : undefined;
   return normalizeBusiness(updatedSnap.id, updatedSnap.data(), contacts);
+}
+
+/**
+ * Archive business permanently (status = ARCHIVED, revokes active client tokens)
+ */
+export async function archiveBusiness(
+  businessId: string,
+  adminUid: string,
+  adminEmail: string,
+): Promise<BusinessDoc> {
+  const businessRef = db.collection('businesses').doc(businessId);
+  const doc = await businessRef.get();
+  if (!doc.exists) {
+    throw new Error('Business not found');
+  }
+  const before = doc.data() as BusinessDoc;
+  if (before.status === 'ARCHIVED') {
+    throw new Error('Business is already archived');
+  }
+
+  const now = new Date().toISOString();
+  await businessRef.update({
+    status: 'ARCHIVED',
+    forceReauthAt: now,
+    updatedAt: now,
+  });
+
+  await writeAuditLog({
+    adminUid,
+    adminEmail,
+    action: 'biz.archive',
+    resourceType: 'business',
+    resourceId: businessId,
+    before,
+    after: { ...before, status: 'ARCHIVED', updatedAt: now },
+  });
+
+  const updatedSnap = await businessRef.get();
+  return normalizeBusiness(updatedSnap.id, updatedSnap.data());
+}
+
+/**
+ * List team members & synced/registered devices for a business
+ */
+export async function listBusinessControls(businessId: string): Promise<{
+  members: BusinessMemberDoc[];
+  devices: BusinessDeviceDoc[];
+  forceReauthAt?: string;
+}> {
+  const bizRef = db.collection('businesses').doc(businessId);
+  const bizSnap = await bizRef.get();
+  if (!bizSnap.exists) {
+    throw new Error('Business not found');
+  }
+
+  const bizRaw = bizSnap.data() as any;
+  const [membersSnap, devicesSnap] = await Promise.all([
+    bizRef.collection('members').get(),
+    bizRef.collection('devices').get(),
+  ]);
+
+  const members: BusinessMemberDoc[] = membersSnap.docs.map((d) => {
+    const m = d.data() as any;
+    return {
+      uid: d.id,
+      email: typeof m.email === 'string' ? m.email : undefined,
+      phone: typeof m.phone === 'string' ? m.phone : undefined,
+      displayName: typeof m.displayName === 'string' ? m.displayName : undefined,
+      role: String(m.role || 'STAFF'),
+      status: m.status === 'REVOKED' ? 'REVOKED' : 'ACTIVE',
+      joinedAt: m.createdAt ? toIsoString(m.createdAt) : undefined,
+    };
+  });
+
+  const ownerUid = String(bizRaw?.ownerUserId || bizRaw?.ownerUid || '').trim();
+  if (ownerUid && !members.some((m) => m.uid === ownerUid)) {
+    const contacts = await resolveOwnerContacts([ownerUid]);
+    const c = contacts.get(ownerUid);
+    members.unshift({
+      uid: ownerUid,
+      email: c?.email || bizRaw?.ownerEmail || undefined,
+      phone: c?.phone || bizRaw?.businessPhone || bizRaw?.phone || undefined,
+      displayName: bizRaw?.displayName || bizRaw?.name || 'Owner',
+      role: 'OWNER',
+      status: 'ACTIVE',
+      joinedAt: toIsoString(bizRaw?.createdAt),
+    });
+  }
+
+  const devices: BusinessDeviceDoc[] = devicesSnap.docs.map((d) => {
+    const dev = d.data() as any;
+    return {
+      deviceId: d.id,
+      uid: String(dev.uid || ''),
+      email: typeof dev.email === 'string' ? dev.email : undefined,
+      appVersion: typeof dev.appVersion === 'string' ? dev.appVersion : undefined,
+      lastSyncAt: toIsoString(dev.lastSyncAt),
+      status: dev.status === 'REVOKED' ? 'REVOKED' : 'ACTIVE',
+      revokedAt: typeof dev.revokedAt === 'string' ? dev.revokedAt : undefined,
+      revokedBy: typeof dev.revokedBy === 'string' ? dev.revokedBy : undefined,
+    };
+  });
+
+  const syncDevId = typeof bizRaw?.lastClientSync?.deviceId === 'string'
+    ? bizRaw.lastClientSync.deviceId.trim()
+    : '';
+  if (syncDevId && !devices.some((d) => d.deviceId === syncDevId)) {
+    devices.push({
+      deviceId: syncDevId,
+      uid: String(bizRaw.lastClientSync.uid || ownerUid || ''),
+      email: bizRaw.lastClientSync.email || undefined,
+      appVersion: bizRaw.lastClientSync.appVersion || undefined,
+      lastSyncAt: String(bizRaw.lastClientSync.at || new Date().toISOString()),
+      status: 'ACTIVE',
+    });
+  }
+
+  devices.sort((a, b) => new Date(b.lastSyncAt).getTime() - new Date(a.lastSyncAt).getTime());
+
+  return {
+    members,
+    devices,
+    forceReauthAt: typeof bizRaw?.forceReauthAt === 'string' ? bizRaw.forceReauthAt : undefined,
+  };
+}
+
+/**
+ * Revoke or restore a business team member & immediately revoke Firebase Auth refresh tokens
+ */
+export async function setBusinessMemberStatus(
+  businessId: string,
+  uid: string,
+  status: 'ACTIVE' | 'REVOKED',
+  adminUid: string,
+  adminEmail: string,
+): Promise<BusinessMemberDoc> {
+  const bizRef = db.collection('businesses').doc(businessId);
+  const bizSnap = await bizRef.get();
+  if (!bizSnap.exists) {
+    throw new Error('Business not found');
+  }
+
+  const memberRef = bizRef.collection('members').doc(uid);
+  const memberSnap = await memberRef.get();
+  if (!memberSnap.exists) {
+    throw new Error('Member not found');
+  }
+
+  const before = memberSnap.data() as any;
+  const now = new Date().toISOString();
+  await memberRef.update({
+    status,
+    updatedAt: now,
+  });
+
+  if (status === 'REVOKED') {
+    await auth.revokeRefreshTokens(uid).catch(() => undefined);
+  }
+
+  await writeAuditLog({
+    adminUid,
+    adminEmail,
+    action: 'biz.member_status',
+    resourceType: 'business',
+    resourceId: businessId,
+    before: { uid, status: before.status || 'ACTIVE' },
+    after: { uid, status },
+  });
+
+  return {
+    uid,
+    email: typeof before.email === 'string' ? before.email : undefined,
+    phone: typeof before.phone === 'string' ? before.phone : undefined,
+    displayName: typeof before.displayName === 'string' ? before.displayName : undefined,
+    role: String(before.role || 'STAFF'),
+    status,
+    joinedAt: before.createdAt ? toIsoString(before.createdAt) : undefined,
+  };
+}
+
+/**
+ * Revoke a POS device ID so it loses entitlement access and frees device slots
+ */
+export async function revokeBusinessDevice(
+  businessId: string,
+  deviceId: string,
+  adminUid: string,
+  adminEmail: string,
+): Promise<BusinessDeviceDoc> {
+  const bizRef = db.collection('businesses').doc(businessId);
+  const bizSnap = await bizRef.get();
+  if (!bizSnap.exists) {
+    throw new Error('Business not found');
+  }
+
+  const trimmedDev = deviceId.trim();
+  const devRef = bizRef.collection('devices').doc(trimmedDev);
+  const devSnap = await devRef.get();
+  const existing = devSnap.exists ? (devSnap.data() as any) : {};
+  const now = new Date().toISOString();
+
+  const nextDoc: BusinessDeviceDoc = {
+    deviceId: trimmedDev,
+    uid: String(existing.uid || (bizSnap.data() as any)?.lastClientSync?.uid || ''),
+    email: existing.email || (bizSnap.data() as any)?.lastClientSync?.email || undefined,
+    appVersion: existing.appVersion || (bizSnap.data() as any)?.lastClientSync?.appVersion || undefined,
+    lastSyncAt: existing.lastSyncAt ? toIsoString(existing.lastSyncAt) : now,
+    status: 'REVOKED',
+    revokedAt: now,
+    revokedBy: adminEmail,
+  };
+
+  await Promise.all([
+    devRef.set(nextDoc, { merge: true }),
+    bizRef.update({ forceReauthAt: now, updatedAt: now }),
+  ]);
+
+  if (nextDoc.uid) {
+    await auth.revokeRefreshTokens(nextDoc.uid).catch(() => undefined);
+  }
+
+  await writeAuditLog({
+    adminUid,
+    adminEmail,
+    action: 'biz.device_revoke',
+    resourceType: 'business',
+    resourceId: businessId,
+    after: { deviceId: trimmedDev, revokedBy: adminEmail },
+  });
+
+  return nextDoc;
+}
+
+/**
+ * Force logout all POS users for a business by revoking Firebase refresh tokens
+ */
+export async function forceLogoutBusiness(
+  businessId: string,
+  adminUid: string,
+  adminEmail: string,
+): Promise<{ revokedUidsCount: number; forceReauthAt: string }> {
+  const bizRef = db.collection('businesses').doc(businessId);
+  const bizSnap = await bizRef.get();
+  if (!bizSnap.exists) {
+    throw new Error('Business not found');
+  }
+
+  const bizRaw = bizSnap.data() as any;
+  const [membersSnap, accSnap] = await Promise.all([
+    bizRef.collection('members').get(),
+    db.collection('accounts').where('businessId', '==', businessId).limit(5).get(),
+  ]);
+
+  const uids = new Set<string>();
+  const ownerUid = String(bizRaw?.ownerUserId || bizRaw?.ownerUid || '').trim();
+  if (ownerUid) uids.add(ownerUid);
+  for (const m of membersSnap.docs) {
+    uids.add(m.id);
+  }
+  for (const a of accSnap.docs) {
+    const fuid = String((a.data() as any)?.firebaseUid || '').trim();
+    if (fuid) uids.add(fuid);
+  }
+
+  let revokedUidsCount = 0;
+  for (const uid of uids) {
+    try {
+      await auth.revokeRefreshTokens(uid);
+      revokedUidsCount += 1;
+    } catch {
+      // Ignore deleted/non-existent auth UIDs
+    }
+  }
+
+  const forceReauthAt = new Date().toISOString();
+  await bizRef.update({
+    forceReauthAt,
+    updatedAt: forceReauthAt,
+  });
+
+  await writeAuditLog({
+    adminUid,
+    adminEmail,
+    action: 'biz.force_logout',
+    resourceType: 'business',
+    resourceId: businessId,
+    after: { revokedUidsCount, forceReauthAt },
+  });
+
+  return { revokedUidsCount, forceReauthAt };
+}
+
+const DEFAULT_CLIENT_POLICY: ClientAppPolicyDoc = {
+  minSupportedAppVersion: '1.0.0',
+  latestAppVersion: '1.0.0',
+  forceUpdate: false,
+  maintenanceMode: false,
+  maintenanceMessage: '',
+};
+
+export async function getClientAppPolicy(): Promise<ClientAppPolicyDoc> {
+  const snap = await db.collection('platformConfig').doc('clientPolicy').get();
+  if (!snap.exists) {
+    return DEFAULT_CLIENT_POLICY;
+  }
+  const raw = snap.data() as Partial<ClientAppPolicyDoc>;
+  return {
+    minSupportedAppVersion: raw.minSupportedAppVersion || '1.0.0',
+    latestAppVersion: raw.latestAppVersion || '1.0.0',
+    forceUpdate: Boolean(raw.forceUpdate),
+    maintenanceMode: Boolean(raw.maintenanceMode),
+    maintenanceMessage: typeof raw.maintenanceMessage === 'string' ? raw.maintenanceMessage : '',
+    updatedAt: raw.updatedAt,
+    updatedBy: raw.updatedBy,
+  };
+}
+
+export async function updateClientAppPolicy(
+  payload: Partial<ClientAppPolicyDoc>,
+  adminUid: string,
+  adminEmail: string,
+): Promise<ClientAppPolicyDoc> {
+  const semverRe = /^\d+\.\d+\.\d+$/;
+  const minVer = String(payload.minSupportedAppVersion || '1.0.0').trim();
+  const latestVer = String(payload.latestAppVersion || minVer).trim();
+  if (!semverRe.test(minVer) || !semverRe.test(latestVer)) {
+    throw new Error('App versions must be in semantic X.Y.Z format (e.g., 1.4.0)');
+  }
+
+  const now = new Date().toISOString();
+  const next: ClientAppPolicyDoc = {
+    minSupportedAppVersion: minVer,
+    latestAppVersion: latestVer,
+    forceUpdate: Boolean(payload.forceUpdate),
+    maintenanceMode: Boolean(payload.maintenanceMode),
+    maintenanceMessage: typeof payload.maintenanceMessage === 'string'
+      ? payload.maintenanceMessage.trim().slice(0, 300)
+      : '',
+    updatedAt: now,
+    updatedBy: adminEmail,
+  };
+
+  const before = await getClientAppPolicy();
+  await db.collection('platformConfig').doc('clientPolicy').set(next);
+
+  await writeAuditLog({
+    adminUid,
+    adminEmail,
+    action: 'config.app_policy.update',
+    resourceType: 'config',
+    resourceId: 'clientPolicy',
+    before,
+    after: next,
+  });
+
+  return next;
 }

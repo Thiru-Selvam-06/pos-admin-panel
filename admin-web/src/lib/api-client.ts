@@ -18,8 +18,12 @@ import type {
   BroadcastNotification,
   Business,
   BusinessAccessOverrides,
+  BusinessControlsResponse,
+  BusinessDevice,
   BusinessErrorLog,
+  BusinessMember,
   ChangeSubscriptionPlanPayload,
+  ClientAppPolicy,
   CreateAccountPayload,
   CreateBroadcastPayload,
   CreateBusinessPayload,
@@ -69,8 +73,12 @@ export type {
   BroadcastNotification,
   Business,
   BusinessAccessOverrides,
+  BusinessControlsResponse,
+  BusinessDevice,
   BusinessErrorLog,
+  BusinessMember,
   ChangeSubscriptionPlanPayload,
+  ClientAppPolicy,
   CreateAccountPayload,
   CreateBroadcastPayload,
   CreateBusinessPayload,
@@ -475,6 +483,50 @@ export function clearBusinessErrors(businessId?: string): Promise<{ deleted: num
   return functionsApiClient.clearBusinessErrors(businessId);
 }
 
+export function enableAccount(businessId: string): Promise<Account> {
+  return functionsApiClient.enableAccount(businessId);
+}
+
+export function resetAccountPassword(
+  businessId: string,
+): Promise<{ email: string; resetLink: string }> {
+  return functionsApiClient.resetAccountPassword(businessId);
+}
+
+export function archiveBusiness(businessId: string): Promise<Business> {
+  return functionsApiClient.archiveBusiness(businessId);
+}
+
+export function getBusinessControls(businessId: string): Promise<BusinessControlsResponse> {
+  return functionsApiClient.getBusinessControls(businessId);
+}
+
+export function updateBusinessMemberStatus(
+  businessId: string,
+  uid: string,
+  status: 'ACTIVE' | 'REVOKED',
+): Promise<BusinessMember> {
+  return functionsApiClient.updateBusinessMemberStatus(businessId, uid, status);
+}
+
+export function revokeBusinessDevice(businessId: string, deviceId: string): Promise<BusinessDevice> {
+  return functionsApiClient.revokeBusinessDevice(businessId, deviceId);
+}
+
+export function forceLogoutBusiness(
+  businessId: string,
+): Promise<{ revokedUidsCount: number; forceReauthAt: string }> {
+  return functionsApiClient.forceLogoutBusiness(businessId);
+}
+
+export function getClientAppPolicy(): Promise<ClientAppPolicy> {
+  return functionsApiClient.getClientAppPolicy();
+}
+
+export function updateClientAppPolicy(payload: ClientAppPolicy): Promise<ClientAppPolicy> {
+  return functionsApiClient.updateClientAppPolicy(payload);
+}
+
 export class ApiClientError extends Error {
   constructor(
     public code: string,
@@ -548,4 +600,13 @@ export const apiClient = {
   resolveBusinessError,
   deleteBusinessError,
   clearBusinessErrors,
+  enableAccount,
+  resetAccountPassword,
+  archiveBusiness,
+  getBusinessControls,
+  updateBusinessMemberStatus,
+  revokeBusinessDevice,
+  forceLogoutBusiness,
+  getClientAppPolicy,
+  updateClientAppPolicy,
 };

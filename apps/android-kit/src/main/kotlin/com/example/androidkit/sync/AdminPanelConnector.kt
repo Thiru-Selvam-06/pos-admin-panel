@@ -120,9 +120,21 @@ class AdminPanelConnector(
         return request("GET", "$normalizedBase${AdminPanelRoutes.CLIENT_ME}", idToken = idToken, jsonBody = null)
     }
 
-    /** Fetch full authoritative admin entitlements, limits, and fresh ES256 ticket (`GET /client/entitlements`). */
-    fun fetchEntitlementsJson(idToken: String, businessId: String): HttpResponsePayload {
-        val url = "$normalizedBase${AdminPanelRoutes.CLIENT_ENTITLEMENTS}?businessId=${encodeParam(businessId)}"
+    /** Fetch full authoritative admin entitlements, limits, policy state, and fresh ES256 ticket (`GET /client/entitlements`). */
+    fun fetchEntitlementsJson(
+        idToken: String,
+        businessId: String,
+        appVersion: String? = null,
+        deviceId: String? = null
+    ): HttpResponsePayload {
+        val params = mutableListOf("businessId=${encodeParam(businessId)}")
+        if (!appVersion.isNullOrBlank()) {
+            params.add("appVersion=${encodeParam(appVersion)}")
+        }
+        if (!deviceId.isNullOrBlank()) {
+            params.add("deviceId=${encodeParam(deviceId)}")
+        }
+        val url = "$normalizedBase${AdminPanelRoutes.CLIENT_ENTITLEMENTS}?${params.joinToString("&")}"
         return request("GET", url, idToken = idToken, jsonBody = null)
     }
 

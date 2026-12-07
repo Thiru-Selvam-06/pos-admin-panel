@@ -8,6 +8,7 @@ import { isDefaultSuperAdminDoc } from '../src/lib/admin-service';
 import { getPublicTicketJwks } from '../src/lib/ticket-service';
 import * as crypto from 'crypto';
 import { rateLimit, resetRateLimiterForTests } from '../src/middleware/rate-limit';
+import { compareSemver, sanitizeInputs, securityHeaders } from '../src/middleware/sanitize';
 
 describe('Functions Core Security & Logic', () => {
   describe('phone-hash', () => {
@@ -161,9 +162,9 @@ describe('Functions Core Security & Logic', () => {
   describe('rateLimit middleware', () => {
     beforeEach(() => resetRateLimiterForTests());
 
-    it('allows requests under limit and returns 429 when exceeded', () => {
+    it('allows requests under limit and returns 429 when exceeded', async () => {
       const limiter = rateLimit({ keyPrefix: 'test', maxRequests: 2, windowMs: 60_000 });
-      const req: any = { adminUid: 'admin_1', ip: '127.0.0.1' };
+      const req: any = { adminUid: 'admin_1', ip: '127.0.0.1', headers: {} };
       const headers: Record<string, string> = {};
       const makeRes = () => {
         const res: any = { statusCode: 200, body: null };
@@ -182,12 +183,12 @@ describe('Functions Core Security & Logic', () => {
       };
 
       let hits = 0;
-      limiter(req, makeRes(), () => { hits += 1; });
-      limiter(req, makeRes(), () => { hits += 1; });
+      await limiter(req, makeRes(), () => { hits += 1; });
+      await limiter(req, makeRes(), () => { hits += 1; });
       expect(hits).to.equal(2);
 
       const thirdRes = makeRes();
-      limiter(req, thirdRes, () => { hits += 1; });
+      await limiter(req, thirdRes, () => { hits += 1; });
       expect(hits).to.equal(2);
       expect(thirdRes.statusCode).to.equal(429);
       expect(headers['Retry-After']).to.be.a('string');
@@ -256,6 +257,78 @@ describe('Functions Core Security & Logic', () => {
       expect(Object.prototype.hasOwnProperty.call(entry, 'after')).to.equal(false);
       expect(Object.prototype.hasOwnProperty.call(entry, 'metadata')).to.equal(false);
       expect(entry.before).to.deep.equal({ planId: 'PRO' });
+    });
+  });
+
+  describe('securityHeaders, sanitizeInputs & compareSemver', () => {
+    it('sets strict hardening headers on responses', () => {
+      const headers: Record<string, string> = {};
+      const res: any = {
+        setHeader(k: string, v: string) {
+          headers[k] = v;
+        },
+      };
+      let nextCalled = false;
+      securityHeaders({} as any, res, () => {
+        nextCalled = true;
+      });
+      expect(nextCalled).to.equal(true);
+      expect(headers['X-Content-Type-Options']).to.equal('nosniff');
+      expect(headers['X-Frame-Options']).to.equal('DENY');
+      expect(headers['Strict-Transport-Security']).to.include('max-age=');
+    });
+
+    it('blocks path traversal segments and strips prototype/operator keys', () => {
+      let statusCode = 200;
+      let payload: any;
+      const blockedRes: any = {
+        status(code: number) {
+          statusCode = code;
+          return this;
+        },
+        json(body: any) {
+          payload = body;
+          return this;
+        },
+      };
+      let nextCalled = false;
+      sanitizeInputs(
+        { path: '/businesses/..%2Fadmins', body: {}, query: {} } as any,
+        blockedRes,
+        () => {
+          nextCalled = true;
+        },
+      );
+      expect(statusCode).to.equal(400);
+      expect(nextCalled).to.equal(false);
+      expect(payload?.success).to.equal(false);
+
+      const reqObj: any = {
+        path: '/businesses/biz_123/controls',
+        body: {
+          name: 'Valid\0Name',
+          $where: '1 == 1',
+          nested: { constructor: { evil: true }, ok: 42 },
+        },
+        query: { $ne: 'bad', phoneE164: '+918939889471' },
+      };
+      let passNext = false;
+      sanitizeInputs(reqObj, blockedRes, () => {
+        passNext = true;
+      });
+      expect(passNext).to.equal(true);
+      expect(reqObj.body.name).to.equal('ValidName');
+      expect(Object.prototype.hasOwnProperty.call(reqObj.body, '$where')).to.equal(false);
+      expect(Object.prototype.hasOwnProperty.call(reqObj.body.nested, 'constructor')).to.equal(false);
+      expect(reqObj.body.nested.ok).to.equal(42);
+      expect(Object.prototype.hasOwnProperty.call(reqObj.query, '$ne')).to.equal(false);
+      expect(reqObj.query.phoneE164).to.equal('+918939889471');
+    });
+
+    it('compares dotted semver versions accurately', () => {
+      expect(compareSemver('1.0.0', '1.2.0')).to.equal(-1);
+      expect(compareSemver('1.10.0', '1.2.0')).to.equal(1);
+      expect(compareSemver('v2.1.0-beta', '2.1.0')).to.equal(0);
     });
   });
 });

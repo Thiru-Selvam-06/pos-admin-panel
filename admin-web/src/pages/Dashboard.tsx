@@ -3,18 +3,21 @@ import { useNavigate } from 'react-router-dom';
 import {
   useAuditLogs,
   useBusinesses,
+  useClientAppPolicy,
   useExportData,
   usePayments,
   useSubscriptions,
+  useUpdateClientAppPolicy,
 } from '../data/useAdminData';
 import { formatBusinessLabel, formatDate, formatMinor } from '../lib/format';
 import { formatAuditAction } from '../lib/audit-labels';
 import { reportingTimeZone } from '../lib/firebase';
-import { Badge, EmptyState, ErrorState, LoadingRows, MetricCard, Panel } from '../components/ui';
+import { Badge, EmptyState, ErrorState, LoadingRows, MetricCard, Modal, Panel } from '../components/ui';
 import { AddSubscriptionModal } from '../components/AddSubscriptionModal';
 import { CreateBusinessModal } from '../components/CreateBusinessModal';
 import { RecordPaymentModal } from '../components/RecordPaymentModal';
 import { CapabilityGate } from '../components/CapabilityGate';
+import { useAuth } from '../auth/AuthProvider';
 import { useToast } from '../components/Toast';
 import {
   Cell,
@@ -30,14 +33,60 @@ export function Dashboard(): React.JSX.Element {
   const [assigningSub, setAssigningSub] = useState(false);
   const [recordingPayment, setRecordingPayment] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [editingAppPolicy, setEditingAppPolicy] = useState(false);
+  const [minVersion, setMinVersion] = useState('1.0.0');
+  const [latestVersion, setLatestVersion] = useState('1.0.0');
+  const [forceUpdate, setForceUpdate] = useState(false);
+  const [maintenanceMode, setMaintenanceMode] = useState(false);
+  const [maintenanceMessage, setMaintenanceMessage] = useState('');
   const [activityTab, setActivityTab] = useState<'new_businesses' | 'admin_actions'>('new_businesses');
 
+  const { admin } = useAuth();
+  const canReadPolicy = Boolean(
+    admin && (admin.capabilities.includes('*') || admin.capabilities.includes('plan.read')),
+  );
   const businesses = useBusinesses({ limit: 100 });
   const subscriptions = useSubscriptions({ limit: 100 });
   const payments = usePayments({ limit: 100 });
   const auditLogs = useAuditLogs({ limit: 10 });
+  const appPolicy = useClientAppPolicy(canReadPolicy);
+  const updatePolicy = useUpdateClientAppPolicy();
   const exportData = useExportData();
   const toast = useToast();
+
+  const openAppPolicyModal = () => {
+    const p = appPolicy.data;
+    setMinVersion(p?.minSupportedAppVersion || '1.0.0');
+    setLatestVersion(p?.latestAppVersion || p?.minSupportedAppVersion || '1.0.0');
+    setForceUpdate(Boolean(p?.forceUpdate));
+    setMaintenanceMode(Boolean(p?.maintenanceMode));
+    setMaintenanceMessage(
+      p?.maintenanceMessage || 'System is under scheduled maintenance. Please check back shortly.',
+    );
+    setEditingAppPolicy(true);
+  };
+
+  const handleSaveAppPolicy = async () => {
+    if (!minVersion.trim() || !latestVersion.trim()) {
+      toast.warning('Minimum supported version and latest version are required');
+      return;
+    }
+    try {
+      await updatePolicy.mutate({
+        minSupportedAppVersion: minVersion.trim(),
+        latestAppVersion: latestVersion.trim(),
+        forceUpdate,
+        maintenanceMode,
+        maintenanceMessage: maintenanceMessage.trim(),
+      });
+      toast.success('Client App Policy saved');
+      setEditingAppPolicy(false);
+      appPolicy.reload();
+    } catch (error) {
+      const err = error as Error;
+      toast.error(err.message || 'Failed to save Client App Policy');
+    }
+  };
 
   const handleExport = async () => {
     setExporting(true);
@@ -180,6 +229,11 @@ export function Dashboard(): React.JSX.Element {
           <CapabilityGate capability="export.all">
             <button className="button button-secondary" onClick={() => void handleExport()} disabled={exporting}>
               {exporting ? 'Exporting…' : '↓ Export JSON'}
+            </button>
+          </CapabilityGate>
+          <CapabilityGate capability="plan.write">
+            <button className="button button-secondary" onClick={openAppPolicyModal}>
+              ⚙ Client App Policy
             </button>
           </CapabilityGate>
         </div>
@@ -560,6 +614,84 @@ export function Dashboard(): React.JSX.Element {
             reloadAll();
           }}
         />
+      ) : null}
+
+      {editingAppPolicy ? (
+        <Modal
+          title="Client App Policy & Maintenance Gate"
+          subtitle="Enforced remotely via GET /client/entitlements on Android POS startup"
+          onClose={() => setEditingAppPolicy(false)}
+          footer={
+            <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => setEditingAppPolicy(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="button button-primary"
+                disabled={updatePolicy.loading}
+                onClick={() => void handleSaveAppPolicy()}
+              >
+                {updatePolicy.loading ? 'Saving…' : 'Save policy'}
+              </button>
+            </div>
+          }
+        >
+          <div className="form-grid">
+            <div className="form-field">
+              <label htmlFor="policy-min-version">Minimum Supported Version</label>
+              <input
+                id="policy-min-version"
+                value={minVersion}
+                onChange={(e) => setMinVersion(e.target.value)}
+                placeholder="1.0.0"
+              />
+            </div>
+            <div className="form-field">
+              <label htmlFor="policy-latest-version">Latest Available Version</label>
+              <input
+                id="policy-latest-version"
+                value={latestVersion}
+                onChange={(e) => setLatestVersion(e.target.value)}
+                placeholder="1.0.0"
+              />
+            </div>
+            <div className="form-field full">
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={forceUpdate}
+                  onChange={(e) => setForceUpdate(e.target.checked)}
+                />
+                <span>Force Update (block POS access below minimum version)</span>
+              </label>
+            </div>
+            <div className="form-field full">
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={maintenanceMode}
+                  onChange={(e) => setMaintenanceMode(e.target.checked)}
+                />
+                <span>Enable Maintenance Mode (temporarily block POS access globally)</span>
+              </label>
+            </div>
+            <div className="form-field full">
+              <label htmlFor="policy-maintenance-msg">Maintenance Message</label>
+              <textarea
+                id="policy-maintenance-msg"
+                rows={3}
+                value={maintenanceMessage}
+                onChange={(e) => setMaintenanceMessage(e.target.value)}
+                maxLength={280}
+              />
+            </div>
+          </div>
+        </Modal>
       ) : null}
     </section>
   );

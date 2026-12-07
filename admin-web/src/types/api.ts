@@ -389,3 +389,41 @@ export interface BusinessErrorLog {
   resolvedAt?: string;
   createdAt: string;
 }
+
+export interface BusinessMember {
+  uid: string;
+  email: string;
+  displayName?: string;
+  role: string;
+  status: 'ACTIVE' | 'REVOKED' | string;
+  joinedAt?: string;
+  updatedAt?: string;
+}
+
+export interface BusinessDevice {
+  deviceId: string;
+  uid: string;
+  email: string;
+  appVersion: string;
+  status: 'ACTIVE' | 'REVOKED';
+  lastSyncAt?: string;
+  revokedAt?: string;
+  revokedBy?: string;
+  updatedAt?: string;
+}
+
+export interface BusinessControlsResponse {
+  members: BusinessMember[];
+  devices: BusinessDevice[];
+  forceReauthAt?: string | null;
+}
+
+export interface ClientAppPolicy {
+  minSupportedAppVersion: string;
+  latestAppVersion: string;
+  forceUpdate: boolean;
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}

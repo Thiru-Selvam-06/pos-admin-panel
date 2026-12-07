@@ -25,8 +25,11 @@ This document is the single source of truth for connecting the **Android POS use
 | **Extend / Renew Subscription** | Extends `subscriptions/{businessId}.expiresAt` (note: `EXPIRING` warning triggers only within the last **3 days** before expiry, so 7-day weekly plans stay `PAID` on days 1–4) | Refresh entitlement + ticket and clear expiry warning banner. |
 | **Per-Business Access Override** | Writes `businesses/{businessId}.accessOverrides` (`capabilities`, `limits`) merged over plan defaults by `/client/entitlements` & `/client/ticket` | Refresh `/client/entitlements` when `businesses/{businessId}` updates so extended or restricted capabilities take effect immediately. |
 | **User-Wide Broadcast Notification** | Writes `userBroadcastNotifications/{id}` (immediate or scheduled delivery for `ALL` / `TRIAL` / `PAID` audiences) | Poll `GET /client/notifications?businessId=...` or watch `userBroadcastNotifications`; show popup when `showAsPopup = true` and call `POST /client/notifications/{id}/dismiss` when user dismisses it. |
-| **Suspend / Resume Business** | Sets `businesses/{businessId}.status` to `SUSPENDED` or `ACTIVE` | If `SUSPENDED` / `ARCHIVED`: immediately lock POS workspace (`accessMode = BLOCKED`), show admin-suspension screen, stop writes. |
-| **Disable / Update POS Account** | Sets `accounts/{accountId}.status = "DISABLED"` and revokes/disables Firebase Auth user (`disabled: true`) | Force token refresh or `/client/entitlements` returns `403`; sign the user out cleanly and show "Account disabled by administrator". |
+| **Suspend / Resume / Archive Business** | Sets `businesses/{businessId}.status` to `SUSPENDED`, `ACTIVE`, or `ARCHIVED` (archive also revokes member refresh tokens) | If `SUSPENDED` / `ARCHIVED`: immediately lock POS workspace (`accessMode = BLOCKED`), show admin-suspension screen, stop writes. |
+| **Disable / Re-enable / Reset Account** | Sets `accounts/{accountId}.status = "DISABLED"` / `"ACTIVE"` and revokes/disables Firebase Auth user (`disabled: true`) or issues password reset link | Force token refresh or `/client/entitlements` returns `403`; sign the user out cleanly and show "Account disabled by administrator". |
+| **Team Member Access & Device Revocation** | Sets `businesses/{businessId}/members/{uid}.status = "REVOKED"` or `devices/{deviceId}.status = "REVOKED"` | If `deviceRevoked = true` or `/client/ack` returns `403`, wipe local session/offline ticket and require fresh sign-in on an authorized device. |
+| **Force Session Sign-Out** | Sets `businesses/{businessId}.forceReauthAt` and revokes Firebase refresh tokens for all active members/owners | If `forceReauthAt` is newer than local login timestamp or token check returns `403 auth/id-token-revoked`, sign out and prompt fresh authentication. |
+| **Client App Policy & Maintenance Gate** | Writes `platformConfig/clientPolicy` (`minSupportedAppVersion`, `latestAppVersion`, `forceUpdate`, `maintenanceMode`, `maintenanceMessage`) | Pass `appVersion` & `deviceId` to `GET /client/entitlements`; if `maintenanceMode` or `updateRequired && forceUpdate` (`accessMode = BLOCKED`), block POS usage and show update/maintenance dialog. |
 | **Transfer Business Ownership** | Updates `businesses/{businessId}.ownerEmail` / clears old `ownerUid` | Check `businesses/{businessId}/members/{uid}` + `ownerUserId`; revoked users immediately lose access. |
 | **Issue Offline Ticket** | Generates signed `ES256` JWT (max `72h` offline) with `kid`, `capabilities`, `limits`, `freezeAt`, `nonce` | Verify signature locally using `TicketVerifier.fromJwks(...)` from `/pos/jwks` and store encrypted in `TicketStorage`. |
 
@@ -59,15 +62,16 @@ Returns the ECDSA P-256 (`ES256`) public verification keyset for `TicketVerifier
 ### B. `GET /client/me` *(Auth Required)*
 Returns the user's UID, email, and every business they own or actively belong to along with current status and plan name.
 
-### C. `GET /client/entitlements?businessId=<businessId>` *(Auth Required — Main Boot & Sync Endpoint)*
-Call on app launch, foreground resume, login, and whenever a Firestore snapshot fires.
+### C. `GET /client/entitlements?businessId=<businessId>&appVersion=<semver>&deviceId=<deviceId>` *(Auth Required — Main Boot & Sync Endpoint)*
+Call on app launch, foreground resume, login, and whenever a Firestore snapshot fires. Optional `appVersion` and `deviceId` enable remote force-update checks and per-device revocation enforcement.
 
 Response `data`:
 - `business`: `{ id, name, displayName, phone, status, planTier, updatedAt }`
 - `membership`: `{ uid, role, status }`
 - `subscription`: `{ businessId, planId, planName, planVersion, status, isUnassignedTrial, startsAt, expiresAt, trialEndsAt, updatedAt }`
 - `plan`: `{ planId, name, currentVersion, visibility, capabilities, limits }`
-- `enforcement`: `{ accessMode: "FULL" | "EXPIRING_WARNING" | "READ_ONLY" | "BLOCKED", canRead, canWrite, blockReason, daysUntilExpiry }`
+- `enforcement`: `{ accessMode: "FULL" | "EXPIRING_WARNING" | "READ_ONLY" | "BLOCKED", canRead, canWrite, blockReason, daysUntilExpiry, updateRequired, deviceRevoked, forceReauthAt }`
+- `appPolicy`: `{ minSupportedAppVersion, latestAppVersion, forceUpdate, maintenanceMode, maintenanceMessage }`
 - `ticket`: `{ ticket, expiresAt, mustSyncBefore, businessId, planId, planVersion, state, capabilities, limits }`
 
 ### D. `POST /client/ticket` *(Auth Required)*
@@ -87,7 +91,7 @@ Body:
   "acknowledgedBusinessStatus": "ACTIVE"
 }
 ```
-Writes `businesses/{businessId}.lastClientSync` so the **Business Details** screen in the Admin Panel displays the device's latest sync timestamp, app version, plan ID, and acknowledged state.
+Writes `businesses/{businessId}.lastClientSync` and registers/updates `businesses/{businessId}/devices/{deviceId}` (`status = 'ACTIVE'`, `lastSyncAt`, `appVersion`). If an admin revoked that `deviceId`, `/client/ack` returns `403`.
 
 ### F. `GET /client/notifications?businessId=<businessId>` *(Auth Required — Active User Popups)*
 Returns active broadcast notifications where `status != 'CANCELLED'`, `scheduledFor <= now`, not yet expired (`expiresAt`), matching the business subscription audience (`ALL`, `TRIAL`, or `PAID`), and not dismissed by this user (`users/{uid}/dismissedNotifications`).

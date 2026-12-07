@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type DependencyList } from 'react';
 import {
+  archiveBusiness,
   assignSubscription,
   changeSubscriptionPlan,
   clearNotifications,
@@ -19,9 +20,13 @@ import {
   deleteSingleAuditLog,
   deprecatePlanVersion,
   disableAccount,
+  enableAccount,
   exportData,
+  forceLogoutBusiness,
   getAccount,
   getBusiness,
+  getBusinessControls,
+  getClientAppPolicy,
   getEntitlementCatalog,
   getHealthMetrics,
   getStats,
@@ -40,10 +45,12 @@ import {
   publishPlanVersion,
   recordPayment,
   renewSubscription,
+  resetAccountPassword,
   resolveBusinessError,
   resumeBusiness,
   resumeSubscription,
   reversePayment,
+  revokeBusinessDevice,
   rolloutPlanVersion,
   searchSubscriptionByPhone,
   suspendBusiness,
@@ -53,6 +60,8 @@ import {
   updateAdmin,
   updateBusiness,
   updateBusinessAccess,
+  updateBusinessMemberStatus,
+  updateClientAppPolicy,
   updateEntitlementCatalog,
   updatePlan,
   updatePlanVersion,
@@ -63,8 +72,10 @@ import {
   type AuditLogsResponse,
   type BroadcastNotification,
   type Business,
+  type BusinessControlsResponse,
   type BusinessErrorLog,
   type ChangeSubscriptionPlanPayload,
+  type ClientAppPolicy,
   type CreateAccountPayload,
   type CreateBroadcastPayload,
   type CreateBusinessPayload,
@@ -1164,6 +1175,143 @@ export function useClearBusinessErrors() {
     setLoading(true);
     try {
       return await clearBusinessErrors(businessId);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  return { mutate, loading };
+}
+
+// ==================== Account Recovery & Security Controls ====================
+
+export function useEnableAccount() {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const mutate = useCallback(async (businessId: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      return await enableAccount(businessId);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to re-enable account';
+      setError(msg);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  return { mutate, loading, error };
+}
+
+export function useResetAccountPassword() {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const mutate = useCallback(async (businessId: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      return await resetAccountPassword(businessId);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to generate password reset link';
+      setError(msg);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  return { mutate, loading, error };
+}
+
+export function useArchiveBusiness() {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const mutate = useCallback(async (businessId: string) => {
+    setLoading(true);
+    setError(null);
+    try {
+      return await archiveBusiness(businessId);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to archive business';
+      setError(msg);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  return { mutate, loading, error };
+}
+
+export function useBusinessControls(
+  businessId: string | null | undefined,
+): ApiCallState<BusinessControlsResponse> {
+  return useApiCall(
+    async () => {
+      if (!businessId) return { members: [], devices: [], forceReauthAt: null };
+      return getBusinessControls(businessId);
+    },
+    Boolean(businessId),
+    [businessId],
+  );
+}
+
+export function useUpdateBusinessMemberStatus() {
+  const [loading, setLoading] = useState(false);
+  const mutate = useCallback(
+    async (businessId: string, uid: string, status: 'ACTIVE' | 'REVOKED') => {
+      setLoading(true);
+      try {
+        return await updateBusinessMemberStatus(businessId, uid, status);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [],
+  );
+  return { mutate, loading };
+}
+
+export function useRevokeBusinessDevice() {
+  const [loading, setLoading] = useState(false);
+  const mutate = useCallback(async (businessId: string, deviceId: string) => {
+    setLoading(true);
+    try {
+      return await revokeBusinessDevice(businessId, deviceId);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  return { mutate, loading };
+}
+
+export function useForceLogoutBusiness() {
+  const [loading, setLoading] = useState(false);
+  const mutate = useCallback(async (businessId: string) => {
+    setLoading(true);
+    try {
+      return await forceLogoutBusiness(businessId);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  return { mutate, loading };
+}
+
+export function useClientAppPolicy(enabled = true): ApiCallState<ClientAppPolicy> {
+  return useApiCall(() => getClientAppPolicy(), enabled, []);
+}
+
+export function useUpdateClientAppPolicy() {
+  const [loading, setLoading] = useState(false);
+  const mutate = useCallback(async (payload: ClientAppPolicy) => {
+    setLoading(true);
+    try {
+      return await updateClientAppPolicy(payload);
     } finally {
       setLoading(false);
     }

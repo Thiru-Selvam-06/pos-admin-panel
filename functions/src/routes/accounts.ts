@@ -137,4 +137,68 @@ router.post('/:businessId/account/disable', requireCapability('account.disable')
   }
 });
 
+/**
+ * POST /businesses/:businessId/account/enable
+ * Re-enable a disabled POS account
+ */
+router.post('/:businessId/account/enable', requireCapability('account.edit'), async (req: AuthenticatedRequest, res) => {
+  try {
+    if (!req.admin || !req.adminUid) {
+      res.status(401).json({ success: false, error: 'Not authenticated' });
+      return;
+    }
+
+    const existingAccount = await accountService.getAccount(req.params.businessId);
+    if (!existingAccount) {
+      res.status(404).json({ success: false, error: 'Account not found' });
+      return;
+    }
+
+    const account = await accountService.enableAccount(
+      existingAccount.id,
+      req.adminUid,
+      req.admin.email,
+    );
+    res.json({ success: true, data: account });
+  } catch (error) {
+    const statusCode = error instanceof Error && error.message === 'Account not found' ? 404 : 400;
+    res.status(statusCode).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to enable account',
+    });
+  }
+});
+
+/**
+ * POST /businesses/:businessId/account/reset-password
+ * Generate password reset link for POS account owner
+ */
+router.post('/:businessId/account/reset-password', requireCapability('account.edit'), async (req: AuthenticatedRequest, res) => {
+  try {
+    if (!req.admin || !req.adminUid) {
+      res.status(401).json({ success: false, error: 'Not authenticated' });
+      return;
+    }
+
+    const existingAccount = await accountService.getAccount(req.params.businessId);
+    if (!existingAccount) {
+      res.status(404).json({ success: false, error: 'Account not found' });
+      return;
+    }
+
+    const result = await accountService.generateAccountPasswordReset(
+      existingAccount.id,
+      req.adminUid,
+      req.admin.email,
+    );
+    res.json({ success: true, data: result });
+  } catch (error) {
+    const statusCode = error instanceof Error && error.message === 'Account not found' ? 404 : 400;
+    res.status(statusCode).json({
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to generate password reset link',
+    });
+  }
+});
+
 export default router;

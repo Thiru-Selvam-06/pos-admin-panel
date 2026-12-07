@@ -2,21 +2,28 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   useAccount,
+  useArchiveBusiness,
   useBusiness,
+  useBusinessControls,
   useBusinessErrors,
   useClearBusinessErrors,
   useDeleteBusinessError,
   useDisableAccount,
+  useEnableAccount,
   useEntitlementCatalog,
+  useForceLogoutBusiness,
   usePlans,
   useRenewSubscription,
+  useResetAccountPassword,
   useResolveBusinessError,
   useResumeBusiness,
   useResumeSubscription,
+  useRevokeBusinessDevice,
   useSubscription,
   useSuspendBusiness,
   useSuspendSubscription,
   useUpdateBusinessAccess,
+  useUpdateBusinessMemberStatus,
 } from '../data/useAdminData';
 import { downloadBusinessReport } from '../lib/api-client';
 import type { Account } from '../types/api';
@@ -41,10 +48,17 @@ export function BusinessDetails(): React.JSX.Element {
   const catalog = useEntitlementCatalog();
   const plans = usePlans();
   const businessErrors = useBusinessErrors({ businessId: id, limit: 50 }, Boolean(id));
+  const controls = useBusinessControls(id);
 
   const suspendBiz = useSuspendBusiness();
   const resumeBiz = useResumeBusiness();
+  const archiveBiz = useArchiveBusiness();
   const disableAcc = useDisableAccount();
+  const enableAcc = useEnableAccount();
+  const resetPwd = useResetAccountPassword();
+  const forceLogout = useForceLogoutBusiness();
+  const updateMemberStatus = useUpdateBusinessMemberStatus();
+  const revokeDevice = useRevokeBusinessDevice();
   const suspendSub = useSuspendSubscription();
   const resumeSub = useResumeSubscription();
   const renewSub = useRenewSubscription();
@@ -57,6 +71,7 @@ export function BusinessDetails(): React.JSX.Element {
   const [transferringBiz, setTransferringBiz] = useState(false);
   const [creatingAccount, setCreatingAccount] = useState(false);
   const [createdAccountBanner, setCreatedAccountBanner] = useState<Account | null>(null);
+  const [resetLinkBanner, setResetLinkBanner] = useState<{ email: string; resetLink: string } | null>(null);
   const [updatingEmail, setUpdatingEmail] = useState(false);
   const [assigningSub, setAssigningSub] = useState(false);
   const [changingPlanSub, setChangingPlanSub] = useState(false);
@@ -244,6 +259,88 @@ export function BusinessDetails(): React.JSX.Element {
     }
   };
 
+  const handleEnableAccount = async () => {
+    if (!acc || !confirm(`Re-enable POS account "${acc.email}"?`)) return;
+    try {
+      await enableAcc.mutate(id);
+      toast.success('POS account re-enabled');
+      account.reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to re-enable account');
+    }
+  };
+
+  const handleResetPassword = async () => {
+    if (!acc || !confirm(`Generate password reset link and revoke active tokens for "${acc.email}"?`)) return;
+    try {
+      const res = await resetPwd.mutate(id);
+      setResetLinkBanner(res);
+      toast.success('Password reset link generated');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to generate password reset link');
+    }
+  };
+
+  const handleArchiveBusiness = async () => {
+    if (
+      !biz ||
+      !confirm(
+        `Archive "${formatBusinessName(biz)}"? All member tokens and POS access will be permanently blocked.`,
+      )
+    ) {
+      return;
+    }
+    try {
+      await archiveBiz.mutate(biz.id);
+      toast.success('Business archived');
+      business.reload();
+      controls.reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to archive business');
+    }
+  };
+
+  const handleForceLogout = async () => {
+    if (!biz || !confirm(`Force sign-out all users & sessions for "${formatBusinessName(biz)}"?`)) {
+      return;
+    }
+    try {
+      const res = await forceLogout.mutate(biz.id);
+      toast.success(`Revoked refresh tokens for ${res.revokedUidsCount} session(s)`);
+      business.reload();
+      controls.reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to force sign-out');
+    }
+  };
+
+  const handleToggleMemberStatus = async (uid: string, currentStatus: string) => {
+    if (!biz) return;
+    const nextStatus = currentStatus === 'REVOKED' ? 'ACTIVE' : 'REVOKED';
+    const verb = nextStatus === 'REVOKED' ? 'Revoke POS access' : 'Restore POS access';
+    if (!confirm(`${verb} for member ${uid}?`)) return;
+    try {
+      await updateMemberStatus.mutate(biz.id, uid, nextStatus);
+      toast.success(`Member ${nextStatus === 'REVOKED' ? 'access revoked' : 'access restored'}`);
+      controls.reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update member status');
+    }
+  };
+
+  const handleRevokeDevice = async (deviceId: string) => {
+    if (!biz || !confirm(`Revoke POS device "${deviceId}"? Sync attempts from this device will be blocked.`)) {
+      return;
+    }
+    try {
+      await revokeDevice.mutate(biz.id, deviceId);
+      toast.success('POS device revoked');
+      controls.reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to revoke device');
+    }
+  };
+
   const handleSuspendSubscription = async () => {
     if (!confirm('Suspend this subscription immediately?')) return;
     try {
@@ -319,6 +416,26 @@ export function BusinessDetails(): React.JSX.Element {
                 </button>
               </CapabilityGate>
             ) : null}
+            <CapabilityGate capability="biz.edit">
+              <button
+                className="button button-secondary"
+                onClick={() => void handleForceLogout()}
+                disabled={forceLogout.loading}
+              >
+                {forceLogout.loading ? 'Signing out…' : 'Force logout all'}
+              </button>
+            </CapabilityGate>
+            {biz.status !== 'ARCHIVED' ? (
+              <CapabilityGate capability="biz.suspend">
+                <button
+                  className="button button-danger"
+                  onClick={() => void handleArchiveBusiness()}
+                  disabled={archiveBiz.loading}
+                >
+                  {archiveBiz.loading ? 'Archiving…' : 'Archive business'}
+                </button>
+              </CapabilityGate>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -389,10 +506,19 @@ export function BusinessDetails(): React.JSX.Element {
             subtitle="Firebase Auth & POS login credentials"
             action={
               acc ? (
-                <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                   <CapabilityGate capability="account.edit">
                     <button className="button button-secondary" onClick={() => setUpdatingEmail(true)}>
                       Update email
+                    </button>
+                  </CapabilityGate>
+                  <CapabilityGate capability="account.edit">
+                    <button
+                      className="button button-secondary"
+                      onClick={() => void handleResetPassword()}
+                      disabled={resetPwd.loading}
+                    >
+                      {resetPwd.loading ? 'Generating…' : 'Reset password'}
                     </button>
                   </CapabilityGate>
                   {acc.status !== 'DISABLED' ? (
@@ -405,7 +531,17 @@ export function BusinessDetails(): React.JSX.Element {
                         Disable account
                       </button>
                     </CapabilityGate>
-                  ) : null}
+                  ) : (
+                    <CapabilityGate capability="account.edit">
+                      <button
+                        className="button button-primary"
+                        onClick={() => void handleEnableAccount()}
+                        disabled={enableAcc.loading}
+                      >
+                        {enableAcc.loading ? 'Enabling…' : 'Re-enable account'}
+                      </button>
+                    </CapabilityGate>
+                  )}
                 </div>
               ) : (
                 <CapabilityGate capability="account.create">
@@ -423,6 +559,30 @@ export function BusinessDetails(): React.JSX.Element {
                   POS Account created! Firebase UID:{' '}
                   <strong><code>{createdAccountBanner.firebaseUid || createdAccountBanner.id}</code></strong>
                 </p>
+              </div>
+            ) : null}
+
+            {resetLinkBanner ? (
+              <div className="notice" style={{ margin: 'var(--space-3)' }}>
+                <span>🔑</span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <p style={{ marginBottom: '0.35rem' }}>
+                    Password reset link generated for <strong>{resetLinkBanner.email}</strong> (share directly with user):
+                  </p>
+                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <code style={{ wordBreak: 'break-all', fontSize: '0.75rem' }}>{resetLinkBanner.resetLink}</code>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(resetLinkBanner.resetLink);
+                        toast.success('Reset link copied to clipboard');
+                      }}
+                    >
+                      Copy link
+                    </button>
+                  </div>
+                </div>
               </div>
             ) : null}
 
@@ -753,6 +913,153 @@ export function BusinessDetails(): React.JSX.Element {
                 </div>
               </div>
             </CapabilityGate>
+          </Panel>
+
+          <Panel
+            title="Registered POS Devices & Team Access"
+            subtitle="Inspect synced Android devices, revoke lost hardware, manage team member access, and force session sign-out"
+            action={
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={() => controls.reload()}
+                >
+                  Refresh
+                </button>
+                <CapabilityGate capability="biz.edit">
+                  <button
+                    type="button"
+                    className="button button-danger"
+                    disabled={forceLogout.loading}
+                    onClick={() => void handleForceLogout()}
+                  >
+                    {forceLogout.loading ? 'Signing out…' : 'Force logout all sessions'}
+                  </button>
+                </CapabilityGate>
+              </div>
+            }
+          >
+            {controls.loading ? (
+              <LoadingRows count={3} />
+            ) : controls.error ? (
+              <ErrorState message={controls.error} onRetry={controls.reload} />
+            ) : (
+              <div style={{ padding: 'var(--space-4)', display: 'grid', gap: '1.25rem' }}>
+                {controls.data?.forceReauthAt ? (
+                  <div className="notice">
+                    <span>🔒</span>
+                    <p>
+                      Last forced sign-out:{' '}
+                      <strong>{formatDate(controls.data.forceReauthAt, reportingTimeZone)}</strong>
+                    </p>
+                  </div>
+                ) : null}
+
+                <div>
+                  <h4 style={{ marginBottom: '0.5rem' }}>
+                    Team Members ({controls.data?.members.length ?? 0})
+                  </h4>
+                  {(controls.data?.members ?? []).length === 0 ? (
+                    <p className="muted" style={{ fontSize: '0.875rem' }}>
+                      No team member records found beyond owner metadata.
+                    </p>
+                  ) : (
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>USER / EMAIL</th>
+                            <th>ROLE</th>
+                            <th>STATUS</th>
+                            <th>UPDATED</th>
+                            <th>ACTIONS</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(controls.data?.members ?? []).map((member) => (
+                            <tr key={member.uid}>
+                              <td>
+                                <strong>{member.email || member.displayName || 'POS User'}</strong>
+                                <div className="table-sub"><code>{member.uid}</code></div>
+                              </td>
+                              <td><Badge value={member.role} /></td>
+                              <td><Badge value={member.status} /></td>
+                              <td>{formatDate(member.updatedAt || member.joinedAt, reportingTimeZone)}</td>
+                              <td>
+                                <CapabilityGate capability="biz.edit">
+                                  <button
+                                    type="button"
+                                    className={member.status === 'REVOKED' ? 'button button-primary' : 'button button-danger'}
+                                    disabled={updateMemberStatus.loading}
+                                    onClick={() => void handleToggleMemberStatus(member.uid, member.status)}
+                                  >
+                                    {member.status === 'REVOKED' ? 'Restore access' : 'Revoke access'}
+                                  </button>
+                                </CapabilityGate>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <h4 style={{ marginBottom: '0.5rem' }}>
+                    Synced POS Devices ({controls.data?.devices.length ?? 0})
+                  </h4>
+                  {(controls.data?.devices ?? []).length === 0 ? (
+                    <p className="muted" style={{ fontSize: '0.875rem' }}>
+                      No synced devices recorded yet. Devices register automatically when POS calls POST /client/ack.
+                    </p>
+                  ) : (
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>DEVICE ID</th>
+                            <th>USER EMAIL</th>
+                            <th>APP VERSION</th>
+                            <th>STATUS</th>
+                            <th>LAST SYNC</th>
+                            <th>ACTIONS</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(controls.data?.devices ?? []).map((device) => (
+                            <tr key={device.deviceId}>
+                              <td><code>{device.deviceId}</code></td>
+                              <td>{device.email || '—'}</td>
+                              <td>{device.appVersion || '—'}</td>
+                              <td><Badge value={device.status} /></td>
+                              <td>{formatDate(device.lastSyncAt || device.updatedAt, reportingTimeZone)}</td>
+                              <td>
+                                {device.status !== 'REVOKED' ? (
+                                  <CapabilityGate capability="biz.edit">
+                                    <button
+                                      type="button"
+                                      className="button button-danger"
+                                      disabled={revokeDevice.loading}
+                                      onClick={() => void handleRevokeDevice(device.deviceId)}
+                                    >
+                                      Revoke device
+                                    </button>
+                                  </CapabilityGate>
+                                ) : (
+                                  <span className="muted">Revoked</span>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </Panel>
 
           <Panel

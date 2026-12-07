@@ -1,4 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
+import { getApps } from 'firebase-admin/app';
+import { getAppCheck } from 'firebase-admin/app-check';
 import { auth } from '../lib/firebase-admin';
 
 export interface PosUserRequest extends Request {
@@ -8,7 +10,8 @@ export interface PosUserRequest extends Request {
 
 /**
  * Verifies a Firebase Auth ID token for regular Android POS app users
- * (business owners & members). Enforces token revocation and disabled accounts.
+ * (business owners & members). Enforces token revocation, disabled accounts,
+ * and optional Firebase App Check attestation when ENFORCE_APP_CHECK=true.
  */
 export async function authenticatePosUser(
   req: PosUserRequest,
@@ -16,6 +19,20 @@ export async function authenticatePosUser(
   next: NextFunction,
 ): Promise<void> {
   try {
+    if (process.env.ENFORCE_APP_CHECK === 'true') {
+      const appCheckToken = req.header('X-Firebase-AppCheck');
+      if (!appCheckToken) {
+        res.status(401).json({ success: false, error: 'Missing X-Firebase-AppCheck token' });
+        return;
+      }
+      try {
+        await getAppCheck(getApps()[0]).verifyToken(appCheckToken);
+      } catch {
+        res.status(401).json({ success: false, error: 'Invalid or expired App Check token' });
+        return;
+      }
+    }
+
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       res.status(401).json({ success: false, error: 'Missing or invalid Authorization header' });

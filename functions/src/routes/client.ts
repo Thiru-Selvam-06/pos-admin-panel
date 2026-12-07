@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { PosUserRequest } from '../middleware/pos-user-auth';
 import { db } from '../lib/firebase-admin';
-import { toIsoString } from '../lib/business-service';
+import { toIsoString, getClientAppPolicy } from '../lib/business-service';
+import { compareSemver } from '../middleware/sanitize';
 import { getSubscription } from '../lib/subscription-service';
 import { buildSignedTicketForBusiness } from '../lib/ticket-service';
 import { getPlan } from '../lib/plan-service';
@@ -151,10 +152,21 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
 
     const biz = access.businessData;
     const businessStatus = (biz.status || 'ACTIVE') as 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
-    const [subscription, signedTicket] = await Promise.all([
+    const deviceId = typeof req.query.deviceId === 'string' ? req.query.deviceId.trim() : '';
+    const appVersion = typeof req.query.appVersion === 'string' ? req.query.appVersion.trim() : '';
+
+    const [subscription, signedTicket, appPolicy, deviceSnap] = await Promise.all([
       getSubscription(businessId),
       buildSignedTicketForBusiness(businessId, { writeAudit: false }),
+      getClientAppPolicy(),
+      deviceId ? db.collection('businesses').doc(businessId).collection('devices').doc(deviceId).get() : Promise.resolve(null),
     ]);
+
+    const deviceData = deviceSnap?.exists ? (deviceSnap.data() as any) : null;
+    const deviceRevoked = deviceData?.status === 'REVOKED';
+    const versionBelowMin =
+      Boolean(appVersion) && compareSemver(appVersion, appPolicy.minSupportedAppVersion) < 0;
+    const updateRequired = versionBelowMin;
 
     const planDoc = subscription?.planId && !subscription.isUnassignedTrial
       ? await getPlan(subscription.planId)
@@ -173,7 +185,22 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
     let canWrite = true;
     let blockReason: string | null = null;
 
-    if (businessStatus === 'SUSPENDED' || businessStatus === 'ARCHIVED') {
+    if (deviceRevoked) {
+      accessMode = 'BLOCKED';
+      canRead = false;
+      canWrite = false;
+      blockReason = 'This device has been revoked by administrator. Please sign in again on an authorized device.';
+    } else if (appPolicy.maintenanceMode) {
+      accessMode = 'BLOCKED';
+      canRead = false;
+      canWrite = false;
+      blockReason = appPolicy.maintenanceMessage || 'Service is currently under scheduled maintenance.';
+    } else if (appPolicy.forceUpdate && versionBelowMin) {
+      accessMode = 'BLOCKED';
+      canRead = false;
+      canWrite = false;
+      blockReason = `App update required (minimum v${appPolicy.minSupportedAppVersion}). Please update to continue.`;
+    } else if (businessStatus === 'SUSPENDED' || businessStatus === 'ARCHIVED') {
       accessMode = 'BLOCKED';
       canRead = false;
       canWrite = false;
@@ -235,7 +262,11 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
           canWrite,
           blockReason,
           daysUntilExpiry,
+          updateRequired,
+          deviceRevoked,
+          forceReauthAt: biz.forceReauthAt || null,
         },
+        appPolicy,
         ticket: signedTicket,
         serverTime: new Date().toISOString(),
       },
@@ -316,13 +347,32 @@ router.post('/ack', async (req: PosUserRequest, res) => {
       return;
     }
 
+    const trimmedDeviceId =
+      typeof deviceId === 'string' && deviceId.trim() ? deviceId.trim().slice(0, 140) : 'android-unknown';
+    const trimmedVersion =
+      typeof appVersion === 'string' && appVersion.trim() ? appVersion.trim().slice(0, 64) : 'unknown';
+
+    const deviceRef = db
+      .collection('businesses')
+      .doc(trimmedBiz)
+      .collection('devices')
+      .doc(trimmedDeviceId);
+    const existingDevice = await deviceRef.get();
+    if (existingDevice.exists && existingDevice.data()?.status === 'REVOKED') {
+      res.status(403).json({
+        success: false,
+        error: 'This device has been revoked by administrator',
+      });
+      return;
+    }
+
     const ackAt = new Date().toISOString();
     const lastClientSync = {
       at: ackAt,
       uid,
       email: req.userEmail || '',
-      deviceId: typeof deviceId === 'string' && deviceId.trim() ? deviceId.trim() : 'android-unknown',
-      appVersion: typeof appVersion === 'string' && appVersion.trim() ? appVersion.trim() : 'unknown',
+      deviceId: trimmedDeviceId,
+      appVersion: trimmedVersion,
       acknowledgedPlanId: acknowledgedPlanId ? String(acknowledgedPlanId) : null,
       acknowledgedPlanVersion: Number.isFinite(Number(acknowledgedPlanVersion))
         ? Number(acknowledgedPlanVersion)
@@ -331,7 +381,21 @@ router.post('/ack', async (req: PosUserRequest, res) => {
       acknowledgedBusinessStatus: acknowledgedBusinessStatus ? String(acknowledgedBusinessStatus) : null,
     };
 
-    await db.collection('businesses').doc(trimmedBiz).set({ lastClientSync }, { merge: true });
+    await Promise.all([
+      db.collection('businesses').doc(trimmedBiz).set({ lastClientSync }, { merge: true }),
+      deviceRef.set(
+        {
+          deviceId: trimmedDeviceId,
+          uid,
+          email: req.userEmail || '',
+          appVersion: trimmedVersion,
+          lastSyncAt: ackAt,
+          status: 'ACTIVE',
+          updatedAt: ackAt,
+        },
+        { merge: true },
+      ),
+    ]);
 
     res.json({
       success: true,

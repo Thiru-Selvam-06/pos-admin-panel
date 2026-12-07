@@ -255,4 +255,106 @@ router.get('/:id/report', requireCapability('biz.read'), async (req: Authenticat
   }
 });
 
+/**
+ * POST /businesses/:id/archive
+ * Archive a business permanently
+ */
+router.post('/:id/archive', requireCapability('biz.suspend'), async (req: AuthenticatedRequest, res) => {
+  try {
+    if (!req.admin || !req.adminUid) {
+      res.status(401).json({ success: false, error: 'Not authenticated' });
+      return;
+    }
+    const updated = await businessService.archiveBusiness(req.params.id, req.adminUid, req.admin.email);
+    res.json({ success: true, data: updated });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to archive business';
+    res.status(msg === 'Business not found' ? 404 : 400).json({ success: false, error: msg });
+  }
+});
+
+/**
+ * GET /businesses/:id/controls
+ * Fetch members & synced devices for admin management
+ */
+router.get('/:id/controls', requireCapability('biz.read'), async (req: AuthenticatedRequest, res) => {
+  try {
+    const data = await businessService.listBusinessControls(req.params.id);
+    res.json({ success: true, data });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to load business controls';
+    res.status(msg === 'Business not found' ? 404 : 500).json({ success: false, error: msg });
+  }
+});
+
+/**
+ * PATCH /businesses/:id/members/:uid
+ * Revoke or reactivate a business staff member
+ */
+router.patch('/:id/members/:uid', requireCapability('biz.edit'), async (req: AuthenticatedRequest, res) => {
+  try {
+    if (!req.admin || !req.adminUid) {
+      res.status(401).json({ success: false, error: 'Not authenticated' });
+      return;
+    }
+    const status = req.body?.status === 'REVOKED' ? 'REVOKED' : 'ACTIVE';
+    const updated = await businessService.setBusinessMemberStatus(
+      req.params.id,
+      req.params.uid,
+      status,
+      req.adminUid,
+      req.admin.email,
+    );
+    res.json({ success: true, data: updated });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to update member access';
+    res.status(msg.includes('not found') ? 404 : 400).json({ success: false, error: msg });
+  }
+});
+
+/**
+ * DELETE /businesses/:id/devices/:deviceId
+ * Revoke a synced POS device and force token re-auth
+ */
+router.delete('/:id/devices/:deviceId', requireCapability('biz.edit'), async (req: AuthenticatedRequest, res) => {
+  try {
+    if (!req.admin || !req.adminUid) {
+      res.status(401).json({ success: false, error: 'Not authenticated' });
+      return;
+    }
+    const revoked = await businessService.revokeBusinessDevice(
+      req.params.id,
+      req.params.deviceId,
+      req.adminUid,
+      req.admin.email,
+    );
+    res.json({ success: true, data: revoked });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to revoke device';
+    res.status(msg === 'Business not found' ? 404 : 400).json({ success: false, error: msg });
+  }
+});
+
+/**
+ * POST /businesses/:id/force-logout
+ * Immediately revoke Firebase refresh tokens for all users of this business
+ */
+router.post('/:id/force-logout', requireCapability('biz.edit'), async (req: AuthenticatedRequest, res) => {
+  try {
+    if (!req.admin || !req.adminUid) {
+      res.status(401).json({ success: false, error: 'Not authenticated' });
+      return;
+    }
+    const result = await businessService.forceLogoutBusiness(
+      req.params.id,
+      req.adminUid,
+      req.admin.email,
+    );
+    res.json({ success: true, data: result });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to force logout sessions';
+    res.status(msg === 'Business not found' ? 404 : 400).json({ success: false, error: msg });
+  }
+});
+
 export default router;

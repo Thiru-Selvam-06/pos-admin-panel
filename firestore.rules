@@ -1371,5 +1371,21 @@ service cloud.firestore {
     match /businessErrors/{errorId} {
       allow read, write: if false;
     }
+
+    // Registered POS Devices per business (active members read-only; backend manages revocations)
+    match /businesses/{businessId}/devices/{deviceId} {
+      allow read: if isSignedIn() && isValidId(businessId) && isValidId(deviceId) && isActiveBusinessMember(businessId);
+      allow write: if false;
+    }
+
+    // Platform client policy (version gate / maintenance notice) & distributed rate-limit counters
+    match /platformConfig/clientPolicy {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /rateLimitBuckets/{bucketId} {
+      allow read, write: if false;
+    }
   }
 }

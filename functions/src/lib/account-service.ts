@@ -222,3 +222,81 @@ export async function disableAccount(
 
   return after as AccountDoc;
 }
+
+/**
+ * Re-enable a previously disabled POS account in both Firestore and Firebase Auth
+ */
+export async function enableAccount(
+  accountId: string,
+  adminUid: string,
+  adminEmail: string,
+): Promise<AccountDoc> {
+  const accountRef = db.collection('accounts').doc(accountId);
+  const doc = await accountRef.get();
+
+  if (!doc.exists) {
+    throw new Error('Account not found');
+  }
+
+  const before = doc.data() as AccountDoc;
+  if (before.status === 'ACTIVE') {
+    throw new Error('Account is already active');
+  }
+
+  if (before.firebaseUid) {
+    await auth.updateUser(before.firebaseUid, {
+      disabled: false,
+    });
+  }
+
+  const updates = {
+    status: 'ACTIVE' as const,
+    updatedAt: new Date().toISOString(),
+  };
+  await accountRef.update(updates);
+  const after = { ...before, ...updates };
+
+  await writeAuditLog({
+    adminUid,
+    adminEmail,
+    action: 'account.enable',
+    resourceType: 'account',
+    resourceId: accountId,
+    before,
+    after,
+  });
+
+  return after as AccountDoc;
+}
+
+/**
+ * Generate a Firebase Auth password-reset link for the business's POS account email
+ */
+export async function generateAccountPasswordReset(
+  accountId: string,
+  adminUid: string,
+  adminEmail: string,
+): Promise<{ email: string; resetLink: string }> {
+  const doc = await db.collection('accounts').doc(accountId).get();
+  if (!doc.exists) {
+    throw new Error('Account not found');
+  }
+
+  const account = doc.data() as AccountDoc;
+  if (!account.email) {
+    throw new Error('Account has no email address');
+  }
+
+  const resetLink = await auth.generatePasswordResetLink(account.email);
+
+  await writeAuditLog({
+    adminUid,
+    adminEmail,
+    action: 'account.reset_password',
+    resourceType: 'account',
+    resourceId: accountId,
+    metadata: { businessId: account.businessId, email: account.email },
+  });
+
+  return { email: account.email, resetLink };
+}

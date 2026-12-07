@@ -7,8 +7,12 @@ import type {
   AuditLogsResponse,
   BroadcastNotification,
   Business,
+  BusinessControlsResponse,
+  BusinessDevice,
   BusinessErrorLog,
+  BusinessMember,
   ChangeSubscriptionPlanPayload,
+  ClientAppPolicy,
   CreateAccountPayload,
   CreateBroadcastPayload,
   CreateBusinessPayload,
@@ -633,5 +637,57 @@ export const functionsApiClient = {
 
   clearBusinessErrors(businessId?: string): Promise<{ deleted: number }> {
     return apiDelete<{ deleted: number }>(`/errors${buildQuery({ businessId })}`);
+  },
+
+  // Account Recovery & Business Security Controls
+  enableAccount(businessId: string): Promise<Account> {
+    return apiPost<Account>(`/businesses/${encodeURIComponent(businessId)}/account/enable`);
+  },
+
+  resetAccountPassword(businessId: string): Promise<{ email: string; resetLink: string }> {
+    return apiPost<{ email: string; resetLink: string }>(
+      `/businesses/${encodeURIComponent(businessId)}/account/reset-password`,
+    );
+  },
+
+  archiveBusiness(businessId: string): Promise<Business> {
+    return apiPost<Business>(`/businesses/${encodeURIComponent(businessId)}/archive`);
+  },
+
+  getBusinessControls(businessId: string): Promise<BusinessControlsResponse> {
+    return apiGet<BusinessControlsResponse>(`/businesses/${encodeURIComponent(businessId)}/controls`);
+  },
+
+  updateBusinessMemberStatus(
+    businessId: string,
+    uid: string,
+    status: 'ACTIVE' | 'REVOKED',
+  ): Promise<BusinessMember> {
+    return apiPatch<BusinessMember>(
+      `/businesses/${encodeURIComponent(businessId)}/members/${encodeURIComponent(uid)}`,
+      { status },
+    );
+  },
+
+  revokeBusinessDevice(businessId: string, deviceId: string): Promise<BusinessDevice> {
+    return apiDelete<BusinessDevice>(
+      `/businesses/${encodeURIComponent(businessId)}/devices/${encodeURIComponent(deviceId)}`,
+    );
+  },
+
+  forceLogoutBusiness(
+    businessId: string,
+  ): Promise<{ revokedUidsCount: number; forceReauthAt: string }> {
+    return apiPost<{ revokedUidsCount: number; forceReauthAt: string }>(
+      `/businesses/${encodeURIComponent(businessId)}/force-logout`,
+    );
+  },
+
+  getClientAppPolicy(): Promise<ClientAppPolicy> {
+    return apiGet<ClientAppPolicy>('/config/app-policy');
+  },
+
+  updateClientAppPolicy(payload: ClientAppPolicy): Promise<ClientAppPolicy> {
+    return apiPut<ClientAppPolicy>('/config/app-policy', payload);
   },
 };
