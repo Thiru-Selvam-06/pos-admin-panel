@@ -20,6 +20,7 @@ import type {
   BusinessAccessOverrides,
   BusinessControlsResponse,
   BusinessDevice,
+  BusinessDiagnosticsResponse,
   BusinessErrorLog,
   BusinessMember,
   ChangeSubscriptionPlanPayload,
@@ -75,6 +76,7 @@ export type {
   BusinessAccessOverrides,
   BusinessControlsResponse,
   BusinessDevice,
+  BusinessDiagnosticsResponse,
   BusinessErrorLog,
   BusinessMember,
   ChangeSubscriptionPlanPayload,
@@ -501,6 +503,12 @@ export function getBusinessControls(businessId: string): Promise<BusinessControl
   return functionsApiClient.getBusinessControls(businessId);
 }
 
+export function getBusinessDiagnostics(
+  businessId: string,
+): Promise<BusinessDiagnosticsResponse> {
+  return functionsApiClient.getBusinessDiagnostics(businessId);
+}
+
 export function updateBusinessMemberStatus(
   businessId: string,
   uid: string,
@@ -604,6 +612,7 @@ export const apiClient = {
   resetAccountPassword,
   archiveBusiness,
   getBusinessControls,
+  getBusinessDiagnostics,
   updateBusinessMemberStatus,
   revokeBusinessDevice,
   forceLogoutBusiness,

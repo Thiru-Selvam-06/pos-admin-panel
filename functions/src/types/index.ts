@@ -369,6 +369,67 @@ export interface BusinessMemberDoc {
   joinedAt?: string;
 }
 
+export type DiagnosticCheckStatus = 'OK' | 'WARN' | 'BROKEN';
+export type DiagnosticPillarKey = 'ADMIN_BACKEND' | 'CLOUD' | 'OPERATIONS';
+
+export interface DiagnosticCheckItem {
+  id: string;
+  pillar: DiagnosticPillarKey;
+  label: string;
+  status: DiagnosticCheckStatus;
+  detail: string;
+  actionHint?: string;
+}
+
+export interface BusinessDiagnosticsResult {
+  businessId: string;
+  checkedAt: string;
+  overallStatus: 'HEALTHY' | 'DEGRADED' | 'DISCONNECTED';
+  score: {
+    passed: number;
+    warned: number;
+    broken: number;
+    total: number;
+  };
+  pillars: {
+    adminBackend: {
+      status: 'CONNECTED' | 'DEGRADED' | 'DISCONNECTED';
+      summary: string;
+      lastSyncAt?: string;
+      syncAgeHours: number | null;
+      activeDevices: number;
+      revokedDevices: number;
+      forceReauthPending: boolean;
+    };
+    cloud: {
+      status: 'CONNECTED' | 'DEGRADED' | 'DISCONNECTED';
+      summary: string;
+      hasPosAccount: boolean;
+      accountStatus?: string;
+      authUserExists: boolean;
+      authDisabled: boolean;
+      activeMembersCount: number;
+      revokedMembersCount: number;
+      ownerMembershipIndexed: boolean;
+      hasValidPhoneE164: boolean;
+    };
+    operations: {
+      status: 'HEALTHY' | 'DEGRADED' | 'BLOCKED';
+      summary: string;
+      businessStatus: string;
+      subscriptionStatus: string;
+      planName: string;
+      hasAssignedPlan: boolean;
+      unresolvedErrorCount: number;
+      unresolvedFatalCount: number;
+      policyBlocked: boolean;
+    };
+  };
+  checks: DiagnosticCheckItem[];
+  brokenConnections: DiagnosticCheckItem[];
+  missingItems: DiagnosticCheckItem[];
+}
+
 // ============================================================================
 // API Responses
 // ============================================================================

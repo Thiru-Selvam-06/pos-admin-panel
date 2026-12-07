@@ -27,6 +27,47 @@ import { CapabilityGate } from '../components/CapabilityGate';
 
 const PAGE_SIZE = 50;
 
+function computeBusinessRowConnection(
+  biz: Business,
+  sub: Subscription | undefined,
+): { badge: 'CONNECTED' | 'DEGRADED' | 'DISCONNECTED' | 'BLOCKED'; detail: string } {
+  if (biz.status !== 'ACTIVE') {
+    return { badge: 'DISCONNECTED', detail: `Workspace ${biz.status}` };
+  }
+  if (sub?.status === 'FROZEN') {
+    return { badge: 'BLOCKED', detail: 'Subscription FROZEN (Read-only)' };
+  }
+  if (!biz.ownerUid && !biz.accountId) {
+    return { badge: 'DISCONNECTED', detail: 'Missing Cloud UID / account' };
+  }
+
+  const lacks: string[] = [];
+  if (!biz.lastClientSync?.at) {
+    lacks.push('No app sync yet');
+  } else {
+    const ageHours = Math.round(
+      (Date.now() - new Date(biz.lastClientSync.at).getTime()) / 3_600_000,
+    );
+    if (Number.isFinite(ageHours) && ageHours > 72) {
+      lacks.push(`Sync stale (${Math.floor(ageHours / 24)}d)`);
+    }
+  }
+  if (sub?.status === 'EXPIRING') {
+    lacks.push('Plan expiring');
+  } else if (!sub || sub.isUnassignedTrial) {
+    lacks.push('No plan assigned');
+  }
+  if (!biz.phone) {
+    lacks.push('Missing phone');
+  }
+
+  if (lacks.length > 0) {
+    return { badge: 'DEGRADED', detail: lacks.slice(0, 2).join(' · ') };
+  }
+
+  return { badge: 'CONNECTED', detail: 'Backend, Cloud & Ops OK' };
+}
+
 export function Businesses(): React.JSX.Element {
   const navigate = useNavigate();
   const [cursorStack, setCursorStack] = useState<(string | undefined)[]>([undefined]);
@@ -247,6 +288,27 @@ export function Businesses(): React.JSX.Element {
       label: 'STATUS',
       sortable: true,
       render: (biz) => <Badge value={biz.status} />,
+    },
+    {
+      key: 'connection',
+      label: 'CONNECTION & OPS',
+      sortable: false,
+      render: (biz) => {
+        const sub = subscriptionMap.get(biz.id);
+        const conn = computeBusinessRowConnection(biz, sub);
+        return (
+          <button
+            type="button"
+            className="text-action"
+            style={{ padding: 0, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: '0.2rem', alignItems: 'flex-start' }}
+            onClick={() => navigate(`/businesses/${biz.id}#diagnostics`)}
+            title="Inspect Backend, Cloud & Operations diagnostics"
+          >
+            <Badge value={conn.badge} />
+            <small className="muted">{conn.detail}</small>
+          </button>
+        );
+      },
     },
     {
       key: 'planTier',

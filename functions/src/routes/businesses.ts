@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { AuthenticatedRequest } from '../types';
 import { requireCapability } from '../middleware/auth';
 import * as businessService from '../lib/business-service';
+import { getBusinessDiagnostics } from '../lib/business-diagnostics';
 import { generateBusinessReport, ReportFormat, ReportType } from '../lib/report-service';
 
 const router = Router();
@@ -270,6 +271,20 @@ router.post('/:id/archive', requireCapability('biz.suspend'), async (req: Authen
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Failed to archive business';
     res.status(msg === 'Business not found' ? 404 : 400).json({ success: false, error: msg });
+  }
+});
+
+/**
+ * GET /businesses/:id/diagnostics
+ * Live connection & operational health checks across Admin Backend, Cloud Auth/Firestore, and POS Operations
+ */
+router.get('/:id/diagnostics', requireCapability('biz.read'), async (req: AuthenticatedRequest, res) => {
+  try {
+    const diagnostics = await getBusinessDiagnostics(req.params.id);
+    res.json({ success: true, data: diagnostics });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to compute business diagnostics';
+    res.status(msg === 'Business not found' ? 404 : 500).json({ success: false, error: msg });
   }
 });
 

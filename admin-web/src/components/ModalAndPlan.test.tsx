@@ -75,6 +75,83 @@ vi.mock('../lib/api-client', () => ({
   resetAccountPassword: vi.fn(),
   archiveBusiness: vi.fn(),
   getBusinessControls: vi.fn().mockResolvedValue({ members: [], devices: [], forceReauthAt: null }),
+  getBusinessDiagnostics: vi.fn().mockResolvedValue({
+    businessId: 'biz_sec_1',
+    checkedAt: '2026-12-07T09:00:00.000Z',
+    overallStatus: 'DEGRADED',
+    score: { passed: 7, warned: 2, broken: 1, total: 10 },
+    pillars: {
+      adminBackend: {
+        status: 'DEGRADED',
+        summary: 'Partial sync: client heartbeat or device registration lacking.',
+        syncAgeHours: null,
+        activeDevices: 1,
+        revokedDevices: 0,
+        forceReauthPending: false,
+      },
+      cloud: {
+        status: 'DISCONNECTED',
+        summary: 'Cloud Auth or Firestore ownership link broken.',
+        hasPosAccount: true,
+        accountStatus: 'DISABLED',
+        authUserExists: true,
+        authDisabled: true,
+        activeMembersCount: 1,
+        revokedMembersCount: 0,
+        ownerMembershipIndexed: true,
+        hasValidPhoneE164: true,
+      },
+      operations: {
+        status: 'HEALTHY',
+        summary: 'Workspace, subscription & POS runtime operating normally.',
+        businessStatus: 'ACTIVE',
+        subscriptionStatus: 'PAID',
+        planName: 'Monthly Plan',
+        hasAssignedPlan: true,
+        unresolvedErrorCount: 0,
+        unresolvedFatalCount: 0,
+        policyBlocked: false,
+      },
+    },
+    checks: [
+      {
+        id: 'firebase_auth_account',
+        pillar: 'CLOUD',
+        label: 'Firebase Auth & POS Account',
+        status: 'BROKEN',
+        detail: 'POS login account is DISABLED in Firebase Auth / accounts collection.',
+        actionHint: 'Click Re-enable account to restore login.',
+      },
+      {
+        id: 'client_ack',
+        pillar: 'ADMIN_BACKEND',
+        label: 'Android App Sync Handshake (/client/ack)',
+        status: 'WARN',
+        detail: 'No /client/ack handshake received from Android POS app yet.',
+        actionHint: 'Connect Android POS app to POST /client/ack.',
+      },
+    ],
+    brokenConnections: [
+      {
+        id: 'firebase_auth_account',
+        pillar: 'CLOUD',
+        label: 'Firebase Auth & POS Account',
+        status: 'BROKEN',
+        detail: 'POS login account is DISABLED in Firebase Auth / accounts collection.',
+        actionHint: 'Click Re-enable account to restore login.',
+      },
+    ],
+    missingItems: [
+      {
+        id: 'client_ack',
+        pillar: 'ADMIN_BACKEND',
+        label: 'Android App Sync Handshake (/client/ack)',
+        status: 'WARN',
+        detail: 'No /client/ack handshake received from Android POS app yet.',
+        actionHint: 'Connect Android POS app to POST /client/ack.',
+      },
+    ],
+  }),
   updateBusinessMemberStatus: vi.fn(),
   revokeBusinessDevice: vi.fn(),
   forceLogoutBusiness: vi.fn().mockResolvedValue({ revokedUidsCount: 1, forceReauthAt: '2026-12-07T09:30:00.000Z' }),
@@ -719,6 +796,9 @@ describe('Admin action buttons and visible modals', () => {
     );
 
     expect(await screen.findByText('Registered POS Devices & Team Access')).toBeInTheDocument();
+    expect(await screen.findByText('Backend, Cloud & Operations Connection')).toBeInTheDocument();
+    expect(screen.getByTestId('broken-connections-box')).toHaveTextContent('POS login account is DISABLED');
+    expect(screen.getByTestId('missing-items-box')).toHaveTextContent('No /client/ack handshake');
     expect(await screen.findByText('android-pixel7-01')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Re-enable account' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reset password' })).toBeInTheDocument();

@@ -9,6 +9,7 @@ import type {
   Business,
   BusinessControlsResponse,
   BusinessDevice,
+  BusinessDiagnosticsResponse,
   BusinessErrorLog,
   BusinessMember,
   ChangeSubscriptionPlanPayload,
@@ -656,6 +657,12 @@ export const functionsApiClient = {
 
   getBusinessControls(businessId: string): Promise<BusinessControlsResponse> {
     return apiGet<BusinessControlsResponse>(`/businesses/${encodeURIComponent(businessId)}/controls`);
+  },
+
+  getBusinessDiagnostics(businessId: string): Promise<BusinessDiagnosticsResponse> {
+    return apiGet<BusinessDiagnosticsResponse>(
+      `/businesses/${encodeURIComponent(businessId)}/diagnostics`,
+    );
   },
 
   updateBusinessMemberStatus(

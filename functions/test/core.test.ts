@@ -9,6 +9,7 @@ import { getPublicTicketJwks } from '../src/lib/ticket-service';
 import * as crypto from 'crypto';
 import { rateLimit, resetRateLimiterForTests } from '../src/middleware/rate-limit';
 import { compareSemver, sanitizeInputs, securityHeaders } from '../src/middleware/sanitize';
+import { evaluateBusinessDiagnostics } from '../src/lib/business-diagnostics';
 
 describe('Functions Core Security & Logic', () => {
   describe('phone-hash', () => {
@@ -329,6 +330,129 @@ describe('Functions Core Security & Logic', () => {
       expect(compareSemver('1.0.0', '1.2.0')).to.equal(-1);
       expect(compareSemver('1.10.0', '1.2.0')).to.equal(1);
       expect(compareSemver('v2.1.0-beta', '2.1.0')).to.equal(0);
+    });
+  });
+
+  describe('evaluateBusinessDiagnostics', () => {
+    const basePolicy = {
+      minSupportedAppVersion: '1.0.0',
+      latestAppVersion: '1.2.0',
+      forceUpdate: false,
+      maintenanceMode: false,
+      maintenanceMessage: '',
+    };
+
+    it('marks a fully wired synced business HEALTHY with zero broken or missing checks', () => {
+      const nowMs = Date.UTC(2026, 11, 7, 10, 0, 0);
+      const res = evaluateBusinessDiagnostics({
+        businessId: 'biz_ok',
+        nowMs,
+        business: {
+          status: 'ACTIVE',
+          ownerUid: 'uid_owner_1',
+          ownerEmail: 'owner@store.com',
+          phone: '+919876543210',
+          lastClientSync: {
+            at: new Date(nowMs - 2 * 3_600_000).toISOString(),
+            deviceId: 'android-1',
+            appVersion: '1.2.0',
+          },
+        },
+        account: {
+          id: 'acc_1',
+          businessId: 'biz_ok',
+          email: 'owner@store.com',
+          firebaseUid: 'uid_owner_1',
+          status: 'ACTIVE',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+          createdBy: 'admin_1',
+        },
+        authUser: { uid: 'uid_owner_1', email: 'owner@store.com', disabled: false },
+        members: [{ uid: 'uid_owner_1', role: 'OWNER', status: 'ACTIVE' }],
+        devices: [{ deviceId: 'android-1', uid: 'uid_owner_1', lastSyncAt: new Date(nowMs).toISOString(), status: 'ACTIVE' }],
+        ownerMembershipIndexed: true,
+        subscription: {
+          id: 'biz_ok',
+          businessId: 'biz_ok',
+          planId: 'MONTHLY',
+          planName: 'Monthly Plan',
+          planVersion: 1,
+          startsAt: '2026-12-01T00:00:00.000Z',
+          expiresAt: '2027-01-01T00:00:00.000Z',
+          status: 'PAID',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+          createdBy: 'admin_1',
+        },
+        unresolvedErrors: [],
+        appPolicy: basePolicy,
+      });
+
+      expect(res.overallStatus).to.equal('HEALTHY');
+      expect(res.score.passed).to.equal(res.score.total);
+      expect(res.brokenConnections).to.have.lengthOf(0);
+      expect(res.missingItems).to.have.lengthOf(0);
+      expect(res.pillars.adminBackend.status).to.equal('CONNECTED');
+      expect(res.pillars.cloud.status).to.equal('CONNECTED');
+      expect(res.pillars.operations.status).to.equal('HEALTHY');
+    });
+
+    it('flags broken connections and missing items distinctly', () => {
+      const nowMs = Date.UTC(2026, 11, 7, 10, 0, 0);
+      const res = evaluateBusinessDiagnostics({
+        businessId: 'biz_bad',
+        nowMs,
+        business: {
+          status: 'ACTIVE',
+          ownerUid: 'uid_owner_2',
+          ownerEmail: 'owner2@store.com',
+          phone: '9876543210',
+        },
+        account: {
+          id: 'acc_2',
+          businessId: 'biz_bad',
+          email: 'owner2@store.com',
+          firebaseUid: 'uid_owner_2',
+          status: 'DISABLED',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+          createdBy: 'admin_1',
+        },
+        authUser: { uid: 'uid_owner_2', email: 'owner2@store.com', disabled: true },
+        members: [],
+        devices: [],
+        ownerMembershipIndexed: false,
+        subscription: {
+          id: 'biz_bad',
+          businessId: 'biz_bad',
+          planId: 'FREE',
+          planName: 'Free Trial',
+          planVersion: 1,
+          startsAt: '2026-11-01T00:00:00.000Z',
+          expiresAt: '2026-11-08T00:00:00.000Z',
+          status: 'FROZEN',
+          isUnassignedTrial: true,
+          createdAt: '2026-11-01T00:00:00.000Z',
+          updatedAt: '2026-11-01T00:00:00.000Z',
+          createdBy: 'pos',
+        },
+        unresolvedErrors: [{ severity: 'FATAL' }],
+        appPolicy: basePolicy,
+      });
+
+      expect(res.overallStatus).to.equal('DISCONNECTED');
+      expect(res.brokenConnections.map((c) => c.id)).to.include.members([
+        'firebase_auth_account',
+        'subscription_state',
+        'telemetry_errors',
+      ]);
+      expect(res.missingItems.map((c) => c.id)).to.include.members([
+        'client_ack',
+        'registered_devices',
+        'cloud_membership',
+        'contact_directory',
+      ]);
     });
   });
 });

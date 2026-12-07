@@ -26,6 +26,7 @@ import {
   getAccount,
   getBusiness,
   getBusinessControls,
+  getBusinessDiagnostics,
   getClientAppPolicy,
   getEntitlementCatalog,
   getHealthMetrics,
@@ -73,6 +74,7 @@ import {
   type BroadcastNotification,
   type Business,
   type BusinessControlsResponse,
+  type BusinessDiagnosticsResponse,
   type BusinessErrorLog,
   type ChangeSubscriptionPlanPayload,
   type ClientAppPolicy,
@@ -1254,6 +1256,21 @@ export function useBusinessControls(
     async () => {
       if (!businessId) return { members: [], devices: [], forceReauthAt: null };
       return getBusinessControls(businessId);
+    },
+    Boolean(businessId),
+    [businessId],
+  );
+}
+
+export function useBusinessDiagnostics(
+  businessId: string | null | undefined,
+): ApiCallState<BusinessDiagnosticsResponse> {
+  return useApiCall(
+    async () => {
+      if (!businessId) {
+        throw new Error('Missing business ID');
+      }
+      return getBusinessDiagnostics(businessId);
     },
     Boolean(businessId),
     [businessId],

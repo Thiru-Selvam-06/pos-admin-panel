@@ -5,6 +5,7 @@ import {
   useArchiveBusiness,
   useBusiness,
   useBusinessControls,
+  useBusinessDiagnostics,
   useBusinessErrors,
   useClearBusinessErrors,
   useDeleteBusinessError,
@@ -49,6 +50,7 @@ export function BusinessDetails(): React.JSX.Element {
   const plans = usePlans();
   const businessErrors = useBusinessErrors({ businessId: id, limit: 50 }, Boolean(id));
   const controls = useBusinessControls(id);
+  const diagnostics = useBusinessDiagnostics(id);
 
   const suspendBiz = useSuspendBusiness();
   const resumeBiz = useResumeBusiness();
@@ -230,6 +232,7 @@ export function BusinessDetails(): React.JSX.Element {
       await suspendBiz.mutate(biz.id);
       toast.success('Business suspended');
       business.reload();
+      diagnostics.reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to suspend business');
     }
@@ -241,6 +244,7 @@ export function BusinessDetails(): React.JSX.Element {
       await resumeBiz.mutate(biz.id);
       toast.success('Business resumed');
       business.reload();
+      diagnostics.reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to resume business');
     }
@@ -254,6 +258,7 @@ export function BusinessDetails(): React.JSX.Element {
       await disableAcc.mutate(id);
       toast.success('POS account disabled');
       account.reload();
+      diagnostics.reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to disable account');
     }
@@ -265,6 +270,7 @@ export function BusinessDetails(): React.JSX.Element {
       await enableAcc.mutate(id);
       toast.success('POS account re-enabled');
       account.reload();
+      diagnostics.reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to re-enable account');
     }
@@ -295,6 +301,7 @@ export function BusinessDetails(): React.JSX.Element {
       toast.success('Business archived');
       business.reload();
       controls.reload();
+      diagnostics.reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to archive business');
     }
@@ -309,6 +316,7 @@ export function BusinessDetails(): React.JSX.Element {
       toast.success(`Revoked refresh tokens for ${res.revokedUidsCount} session(s)`);
       business.reload();
       controls.reload();
+      diagnostics.reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to force sign-out');
     }
@@ -323,6 +331,7 @@ export function BusinessDetails(): React.JSX.Element {
       await updateMemberStatus.mutate(biz.id, uid, nextStatus);
       toast.success(`Member ${nextStatus === 'REVOKED' ? 'access revoked' : 'access restored'}`);
       controls.reload();
+      diagnostics.reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to update member status');
     }
@@ -336,6 +345,7 @@ export function BusinessDetails(): React.JSX.Element {
       await revokeDevice.mutate(biz.id, deviceId);
       toast.success('POS device revoked');
       controls.reload();
+      diagnostics.reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to revoke device');
     }
@@ -384,7 +394,21 @@ export function BusinessDetails(): React.JSX.Element {
       <div className="page-heading">
         <div>
           <div className="eyebrow">BUSINESS DETAILS</div>
-          <h1>{biz ? formatBusinessName(biz) : 'Loading business…'}</h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+            <h1>{biz ? formatBusinessName(biz) : 'Loading business…'}</h1>
+            {diagnostics.data ? (
+              <a
+                href="#diagnostics"
+                style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+                title="View Backend, Cloud & Operations connection diagnostics"
+              >
+                <Badge value={diagnostics.data.overallStatus} />
+                <small className="muted">
+                  ({diagnostics.data.score.passed}/{diagnostics.data.score.total} OK)
+                </small>
+              </a>
+            ) : null}
+          </div>
           <p>
             <button className="text-action" style={{ padding: 0 }} onClick={() => navigate('/businesses')}>
               ← Back to Businesses
@@ -914,6 +938,220 @@ export function BusinessDetails(): React.JSX.Element {
               </div>
             </CapabilityGate>
           </Panel>
+
+          <div id="diagnostics">
+            <Panel
+              title="Backend, Cloud & Operations Connection"
+              subtitle="Live diagnostic inspector showing connection health, broken paths, and what configuration is missing"
+              action={
+                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                  {diagnostics.data ? (
+                    <Badge
+                      value={diagnostics.data.overallStatus}
+                      label={`${diagnostics.data.overallStatus} · ${diagnostics.data.score.passed}/${diagnostics.data.score.total} OK`}
+                    />
+                  ) : null}
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => diagnostics.reload()}
+                  >
+                    Re-run check
+                  </button>
+                </div>
+              }
+            >
+              {diagnostics.loading ? (
+                <LoadingRows count={4} />
+              ) : diagnostics.error ? (
+                <ErrorState message={diagnostics.error} onRetry={diagnostics.reload} />
+              ) : diagnostics.data ? (
+                <div style={{ padding: 'var(--space-4)', display: 'grid', gap: '1.25rem' }}>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                      gap: '0.9rem',
+                    }}
+                  >
+                    <div
+                      style={{
+                        border: '1px solid var(--border-subtle)',
+                        borderRadius: 'var(--radius-md)',
+                        padding: '0.9rem',
+                        display: 'grid',
+                        gap: '0.4rem',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                        <strong>Admin Backend</strong>
+                        <Badge value={diagnostics.data.pillars.adminBackend.status} />
+                      </div>
+                      <small className="muted">{diagnostics.data.pillars.adminBackend.summary}</small>
+                      <small className="muted">
+                        Sync:{' '}
+                        {diagnostics.data.pillars.adminBackend.lastSyncAt
+                          ? formatDate(diagnostics.data.pillars.adminBackend.lastSyncAt, reportingTimeZone)
+                          : 'Never'}{' '}
+                        · Devices: {diagnostics.data.pillars.adminBackend.activeDevices} active /{' '}
+                        {diagnostics.data.pillars.adminBackend.revokedDevices} revoked
+                      </small>
+                    </div>
+
+                    <div
+                      style={{
+                        border: '1px solid var(--border-subtle)',
+                        borderRadius: 'var(--radius-md)',
+                        padding: '0.9rem',
+                        display: 'grid',
+                        gap: '0.4rem',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                        <strong>Cloud (Auth &amp; Firestore)</strong>
+                        <Badge value={diagnostics.data.pillars.cloud.status} />
+                      </div>
+                      <small className="muted">{diagnostics.data.pillars.cloud.summary}</small>
+                      <small className="muted">
+                        Auth:{' '}
+                        {diagnostics.data.pillars.cloud.authUserExists
+                          ? diagnostics.data.pillars.cloud.authDisabled
+                            ? 'Disabled'
+                            : 'Active'
+                          : 'Missing'}{' '}
+                        · Members: {diagnostics.data.pillars.cloud.activeMembersCount} active
+                      </small>
+                    </div>
+
+                    <div
+                      style={{
+                        border: '1px solid var(--border-subtle)',
+                        borderRadius: 'var(--radius-md)',
+                        padding: '0.9rem',
+                        display: 'grid',
+                        gap: '0.4rem',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                        <strong>Operations &amp; Billing</strong>
+                        <Badge value={diagnostics.data.pillars.operations.status} />
+                      </div>
+                      <small className="muted">{diagnostics.data.pillars.operations.summary}</small>
+                      <small className="muted">
+                        Plan: {diagnostics.data.pillars.operations.planName} (
+                        {diagnostics.data.pillars.operations.subscriptionStatus}) · Open errors:{' '}
+                        {diagnostics.data.pillars.operations.unresolvedErrorCount}
+                      </small>
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+                      gap: '1rem',
+                    }}
+                  >
+                    <div
+                      style={{
+                        border: '1px solid var(--border-subtle)',
+                        borderRadius: 'var(--radius-md)',
+                        padding: '0.9rem',
+                      }}
+                      data-testid="broken-connections-box"
+                    >
+                      <h4 style={{ marginBottom: '0.5rem' }}>
+                        Broken Connections ({diagnostics.data.brokenConnections.length})
+                      </h4>
+                      {diagnostics.data.brokenConnections.length === 0 ? (
+                        <p className="muted" style={{ fontSize: '0.875rem' }}>
+                          ✓ No broken connections detected.
+                        </p>
+                      ) : (
+                        <ul style={{ margin: 0, paddingLeft: '1.15rem', display: 'grid', gap: '0.5rem', fontSize: '0.875rem' }}>
+                          {diagnostics.data.brokenConnections.map((item) => (
+                            <li key={item.id}>
+                              <strong>{item.label}:</strong> {item.detail}
+                              {item.actionHint ? (
+                                <div className="muted" style={{ marginTop: '0.15rem' }}>
+                                  Fix: {item.actionHint}
+                                </div>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+
+                    <div
+                      style={{
+                        border: '1px solid var(--border-subtle)',
+                        borderRadius: 'var(--radius-md)',
+                        padding: '0.9rem',
+                      }}
+                      data-testid="missing-items-box"
+                    >
+                      <h4 style={{ marginBottom: '0.5rem' }}>
+                        Missing / Lacking Setup ({diagnostics.data.missingItems.length})
+                      </h4>
+                      {diagnostics.data.missingItems.length === 0 ? (
+                        <p className="muted" style={{ fontSize: '0.875rem' }}>
+                          ✓ Nothing missing across backend sync, cloud, or operations.
+                        </p>
+                      ) : (
+                        <ul style={{ margin: 0, paddingLeft: '1.15rem', display: 'grid', gap: '0.5rem', fontSize: '0.875rem' }}>
+                          {diagnostics.data.missingItems.map((item) => (
+                            <li key={item.id}>
+                              <strong>{item.label}:</strong> {item.detail}
+                              {item.actionHint ? (
+                                <div className="muted" style={{ marginTop: '0.15rem' }}>
+                                  Action: {item.actionHint}
+                                </div>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>PILLAR</th>
+                          <th>CHECK</th>
+                          <th>STATUS</th>
+                          <th>DETAIL &amp; REMEDIATION</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {diagnostics.data.checks.map((chk) => (
+                          <tr key={chk.id}>
+                            <td>
+                              <code>{chk.pillar.replace('_', ' ')}</code>
+                            </td>
+                            <td>
+                              <strong>{chk.label}</strong>
+                            </td>
+                            <td>
+                              <Badge value={chk.status} />
+                            </td>
+                            <td>
+                              <div>{chk.detail}</div>
+                              {chk.actionHint ? (
+                                <small className="muted">Fix: {chk.actionHint}</small>
+                              ) : null}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : null}
+            </Panel>
+          </div>
 
           <Panel
             title="Registered POS Devices & Team Access"
