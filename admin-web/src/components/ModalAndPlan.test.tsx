@@ -887,8 +887,8 @@ describe('Admin action buttons and visible modals', () => {
     expect(await screen.findByTestId('saved-overrides-banner')).toHaveTextContent(
       'Saved custom overrides are active for this business',
     );
-    expect(screen.getByText('ALLOWED (EXTENDED)')).toBeInTheDocument();
-    expect(screen.getByText('Saved in backend ✓')).toBeInTheDocument();
+    expect(await screen.findByText('ALLOWED (EXTENDED)')).toBeInTheDocument();
+    expect(await screen.findByText('Saved in backend ✓')).toBeInTheDocument();
 
     vi.mocked(api.listSubscriptions).mockResolvedValueOnce({
       items: [
