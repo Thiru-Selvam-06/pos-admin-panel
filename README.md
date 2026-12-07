@@ -1,3 +1,6 @@
+Live Demo : https://pos-development-7fa10.web.app/
+
+
 # POS Admin Panel
 
 **Production-ready admin control panel for POS system management.**
