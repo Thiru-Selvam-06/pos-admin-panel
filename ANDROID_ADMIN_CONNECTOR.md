@@ -2,8 +2,7 @@
 
 **Firebase Project:** `pos-development-7fa10`  
 **Admin Console:** `https://pos-development-7fa10.web.app`  
-**Cloud Functions Base URL:** `https://asia-south1-pos-development-7fa10.cloudfunctions.net/api`  
-**Ready-to-Use Kotlin Helper:** [AdminPanelConnector.kt](apps/android-kit/src/main/kotlin/com/example/androidkit/sync/AdminPanelConnector.kt)
+**Cloud Functions Base URL:** `https://asia-south1-pos-development-7fa10.cloudfunctions.net/api`
 
 This document is the single source of truth for connecting the **Android POS user app** to the **MarkOS Admin Panel** so the user app:
 1. Understands every monitoring and control function available to admins,
@@ -149,7 +148,7 @@ Attach these three Firestore `addSnapshotListener` streams as soon as the user o
    - Fetch `GET /client/notifications?businessId=...` and show any `showAsPopup = true` announcements (display `imageUrl` if set), then call `POST /client/notifications/{id}/dismiss` on user dismiss.
 2. **While Online (Real-Time Monitoring & Crash Telemetry):**
    - Keep Firestore snapshot listeners attached on `businesses/{businessId}`, `businesses/{businessId}/members/{uid}`, `businesses/{businessId}/devices/{deviceId}`, `subscriptions/{businessId}`, and `platformConfig/clientPolicy`.
-   - Whenever any snapshot changes (`status`, `accessOverrides`, `forceReauthAt`, `planId`, `planVersion`, `expiresAt`, `updatedAt`), wait `AdminPanelConnector.recommendedJitterDelayMs()` on background triggers (immediate on direct user actions), then:
+   - - Whenever any snapshot changes (`status`, `accessOverrides`, `forceReauthAt`, `planId`, `planVersion`, `expiresAt`, `updatedAt`), apply a randomized background jitter delay (`0–45s`, immediate on direct user actions), then:
      1. Re-fetch `GET /client/entitlements?businessId=...&appVersion=...&deviceId=...`
      2. Refresh local UI banner / billing lock / plan badge
      3. Save new offline ticket to `TicketStorage`
@@ -168,19 +167,21 @@ Attach these three Firestore `addSnapshotListener` streams as soon as the user o
 
 ## 5. Android Developer Integration Checklist
 
-- [ ] Pass **`appVersion`** & **`deviceId`** in `AdminPanelConnector.fetchEntitlementsJson(idToken, businessId, appVersion, deviceId)`.
-- [ ] Always call **`acknowledgeAdminState(...)` (`POST /client/ack`)** right after applying entitlements so devices & sync status appear green in Admin Panel.
+- [ ] Pass **`appVersion`** & **`deviceId`** in `GET /client/entitlements`.
+- [ ] Always call **`POST /client/ack`** right after applying entitlements so devices & sync status appear green in Admin Panel.
 - [ ] Read feature gates from **`plan.capabilities`** (already includes per-business admin overrides `accessOverrides`).
-- [ ] Enforce **`enforcement.deviceRevoked`**, **`enforcement.updateRequired` + `appPolicy.forceUpdate`**, **`appPolicy.maintenanceMode`**, and **`enforcement.forceReauthAt`** (via `AdminPanelConnector.evaluateAccess(snapshot)`).
-- [ ] Poll/display popup announcements from **`fetchActiveBroadcastsJson(...)`** (supporting `imageUrl` HTTPS links and `data:image/*` base64 URIs) and dismiss via **`dismissBroadcastJson(...)`**.
-- [ ] Forward uncaught crashes / sync failures with **`reportBusinessErrorJson(...)` (`POST /client/errors`)**.
+- [ ] Enforce **`enforcement.deviceRevoked`**, **`enforcement.updateRequired` + `appPolicy.forceUpdate`**, **`appPolicy.maintenanceMode`**, and **`enforcement.forceReauthAt`**.
+- [ ] Poll/display popup announcements from **`GET /client/notifications`** (supporting `imageUrl` HTTPS links and `data:image/*` base64 URIs) and dismiss via **`POST /client/notifications/{id}/dismiss`**.
+- [ ] Forward uncaught crashes / sync failures with **`POST /client/errors`**.
 
 ---
 
-## 6. Included Kotlin Kit Files (`apps/android-kit`)
+## 6. Endpoint Summary for Android Client Repo
 
-- `sync/AdminPanelConnector.kt` — `AdminPanelRoutes`, HTTP methods (`/pos/jwks`, `/client/me`, `/client/entitlements`, `/client/ticket`, `/client/ack`, `/client/notifications`, `/client/notifications/{id}/dismiss`, `/client/errors`), and `AdminPanelConnector.evaluateAccess(...)` / `hasCapability(...)`.
-- `ticket/TicketVerifier.kt` — Offline `ES256` P-256 JWT verifier (`fromJwks(...)`, replay nonce protection).
-- `state/StateEnforcer.kt` — `TRIAL` / `PAID` / `EXPIRING` / `FROZEN` enforcement.
-- `clock/ClockDefense.kt` — Clock rollback detection.
-- `storage/TicketStorage.kt` — Local offline ticket persistence contract.
+- `GET /pos/jwks` — Public ECDSA P-256 (`ES256`) public keyset for verifying offline tickets locally (`TicketVerifier`).
+- `GET /client/me` — Lists active businesses & subscription summary for signed-in user.
+- `GET /client/entitlements` — Full business/plan/override capabilities, app policy enforcement, and signed offline ticket.
+- `POST /client/ticket` — Refreshes ES256 offline entitlement JWT (`72h` max window).
+- `POST /client/ack` — Acknowledges applied plan/status and registers/updates active device record.
+- `GET /client/notifications` & `POST /client/notifications/{id}/dismiss` — Broadcast announcement popups and dismiss state.
+- `POST /client/errors` — Crash & sync error telemetry reporting.

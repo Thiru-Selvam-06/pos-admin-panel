@@ -1,1 +1,0 @@
-This folder contains the built output assets for the worker "pos-admin-api" generated at 2026-12-02T15:04:33.195Z.
