@@ -242,6 +242,48 @@ describe('Admin action buttons and visible modals', () => {
     expect(screen.getByLabelText(/Plan Code/i)).toHaveValue('STARTER_PACK');
   });
 
+  it('opens Delete plan confirmation modal even when active subscriptions exist and invokes deletePlan', async () => {
+    const api = await import('../lib/api-client');
+    vi.mocked(api.listPlans).mockResolvedValueOnce({
+      plans: [
+        {
+          id: 'WEEKLY_PROMO',
+          planId: 'WEEKLY_PROMO',
+          name: 'Weekly Promo',
+          description: '7 day plan',
+          currency: 'INR',
+          billingCycleDays: 7,
+          priceMinor: 29900,
+          currentVersion: 1,
+          versions: [],
+          features: [],
+          visibility: 'PUBLIC',
+          exclusiveBusinessIds: [],
+          status: 'ACTIVE',
+          activeSubscriptionCount: 2,
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+          createdBy: 'admin_1',
+        },
+      ],
+    });
+    vi.mocked(api.deletePlan).mockResolvedValueOnce(undefined);
+
+    renderWithProviders(<PlanEditor />);
+    const deleteBtn = await screen.findByRole('button', { name: 'Delete' });
+    expect(deleteBtn).not.toBeDisabled();
+    fireEvent.click(deleteBtn);
+
+    const modal = screen.getByRole('dialog', { name: 'Delete plan' });
+    expect(modal).toBeInTheDocument();
+    expect(modal).toHaveTextContent(/2.*business subscription/i);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reassign & delete plan' }));
+    await vi.waitFor(() => {
+      expect(api.deletePlan).toHaveBeenCalledWith('WEEKLY_PROMO', 'FREE_TRIAL');
+    });
+  });
+
   it('opens Create plan preset modal from Subscriptions page', () => {
     renderWithProviders(<Subscriptions />);
     fireEvent.click(screen.getByRole('button', { name: /Create plan preset/i }));

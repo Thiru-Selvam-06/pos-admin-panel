@@ -514,8 +514,9 @@ export const functionsApiClient = {
   },
 
   // Plan deletion
-  deletePlan(planId: string): Promise<void> {
-    return apiDelete<void>(`/plans/${encodeURIComponent(planId)}`);
+  deletePlan(planId: string, reassignToPlanId?: string): Promise<void> {
+    const qs = reassignToPlanId ? buildQuery({ reassignToPlanId }) : '';
+    return apiDelete<void>(`/plans/${encodeURIComponent(planId)}${qs}`);
   },
 
   // Offline POS Tickets

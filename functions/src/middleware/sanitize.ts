@@ -1,6 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
 
-const SAFE_SEGMENT_RE = /^[a-zA-Z0-9._:@+-]{1,160}$/;
+const SAFE_SEGMENT_RE = /^[a-zA-Z0-9._:@+ -]{1,160}$/;
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**

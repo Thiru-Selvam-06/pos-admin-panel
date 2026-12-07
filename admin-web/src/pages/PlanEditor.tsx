@@ -37,6 +37,8 @@ export function PlanEditor(): React.JSX.Element {
   const [creatingVersionFor, setCreatingVersionFor] = useState<DynamicPlan | null>(null);
   const [editingCatalog, setEditingCatalog] = useState(false);
   const [seedingDefaults, setSeedingDefaults] = useState(false);
+  const [deletingPlan, setDeletingPlan] = useState<DynamicPlan | null>(null);
+  const [reassignTarget, setReassignTarget] = useState<string>('FREE_TRIAL');
 
   // Create/Edit plan state
   const [planId, setPlanId] = useState('');
@@ -455,18 +457,21 @@ export function PlanEditor(): React.JSX.Element {
     }
   };
 
-  const handleDeletePlan = async (plan: DynamicPlan) => {
-    const activeCount = plan.activeSubscriptionCount ?? 0;
-    const warningMessage =
-      activeCount > 0
-        ? `Cannot delete plan "${plan.name}" (${plan.planId}).\n\n${activeCount} active subscription(s) exist. Please change or suspend them first.`
-        : `Delete plan "${plan.name}" (${plan.planId})?\n\nThis action cannot be undone.`;
-    
-    if (!confirm(warningMessage)) return;
-    
+  const openDeletePlanModal = (plan: DynamicPlan) => {
+    setReassignTarget('FREE_TRIAL');
+    setDeletingPlan(plan);
+  };
+
+  const handleConfirmDeletePlan = async () => {
+    if (!deletingPlan) return;
+    const activeCount = deletingPlan.activeSubscriptionCount ?? 0;
     try {
-      await deletePlan.mutate(plan.planId);
-      toast.success(`Plan "${plan.name}" deleted`);
+      await deletePlan.mutate(
+        deletingPlan.id || deletingPlan.planId,
+        activeCount > 0 ? reassignTarget : undefined,
+      );
+      toast.success(`Plan "${deletingPlan.name}" deleted`);
+      setDeletingPlan(null);
       notifyNotificationsUpdated();
       plans.reload();
     } catch (error) {
@@ -683,12 +688,13 @@ export function PlanEditor(): React.JSX.Element {
                             ＋ Version
                           </button>
                           <button
+                            type="button"
                             className="text-action text-danger"
-                            onClick={() => void handleDeletePlan(plan)}
-                            disabled={deletePlan.loading || (plan.activeSubscriptionCount ?? 0) > 0}
+                            onClick={() => openDeletePlanModal(plan)}
+                            disabled={deletePlan.loading}
                             title={
                               (plan.activeSubscriptionCount ?? 0) > 0
-                                ? `Cannot delete: ${plan.activeSubscriptionCount} active subscription(s)`
+                                ? `Delete plan (${plan.activeSubscriptionCount} active business(es) will be reassigned)`
                                 : 'Delete this plan'
                             }
                           >
@@ -971,6 +977,71 @@ export function PlanEditor(): React.JSX.Element {
               </button>
             </div>
           </form>
+        </Modal>
+      ) : null}
+
+      {deletingPlan ? (
+        <Modal
+          title="Delete plan"
+          subtitle={`Confirm permanent removal of "${deletingPlan.name}" (${deletingPlan.planId})`}
+          onClose={() => setDeletingPlan(null)}
+          footer={
+            <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => setDeletingPlan(null)}
+                disabled={deletePlan.loading}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="button button-danger"
+                onClick={() => void handleConfirmDeletePlan()}
+                disabled={deletePlan.loading}
+              >
+                {deletePlan.loading
+                  ? 'Deleting…'
+                  : (deletingPlan.activeSubscriptionCount ?? 0) > 0
+                  ? 'Reassign & delete plan'
+                  : 'Confirm delete plan'}
+              </button>
+            </div>
+          }
+        >
+          <div style={{ display: 'grid', gap: '1rem' }}>
+            {(deletingPlan.activeSubscriptionCount ?? 0) > 0 ? (
+              <>
+                <Notice>
+                  <strong>{deletingPlan.activeSubscriptionCount}</strong> business subscription(s) currently use{' '}
+                  <strong>{deletingPlan.planId}</strong>. Choose where to move those businesses before deleting this plan.
+                </Notice>
+                <div className="form-field">
+                  <label htmlFor="delete-plan-reassign">Move active subscriptions to</label>
+                  <select
+                    id="delete-plan-reassign"
+                    value={reassignTarget}
+                    onChange={(e) => setReassignTarget(e.target.value)}
+                  >
+                    <option value="FREE_TRIAL">Free Trial (unassign plan)</option>
+                    {items
+                      .filter((p) => p.planId !== deletingPlan.planId && p.status !== 'DEPRECATED')
+                      .map((p) => (
+                        <option key={p.planId} value={p.planId}>
+                          {p.name} ({p.planId})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              </>
+            ) : (
+              <p>
+                Are you sure you want to permanently delete <strong>{deletingPlan.name}</strong> (
+                <code>{deletingPlan.planId}</code>)? This cannot be undone.
+              </p>
+            )}
+          </div>
         </Modal>
       ) : null}
     </section>

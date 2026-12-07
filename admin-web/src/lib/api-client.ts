@@ -403,8 +403,8 @@ export function updateEntitlementCatalog(catalog: EntitlementCatalog): Promise<E
   return functionsApiClient.updateEntitlementCatalog(catalog);
 }
 
-export function deletePlan(planId: string): Promise<void> {
-  return functionsApiClient.deletePlan(planId);
+export function deletePlan(planId: string, reassignToPlanId?: string): Promise<void> {
+  return functionsApiClient.deletePlan(planId, reassignToPlanId);
 }
 
 // ==================== Offline POS Tickets ====================

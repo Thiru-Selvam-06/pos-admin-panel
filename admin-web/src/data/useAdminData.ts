@@ -952,11 +952,11 @@ export function useDeletePlan() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const mutate = useCallback(async (planId: string) => {
+  const mutate = useCallback(async (planId: string, reassignToPlanId?: string) => {
     setLoading(true);
     setError(null);
     try {
-      await deletePlan(planId);
+      await deletePlan(planId, reassignToPlanId);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to delete plan';
       setError(msg);

@@ -243,7 +243,16 @@ router.delete('/:planId', requireCapability('plan.write'), async (req: Authentic
       return;
     }
 
-    await planService.deletePlan(req.params.planId, req.adminUid, req.admin.email);
+    const reassignToPlanId =
+      typeof req.query.reassignToPlanId === 'string' && req.query.reassignToPlanId.trim()
+        ? req.query.reassignToPlanId.trim()
+        : typeof req.body?.reassignToPlanId === 'string' && req.body.reassignToPlanId.trim()
+        ? req.body.reassignToPlanId.trim()
+        : undefined;
+
+    await planService.deletePlan(req.params.planId, req.adminUid, req.admin.email, {
+      reassignToPlanId,
+    });
     res.status(204).send();
   } catch (error) {
     console.error('Delete plan error:', error);

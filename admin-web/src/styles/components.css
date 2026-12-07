@@ -531,8 +531,13 @@
   gap: var(--space-1);
 }
 
-.text-action:hover {
+.text-action:hover:not(:disabled) {
   text-decoration: underline;
+}
+
+.text-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .close-button {

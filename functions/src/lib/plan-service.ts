@@ -647,30 +647,95 @@ export async function updateEntitlementCatalog(
 }
 
 export async function deletePlan(
-  planId: string,
+  planIdOrDocId: string,
   adminUid: string,
   adminEmail: string,
+  options?: { reassignToPlanId?: string },
 ): Promise<void> {
-  const planRef = db.collection('plans').doc(planId);
-  const snap = await planRef.get();
+  let snap = await db.collection('plans').doc(planIdOrDocId).get();
+  if (!snap.exists) {
+    const fallbackSnap = await db
+      .collection('plans')
+      .where('planId', '==', planIdOrDocId)
+      .limit(1)
+      .get();
+    if (!fallbackSnap.empty) {
+      snap = fallbackSnap.docs[0];
+    }
+  }
   if (!snap.exists) {
     throw new Error('Plan not found');
   }
 
   const plan = normalizePlan(snap.id, snap.data());
+  const canonicalPlanId = plan.planId || snap.id;
 
-  // Check if plan has active/trial/expiring subscriptions (status is computed dynamically)
-  const subsSnap = await db.collection('subscriptions').where('planId', '==', planId).get();
-  const activeCount = subsSnap.docs.filter((doc) => computeStatus(doc.data() as any) !== 'FROZEN').length;
+  const subsByPlanId = await db.collection('subscriptions').where('planId', '==', canonicalPlanId).get();
+  const subsDocsMap = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+  for (const d of subsByPlanId.docs) subsDocsMap.set(d.id, d);
+  if (snap.id !== canonicalPlanId) {
+    const subsByDocId = await db.collection('subscriptions').where('planId', '==', snap.id).get();
+    for (const d of subsByDocId.docs) subsDocsMap.set(d.id, d);
+  }
 
-  if (activeCount > 0) {
+  const allMatchingSubs = Array.from(subsDocsMap.values());
+  const activeCount = allMatchingSubs.filter((doc) => computeStatus(doc.data() as any) !== 'FROZEN').length;
+  const reassignTo = options?.reassignToPlanId?.trim();
+
+  if (activeCount > 0 && !reassignTo) {
     throw new Error(
-      `Cannot delete plan "${planId}": ${activeCount} active subscription(s) exist. Please change or suspend them first.`,
+      `Cannot delete plan "${canonicalPlanId}": ${activeCount} active subscription(s) exist. Choose a replacement plan or unassign them first.`,
     );
   }
 
+  let migratedCount = 0;
+  if (allMatchingSubs.length > 0 && reassignTo) {
+    const now = new Date().toISOString();
+    if (reassignTo === 'FREE_TRIAL') {
+      for (let i = 0; i < allMatchingSubs.length; i += 200) {
+        const batch = db.batch();
+        for (const subDoc of allMatchingSubs.slice(i, i + 200)) {
+          batch.delete(subDoc.ref);
+          const bizId = String((subDoc.data() as any)?.businessId || subDoc.id);
+          batch.set(
+            db.collection('businesses').doc(bizId),
+            { planTier: 'FREE', updatedAt: now },
+            { merge: true },
+          );
+          migratedCount += 1;
+        }
+        await batch.commit();
+      }
+    } else {
+      const targetPlan = await getPlan(reassignTo);
+      if (!targetPlan) {
+        throw new Error(`Replacement plan "${reassignTo}" was not found`);
+      }
+      if (targetPlan.planId === canonicalPlanId || targetPlan.id === snap.id) {
+        throw new Error('Replacement plan must be different from the plan being deleted');
+      }
+      if (targetPlan.status === 'DEPRECATED') {
+        throw new Error(`Replacement plan "${targetPlan.planId}" is deprecated`);
+      }
+
+      for (let i = 0; i < allMatchingSubs.length; i += 200) {
+        const batch = db.batch();
+        for (const subDoc of allMatchingSubs.slice(i, i + 200)) {
+          batch.update(subDoc.ref, {
+            planId: targetPlan.planId,
+            planName: targetPlan.name,
+            planVersion: targetPlan.currentVersion,
+            updatedAt: now,
+          });
+          migratedCount += 1;
+        }
+        await batch.commit();
+      }
+    }
+  }
+
   // Delete the plan
-  await planRef.delete();
+  await snap.ref.delete();
 
   // Write audit log
   await writeAuditLog({
@@ -678,17 +743,20 @@ export async function deletePlan(
     adminEmail,
     action: 'plan.delete',
     resourceType: 'plan',
-    resourceId: planId,
+    resourceId: canonicalPlanId,
     before: plan,
+    after: reassignTo ? { reassignedToPlanId: reassignTo, migratedCount } : undefined,
   });
 
   // Create notification
   await createAdminNotification({
     type: 'PLAN_DELETED',
     title: `Plan deleted: ${plan.name}`,
-    message: `Plan ${planId} was permanently deleted by ${adminEmail}.`,
+    message: reassignTo
+      ? `Plan ${canonicalPlanId} was deleted by ${adminEmail} (${migratedCount} subscription(s) moved to ${reassignTo}).`
+      : `Plan ${canonicalPlanId} was permanently deleted by ${adminEmail}.`,
     link: '/plan-editor',
     actorEmail: adminEmail,
-    metadata: { planId },
+    metadata: { planId: canonicalPlanId, ...(reassignTo ? { reassignedToPlanId: reassignTo, migratedCount } : {}) },
   });
 }
