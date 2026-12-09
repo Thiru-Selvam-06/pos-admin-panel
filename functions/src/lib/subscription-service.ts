@@ -91,6 +91,27 @@ export function buildUnassignedTrialSubscription(
   };
 }
 
+/** Keep rule enforcement aligned with the authoritative trial/subscription response. */
+export function buildBusinessRulePolicy(businessId: string, business: any, subscription: SubscriptionDoc | null) {
+  const value = subscription || buildUnassignedTrialSubscription(businessId, business);
+  const expires = subscriptionRuleFields(value).expiresAtMs;
+  if (typeof expires !== 'number' || !Number.isSafeInteger(expires)) throw new Error('Invalid subscription expiry');
+  return {subscriptionEnforcementEnabled: true, subscriptionRequired: subscription !== null,
+    subscriptionStatus: computeStatus(value), subscriptionExpiresAtMs: expires};
+}
+
+export async function ensureBusinessRulePolicy(businessId: string): Promise<void> {
+  const business = db.collection('businesses').doc(businessId);
+  const subscription = db.collection('subscriptions').doc(businessId);
+  await db.runTransaction(async tx => {
+    const [biz, sub] = await tx.getAll(business, subscription);
+    if (!biz.exists) throw new Error('Business not found');
+    const raw = biz.data() as any;
+    const policy = buildBusinessRulePolicy(businessId, raw, sub.exists ? sub.data() as SubscriptionDoc : null);
+    if (Object.entries(policy).some(([key, val]) => raw[key] !== val)) tx.update(business, policy);
+  });
+}
+
 /**
  * Compute subscription status dynamically
  */

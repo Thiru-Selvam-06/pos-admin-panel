@@ -3,7 +3,7 @@ import { PosUserRequest } from '../middleware/pos-user-auth';
 import { db } from '../lib/firebase-admin';
 import { toIsoString, getClientAppPolicy } from '../lib/business-service';
 import { compareSemver } from '../middleware/sanitize';
-import { getSubscription } from '../lib/subscription-service';
+import { getSubscription, ensureBusinessRulePolicy } from '../lib/subscription-service';
 import { buildSignedTicketForBusiness } from '../lib/ticket-service';
 import { getPlan } from '../lib/plan-service';
 import {
@@ -151,6 +151,7 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
     }
 
     const biz = access.businessData;
+    await ensureBusinessRulePolicy(businessId);
     const businessStatus = (biz.status || 'ACTIVE') as 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
     const deviceId = typeof req.query.deviceId === 'string' ? req.query.deviceId.trim() : '';
     const appVersion = typeof req.query.appVersion === 'string' ? req.query.appVersion.trim() : '';

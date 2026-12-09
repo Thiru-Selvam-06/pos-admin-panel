@@ -2,7 +2,7 @@ import {expect} from 'chai';
 import * as crypto from 'crypto';
 import {db} from '../src/lib/firebase-admin';
 import {buildSignedTicketForBusiness} from '../src/lib/ticket-service';
-import {buildUnassignedTrialSubscription, computeStatus} from '../src/lib/subscription-service';
+import {buildUnassignedTrialSubscription, computeStatus, ensureBusinessRulePolicy} from '../src/lib/subscription-service';
 
 describe('Live owner tickets and account/device binding', () => {
   const key = crypto.generateKeyPairSync('ec', {namedCurve:'prime256v1'});
@@ -63,5 +63,28 @@ describe('Live owner tickets and account/device binding', () => {
     expect(trial.status).to.equal('FROZEN');
     expect(computeStatus({...trial,expiresAt:'invalid'})).to.equal('FROZEN');
     expect(computeStatus({...trial,trialEndsAt:new Date(Date.now()+86400000).toISOString()})).to.equal('FROZEN');
+  });
+
+  it('materializes trial expiry for rules without extending its start or rewriting history', async () => {
+    const originalTransaction = db.runTransaction;
+    const started = new Date(Date.now()-8*86400000).toISOString();
+    business.createdAt = started;
+    const history = {amount:500}; business.history = history;
+    let writes = 0;
+    (db as any).runTransaction = async (action: any) => action({
+      getAll: async () => [{id:'business',exists:true,data:()=>business},{exists:false}],
+      update: (_ref: any, value: any) => { writes++; Object.assign(business,value); },
+    });
+    try {
+      await ensureBusinessRulePolicy('business');
+      expect(business.subscriptionEnforcementEnabled).to.equal(true);
+      expect(business.subscriptionRequired).to.equal(false);
+      expect(business.subscriptionStatus).to.equal('FROZEN');
+      expect(business.subscriptionExpiresAtMs).to.equal(Date.parse(started)+7*86400000);
+      expect(business.createdAt).to.equal(started);
+      expect(business.history).to.equal(history);
+      await ensureBusinessRulePolicy('business');
+      expect(writes).to.equal(1);
+    } finally { (db as any).runTransaction = originalTransaction; }
   });
 });
