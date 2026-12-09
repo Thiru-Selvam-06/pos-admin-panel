@@ -108,7 +108,7 @@ function signJwt(payload: OfflineTicketPayload): string {
 
 export async function buildSignedTicketForBusiness(
   businessId: string,
-  options?: { adminUid?: string; adminEmail?: string; writeAudit?: boolean },
+  options?: { adminUid?: string; adminEmail?: string; writeAudit?: boolean; uid?: string; deviceId?: string },
 ): Promise<OfflineTicketResponse> {
   const trimmedId = businessId?.trim();
   if (!trimmedId) {
@@ -134,7 +134,7 @@ export async function buildSignedTicketForBusiness(
   let capabilities: Record<string, boolean | number | string>;
   let limits: Record<string, number> = {
     businessLimit: 1,
-    deviceLimit: 1,
+    deviceLimit: 3,
     userLimit: 5,
   };
   let subExpiryIso: string | null = null;
@@ -179,10 +179,9 @@ export async function buildSignedTicketForBusiness(
     const createdMs = new Date(createdIso).getTime();
     const safeStartMs = Number.isFinite(createdMs) && createdMs > 0 ? createdMs : nowMs;
     subExpiryIso = new Date(safeStartMs + 7 * 24 * 60 * 60 * 1000).toISOString();
-    state = isBusinessBlocked ? 'FROZEN' : 'TRIAL';
+    state = isBusinessBlocked || new Date(subExpiryIso).getTime() <= nowMs ? 'FROZEN' : 'TRIAL';
     capabilities = {
-      'pos.billing': !isBusinessBlocked,
-      'pos.offline': !isBusinessBlocked,
+      'pos.*': state !== 'FROZEN',
     };
   }
 
@@ -213,6 +212,8 @@ export async function buildSignedTicketForBusiness(
   }
 
   const { kid } = getTicketSigningConfig();
+  const owner = options?.uid && (bizData?.ownerUserId === options.uid || bizData?.ownerUid === options.uid);
+  if (owner && !isBusinessBlocked && state !== 'FROZEN') capabilities = {...capabilities, 'pos.*':true};
   const issuedAt = new Date(nowMs).toISOString();
   const validUntil = new Date(validUntilMs).toISOString();
   const mustSyncBefore = validUntil;
@@ -222,6 +223,13 @@ export async function buildSignedTicketForBusiness(
     v: 1,
     kid,
     bid: trimmedId,
+    businessId: trimmedId,
+    iss: 'markos-admin',
+    aud: 'markos-pos',
+    sub: options?.uid || bizData?.ownerUserId || bizData?.ownerUid || trimmedId,
+    ...(options?.deviceId ? {deviceId:options.deviceId} : {}),
+    iat: Math.floor(nowMs / 1000),
+    exp: Math.floor(validUntilMs / 1000),
     planId,
     planVersion,
     state,

@@ -157,7 +157,7 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
 
     const [subscription, signedTicket, appPolicy, deviceSnap] = await Promise.all([
       getSubscription(businessId),
-      buildSignedTicketForBusiness(businessId, { writeAudit: false }),
+      buildSignedTicketForBusiness(businessId, { writeAudit: false, uid, deviceId }),
       getClientAppPolicy(),
       deviceId ? db.collection('businesses').doc(businessId).collection('devices').doc(deviceId).get() : Promise.resolve(null),
     ]);
@@ -303,7 +303,12 @@ router.post('/ticket', async (req: PosUserRequest, res) => {
       return;
     }
 
-    const ticket = await buildSignedTicketForBusiness(businessId, { writeAudit: false });
+    const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim() : '';
+    if (!deviceId || deviceId.length > 140) {
+      res.status(400).json({success:false,code:'DEVICE_REQUIRED',error:'A valid device ID is required'});
+      return;
+    }
+    const ticket = await buildSignedTicketForBusiness(businessId, { writeAudit: false, uid, deviceId });
     res.status(201).json({ success: true, data: ticket });
   } catch (error) {
     console.error('Client /ticket error:', error);

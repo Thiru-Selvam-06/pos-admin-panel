@@ -14,6 +14,19 @@ import { createAdminNotification } from './notification-service';
 import { assertPlanAccessibleForBusiness } from './plan-service';
 import { invalidateStatsCache } from './stats-cache';
 import { db } from './firebase-admin';
+import { subscriptionRuleFields } from './subscription-rule-fields';
+
+async function ruleReadySubscription(value: SubscriptionDoc): Promise<Record<string, unknown>> {
+  const plan = value.planId ? (await db.collection('plans').doc(value.planId).get()).data() : null;
+  const version = plan?.versions?.find((item: any) => item.version === value.planVersion);
+  const capabilities = version?.capabilities ?? plan?.capabilities;
+  const fields: Record<string, unknown> = subscriptionRuleFields(value);
+  if (capabilities && typeof capabilities === 'object') {
+    fields.capabilities = Array.isArray(capabilities) ? capabilities : Object.keys(capabilities).filter(key => capabilities[key] === true);
+  }
+  if (version?.limits || plan?.limits) fields.limits = version?.limits || plan?.limits;
+  return fields;
+}
 
 const BUILTIN_PLAN_NAMES: Record<string, string> = {
   MONTHLY: 'Monthly Plan',
@@ -70,7 +83,7 @@ export function buildUnassignedTrialSubscription(
     startsAt: new Date(safeStartMs).toISOString(),
     expiresAt: trialEndsIso,
     trialEndsAt: trialEndsIso,
-    status: 'TRIAL',
+    status: Date.now() >= Date.parse(trialEndsIso) ? 'FROZEN' : 'TRIAL',
     isUnassignedTrial: true,
     createdAt: createdIso,
     updatedAt: updatedIso,
@@ -85,6 +98,7 @@ export function computeStatus(sub: SubscriptionDoc): SubscriptionStatus {
   const now = Date.now();
   const startsAt = sub.startsAt ? new Date(sub.startsAt).getTime() : NaN;
   const expiresAt = new Date(sub.expiresAt).getTime();
+  if (!Number.isFinite(expiresAt) || now >= expiresAt) return 'FROZEN';
   const trialEndsAt = sub.trialEndsAt ? new Date(sub.trialEndsAt).getTime() : null;
 
   // If subscription is scheduled for a future start time, keep inactive until startsAt
@@ -288,7 +302,7 @@ export async function assignSubscription(
     createdBy: adminUid,
   };
 
-  await db.collection('subscriptions').doc(businessId).set(subscription);
+  await db.collection('subscriptions').doc(businessId).set({...subscription, ...await ruleReadySubscription(subscription)});
   invalidateStatsCache();
 
   // Write audit log
@@ -342,7 +356,7 @@ export async function suspendSubscription(
     updatedAt: now,
   };
 
-  await subRef.update(updates);
+  await subRef.update({...updates, ...await ruleReadySubscription({...before, ...updates})});
   invalidateStatsCache();
 
   const after = { ...before, ...updates };
@@ -389,7 +403,7 @@ export async function resumeSubscription(
     updatedAt: new Date().toISOString(),
   };
 
-  await subRef.update(updates);
+  await subRef.update({...updates, ...await ruleReadySubscription({...before, ...updates})});
   invalidateStatsCache();
 
   const after = { ...before, ...updates };
@@ -446,7 +460,7 @@ export async function renewSubscription(
     updatedAt: new Date().toISOString(),
   };
 
-  await subRef.update(updates);
+  await subRef.update({...updates, ...await ruleReadySubscription({...before, ...updates})});
   invalidateStatsCache();
 
   const after = { ...before, ...updates };
@@ -525,7 +539,7 @@ export async function changeSubscriptionPlan(
     updatedAt: new Date(now).toISOString(),
   };
 
-  await subRef.update(updates);
+  await subRef.update({...updates, ...await ruleReadySubscription({...before, ...updates})});
   invalidateStatsCache();
   const after = { ...before, ...updates };
 

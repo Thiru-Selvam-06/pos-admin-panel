@@ -235,7 +235,7 @@ describe('Functions Core Security & Logic', () => {
         businessPhone: '8925624885',
         planTier: 'FREE',
         status: 'ACTIVE',
-        createdAt: { _seconds: 1796060174, _nanoseconds: 0 },
+        createdAt: { _seconds: Math.floor((Date.now() - 86_400_000) / 1000), _nanoseconds: 0 },
       });
       expect(sub.businessId).to.equal('biz_android_1');
       expect(sub.status).to.equal('TRIAL');

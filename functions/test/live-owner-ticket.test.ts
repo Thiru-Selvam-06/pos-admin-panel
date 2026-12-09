@@ -1,0 +1,67 @@
+import {expect} from 'chai';
+import * as crypto from 'crypto';
+import {db} from '../src/lib/firebase-admin';
+import {buildSignedTicketForBusiness} from '../src/lib/ticket-service';
+import {buildUnassignedTrialSubscription, computeStatus} from '../src/lib/subscription-service';
+
+describe('Live owner tickets and account/device binding', () => {
+  const key = crypto.generateKeyPairSync('ec', {namedCurve:'prime256v1'});
+  let originalCollection: any;
+  let originalKey: string | undefined;
+  let subscription: any;
+  let business: any;
+  beforeEach(() => {
+    originalKey = process.env.TICKET_ES256_PRIVATE_KEY;
+    process.env.TICKET_ES256_PRIVATE_KEY = key.privateKey.export({format:'pem',type:'pkcs8'}).toString();
+    originalCollection = db.collection;
+    business = {ownerUserId:'owner',status:'ACTIVE',createdAt:new Date().toISOString()};
+    subscription = null;
+    (db as any).collection = (collection: string) => ({doc: () => ({get: async () => {
+      const value = collection === 'businesses' ? business : collection === 'subscriptions' ? subscription : null;
+      return {exists:value !== null,data:() => value};
+    }})});
+  });
+  afterEach(() => {
+    (db as any).collection = originalCollection;
+    if (originalKey === undefined) delete process.env.TICKET_ES256_PRIVATE_KEY;
+    else process.env.TICKET_ES256_PRIVATE_KEY = originalKey;
+  });
+
+  it('gives a fresh trial all features and issues an ES256 ticket bound to the user and device', async () => {
+    const result = await buildSignedTicketForBusiness('business',{uid:'owner',deviceId:'device-one'});
+    expect(result.capabilities['pos.*']).to.equal(true);
+    expect(result.limits.deviceLimit).to.be.at.least(2);
+    const [header,payload,signature] = result.ticket.split('.');
+    const decoded = JSON.parse(Buffer.from(payload,'base64url').toString());
+    expect(decoded).to.include({iss:'markos-admin',aud:'markos-pos',sub:'owner',deviceId:'device-one',businessId:'business'});
+    expect(decoded.exp - decoded.iat).to.be.at.most(72*3600);
+    expect(crypto.verify('sha256',Buffer.from(header+'.'+payload),{key:key.publicKey,dsaEncoding:'ieee-p1363'},Buffer.from(signature,'base64url'))).to.equal(true);
+  });
+
+  it('gives paid owners all features without expanding a staff member’s plan capabilities', async () => {
+    subscription = {planId:'LIMITED',planVersion:1,expiresAt:new Date(Date.now()+10*86400000).toISOString()};
+    const owner = await buildSignedTicketForBusiness('business',{uid:'owner',deviceId:'one'});
+    const staff = await buildSignedTicketForBusiness('business',{uid:'staff',deviceId:'two'});
+    expect(owner.capabilities['pos.*']).to.equal(true);
+    expect(staff.capabilities['pos.*']).not.to.equal(true);
+    expect(JSON.parse(Buffer.from(staff.ticket.split('.')[1],'base64url').toString()).sub).to.equal('staff');
+  });
+
+  it('does not grant owner feature access to suspended businesses or expired trials', async () => {
+    business.status = 'SUSPENDED';
+    let result = await buildSignedTicketForBusiness('business',{uid:'owner',deviceId:'one'});
+    expect(result.state).to.equal('FROZEN');
+    expect(result.capabilities['pos.*']).not.to.equal(true);
+    business.status = 'ACTIVE';business.createdAt = new Date(Date.now()-8*86400000).toISOString();
+    result = await buildSignedTicketForBusiness('business',{uid:'owner',deviceId:'one'});
+    expect(result.state).to.equal('FROZEN');
+    expect(result.capabilities['pos.*']).not.to.equal(true);
+  });
+
+  it('expires unassigned trials and never lets a future trial date override an expired subscription', () => {
+    const trial = buildUnassignedTrialSubscription('business',{createdAt:new Date(Date.now()-8*86400000).toISOString()});
+    expect(trial.status).to.equal('FROZEN');
+    expect(computeStatus({...trial,expiresAt:'invalid'})).to.equal('FROZEN');
+    expect(computeStatus({...trial,trialEndsAt:new Date(Date.now()+86400000).toISOString()})).to.equal('FROZEN');
+  });
+});

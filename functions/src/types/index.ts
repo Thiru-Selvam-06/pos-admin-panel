@@ -245,6 +245,13 @@ export interface PlanDoc {
 // ============================================================================
 
 export interface OfflineTicketPayload {
+  businessId?: string;
+  iss?: string;
+  aud?: string;
+  sub?: string;
+  deviceId?: string;
+  iat?: number;
+  exp?: number;
   v: 1;
   kid: string;
   bid: string;
