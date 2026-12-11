@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Plus } from 'lucide-react';
 import {
   useBusinesses,
   usePayments,
@@ -421,7 +422,7 @@ export function Businesses(): React.JSX.Element {
               onClick={() => setCreating(true)}
               data-testid="create-business-button"
             >
-              ＋ Create business
+              <Plus size={14} strokeWidth={2.2} /> Create business
             </button>
           </CapabilityGate>
         </div>

@@ -1,5 +1,6 @@
 import { ReportAccessEditor } from '../components/ReportAccessEditor';
 import { useMemo, useState } from 'react';
+import { Plus, SlidersHorizontal, Zap } from 'lucide-react';
 import {
   useBusinesses,
   useCreatePlan,
@@ -618,13 +619,13 @@ export function PlanEditor(): React.JSX.Element {
               onClick={() => void handleSeedDefaultPlans()}
               disabled={seedingDefaults}
             >
-              {seedingDefaults ? 'Setting up…' : '⚡ Setup default plans'}
+              {seedingDefaults ? 'Setting up…' : <><Zap size={14} strokeWidth={2} /> Setup default plans</>}
             </button>
             <button className="button button-secondary" onClick={() => setEditingCatalog(true)}>
-              Capability catalog
+              <SlidersHorizontal size={14} strokeWidth={2} /> Capability catalog
             </button>
             <button className="button button-primary" onClick={openCreateModal}>
-              ＋ Create plan
+              <Plus size={14} strokeWidth={2.2} /> Create plan
             </button>
           </CapabilityGate>
         </div>
@@ -700,7 +701,7 @@ export function PlanEditor(): React.JSX.Element {
                             Versions ({plan.versions?.length ?? 0})
                           </button>
                           <button className="text-action" onClick={() => openNewVersionModal(plan)}>
-                            ＋ Version
+                            <Plus size={12} strokeWidth={2.2} /> Version
                           </button>
                           <button
                             type="button"
@@ -850,7 +851,7 @@ export function PlanEditor(): React.JSX.Element {
           footer={
             <>
               <button className="button button-secondary" onClick={() => openNewVersionModal(managingVersions)}>
-                ＋ New version
+                <Plus size={14} strokeWidth={2.2} /> New version
               </button>
               <button className="button button-primary" onClick={() => setManagingVersions(null)}>Done</button>
             </>
@@ -988,7 +989,7 @@ export function PlanEditor(): React.JSX.Element {
             </div>
             <div className="form-field" style={{ alignSelf: 'end' }}>
               <button type="submit" className="button button-secondary" disabled={updateCatalog.loading}>
-                {updateCatalog.loading ? 'Adding…' : '＋ Add capability'}
+                {updateCatalog.loading ? 'Adding…' : <><Plus size={14} strokeWidth={2.2} /> Add capability</>}
               </button>
             </div>
           </form>

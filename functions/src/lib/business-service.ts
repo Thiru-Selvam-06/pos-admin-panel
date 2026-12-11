@@ -758,12 +758,20 @@ export async function listBusinessControls(businessId: string): Promise<{
     ? bizRaw.lastClientSync.deviceId.trim()
     : '';
   if (syncDevId && !devices.some((d) => d.deviceId === syncDevId)) {
+    const syncAt = String(bizRaw.lastClientSync.at || new Date().toISOString());
+    const ownerContact = ownerUid ? contacts.get(ownerUid) : undefined;
     devices.push({
       deviceId: syncDevId,
       uid: String(bizRaw.lastClientSync.uid || ownerUid || ''),
-      email: bizRaw.lastClientSync.email || undefined,
+      email: bizRaw.lastClientSync.email || ownerContact?.email || undefined,
+      assignedName: ownerContact?.displayName,
+      assignedPhone: ownerContact?.phone,
+      model: typeof bizRaw.lastClientSync.model === 'string' ? bizRaw.lastClientSync.model : undefined,
+      manufacturer: typeof bizRaw.lastClientSync.manufacturer === 'string' ? bizRaw.lastClientSync.manufacturer : undefined,
+      androidVersion: typeof bizRaw.lastClientSync.androidVersion === 'string' ? bizRaw.lastClientSync.androidVersion : undefined,
       appVersion: bizRaw.lastClientSync.appVersion || undefined,
-      lastSyncAt: String(bizRaw.lastClientSync.at || new Date().toISOString()),
+      lastSeenAt: syncAt,
+      lastSyncAt: syncAt,
       status: 'ACTIVE',
     });
   }

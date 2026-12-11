@@ -36,6 +36,7 @@ const Dashboard = lazyWithRetry(() => import('./pages/Dashboard').then(m => ({ d
 const Users = lazyWithRetry(() => import('./pages/Users').then(m => ({ default: m.Users })));
 const Businesses = lazyWithRetry(() => import('./pages/Businesses').then(m => ({ default: m.Businesses })));
 const BusinessDetails = lazyWithRetry(() => import('./pages/BusinessDetails').then(m => ({ default: m.BusinessDetails })));
+const Operations = lazyWithRetry(() => import('./pages/Operations').then(m => ({ default: m.Operations })));
 const Subscriptions = lazyWithRetry(() => import('./pages/Subscriptions').then(m => ({ default: m.Subscriptions })));
 const PhoneSearch = lazyWithRetry(() => import('./pages/PhoneSearch').then(m => ({ default: m.PhoneSearch })));
 const Payments = lazyWithRetry(() => import('./pages/Payments').then(m => ({ default: m.Payments })));
@@ -47,6 +48,7 @@ const BroadcastNotifications = lazyWithRetry(() => import('./pages/BroadcastNoti
 
 function resolvePageId(pathname: string): PageId {
   if (pathname === '/' || pathname === '/dashboard') return 'dashboard';
+  if (pathname.startsWith('/operations') || /^\/businesses\/[^/]+\/operations/.test(pathname)) return 'operations';
   if (pathname.startsWith('/businesses')) return 'businesses';
   if (pathname.startsWith('/users')) return 'users';
   if (pathname.startsWith('/subscriptions')) return 'subscriptions';
@@ -151,6 +153,8 @@ export function App(): React.JSX.Element {
             <Route path="businesses" element={<Suspense fallback={<RouteLoadingFallback />}><Businesses /></Suspense>} />
             <Route path="users" element={<Suspense fallback={<RouteLoadingFallback />}><Users /></Suspense>} />
             <Route path="businesses/:id" element={<Suspense fallback={<RouteLoadingFallback />}><BusinessDetails /></Suspense>} />
+            <Route path="businesses/:id/operations" element={<Suspense fallback={<RouteLoadingFallback />}><Operations /></Suspense>} />
+            <Route path="operations" element={<Suspense fallback={<RouteLoadingFallback />}><Operations /></Suspense>} />
             <Route path="subscriptions" element={<Suspense fallback={<RouteLoadingFallback />}><Subscriptions /></Suspense>} />
             <Route path="phone-search" element={<Suspense fallback={<RouteLoadingFallback />}><PhoneSearch /></Suspense>} />
             <Route path="payments" element={<Suspense fallback={<RouteLoadingFallback />}><Payments /></Suspense>} />

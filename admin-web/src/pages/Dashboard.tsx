@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Clock, CreditCard, Download, Settings, Store, Wallet } from 'lucide-react';
+import { Clock, CreditCard, Download, Plus, Settings, Store, Wallet } from 'lucide-react';
 import {
   useAuditLogs,
   useBusinesses,
@@ -214,17 +214,17 @@ export function Dashboard(): React.JSX.Element {
         <div className="heading-actions">
           <CapabilityGate capability="biz.create">
             <button className="button button-secondary" onClick={() => setCreatingBusiness(true)}>
-              ＋ Create business
+              <Plus size={14} strokeWidth={2.2} /> Create business
             </button>
           </CapabilityGate>
           <CapabilityGate capability="sub.assign">
             <button className="button button-secondary" onClick={() => setAssigningSub(true)}>
-              ＋ Assign subscription
+              <Plus size={14} strokeWidth={2.2} /> Assign subscription
             </button>
           </CapabilityGate>
           <CapabilityGate capability="payment.record">
             <button className="button button-primary" onClick={() => setRecordingPayment(true)}>
-              ＋ Record payment
+              <Plus size={14} strokeWidth={2.2} /> Record payment
             </button>
           </CapabilityGate>
           <CapabilityGate capability="export.all">

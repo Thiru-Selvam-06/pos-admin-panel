@@ -39,12 +39,9 @@ router.get('/:businessId', requireCapability('sub.read'), async (req: Authentica
 
     const subscription = await subscriptionService.getSubscription(businessId);
 
-    if (!subscription) {
-      res.status(404).json({ success: false, error: 'Subscription not found' });
-      return;
-    }
-
-    res.json({ success: true, data: subscription });
+    // Return 200 with data: null when an archived/unassigned business has no subscription doc
+    // so the browser console doesn't log noisy 404 network errors.
+    res.json({ success: true, data: subscription ?? null });
   } catch (error) {
     console.error('Get subscription error:', error);
     res.status(500).json({ 

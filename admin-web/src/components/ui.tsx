@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { AlertCircle, Inbox, Info, Layers, Search } from 'lucide-react';
+import { AlertCircle, ArrowDown, ArrowUp, Inbox, Info, Layers, Search } from 'lucide-react';
 
 type Tone = 'purple' | 'blue' | 'green' | 'amber';
 
@@ -397,7 +397,7 @@ export function SortableTable<T = any>({
                     <span>{col.label}</span>
                     {col.sortable && sortColumn === col.key && (
                       <span className="sort-indicator" aria-hidden="true">
-                        {sortDirection === 'asc' ? '↑' : '↓'}
+                        {sortDirection === 'asc' ? <ArrowUp size={13} strokeWidth={2.2} /> : <ArrowDown size={13} strokeWidth={2.2} />}
                       </span>
                     )}
                   </div>

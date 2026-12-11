@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Clock, Hourglass, Search, Snowflake } from 'lucide-react';
+import { CheckCircle2, Clock, Hourglass, Plus, Search, Snowflake } from 'lucide-react';
 import {
   useBusinesses,
   useCreatePlan,
@@ -597,7 +597,7 @@ export function Subscriptions(): React.JSX.Element {
                 setCreatingPreset(true);
               }}
             >
-              ＋ Create plan preset
+              <Plus size={14} strokeWidth={2.2} /> Create plan preset
             </button>
             <button className="button button-secondary" onClick={() => navigate('/plan-editor')}>
               Plan editor
@@ -611,7 +611,7 @@ export function Subscriptions(): React.JSX.Element {
                 setAdding(true);
               }}
             >
-              ＋ Assign subscription
+              <Plus size={14} strokeWidth={2.2} /> Assign subscription
             </button>
           </CapabilityGate>
         </div>
@@ -645,7 +645,7 @@ export function Subscriptions(): React.JSX.Element {
                   setCreatingPreset(true);
                 }}
               >
-                ＋ New preset
+                <Plus size={14} strokeWidth={2.2} /> New preset
               </button>
             </div>
           </CapabilityGate>

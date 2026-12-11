@@ -189,6 +189,7 @@ import { PlanEditor } from '../pages/PlanEditor';
 import { BroadcastNotifications } from '../pages/BroadcastNotifications';
 import { Dashboard } from '../pages/Dashboard';
 import { BusinessDetails } from '../pages/BusinessDetails';
+import { Operations } from '../pages/Operations';
 import { PhoneSearch } from '../pages/PhoneSearch';
 import { AuditLogs } from '../pages/AuditLogs';
 import { Activity } from '../pages/Activity';
@@ -762,10 +763,10 @@ describe('Admin action buttons and visible modals', () => {
       ],
     });
     render(
-      <MemoryRouter initialEntries={['/businesses/biz_err_1']}>
+      <MemoryRouter initialEntries={['/businesses/biz_err_1/operations']}>
         <ToastProvider>
           <Routes>
-            <Route path="/businesses/:id" element={<BusinessDetails />} />
+            <Route path="/businesses/:id/operations" element={<Operations />} />
           </Routes>
         </ToastProvider>
       </MemoryRouter>,
@@ -798,6 +799,7 @@ describe('Admin action buttons and visible modals', () => {
     );
     const nav = screen.getByRole('navigation', { name: 'Main navigation' });
     expect(within(nav).getByRole('button', { name: /Error Logs/i })).toBeInTheDocument();
+    expect(within(nav).getByRole('button', { name: /Operations/i })).toBeInTheDocument();
     await screen.findByText('WEEKLY');
     expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
 
@@ -808,32 +810,23 @@ describe('Admin action buttons and visible modals', () => {
 
   it('renders POS devices, team member controls, account recovery, and Client App Policy modal', async () => {
     const api = await import('../lib/api-client');
-    vi.mocked(api.getBusiness).mockResolvedValueOnce({
+    const mockBusiness = {
       id: 'biz_sec_1',
       name: 'Security Mart',
       ownerEmail: 'owner@securitymart.com',
       previousOwner: { uid: 'previous_owner', email: 'previous@securitymart.com', transferredAt: '2026-12-07T07:00:00.000Z' },
-      status: 'ACTIVE',
+      status: 'ACTIVE' as const,
       createdAt: '2026-12-01T00:00:00.000Z',
       updatedAt: '2026-12-01T00:00:00.000Z',
       createdBy: 'admin_1',
-    });
-    vi.mocked(api.getAccount).mockResolvedValueOnce({
-      id: 'acc_sec_1',
-      businessId: 'biz_sec_1',
-      email: 'owner@securitymart.com',
-      status: 'DISABLED',
-      createdAt: '2026-12-01T00:00:00.000Z',
-      updatedAt: '2026-12-01T00:00:00.000Z',
-      createdBy: 'admin_1',
-    });
-    vi.mocked(api.getBusinessControls).mockResolvedValueOnce({
+    };
+    const mockControls = {
       members: [
         {
           uid: 'uid_cashier_1',
           email: 'cashier@securitymart.com',
           role: 'CASHIER',
-          status: 'ACTIVE',
+          status: 'ACTIVE' as const,
           updatedAt: '2026-12-07T08:00:00.000Z',
         },
       ],
@@ -845,34 +838,60 @@ describe('Admin action buttons and visible modals', () => {
           uid: 'uid_cashier_1',
           email: 'cashier@securitymart.com',
           appVersion: '1.4.0',
-          status: 'ACTIVE',
+          status: 'ACTIVE' as const,
           lastSyncAt: '2026-12-07T08:30:00.000Z',
           support: {
             command: {
-              id: 'command-test', action: 'CHECK_CONNECTION', status: 'PENDING',
+              id: 'command-test', action: 'CHECK_CONNECTION' as const, status: 'PENDING' as const,
               requestedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 900_000).toISOString(),
             },
             diagnostic: {
               referenceId: 'support-case-719', occurredAt: '2026-12-07T08:00:00.000Z',
               receivedAt: '2026-12-07T08:00:00.000Z',
-              checks: [{ id: 'ticket', status: 'FAILED', httpStatus: 403, detail: 'Device access denied' },
-                { id: 'push', status: 'SKIPPED', detail: 'Permission unavailable' }],
+              checks: [{ id: 'ticket' as const, status: 'FAILED' as const, httpStatus: 403, detail: 'Device access denied' },
+                { id: 'push' as const, status: 'SKIPPED' as const, detail: 'Permission unavailable' }],
             },
           },
         },
       ],
       forceReauthAt: '2026-12-07T07:00:00.000Z',
+    };
+
+    vi.mocked(api.getBusiness).mockResolvedValueOnce(mockBusiness);
+    vi.mocked(api.getAccount).mockResolvedValueOnce({
+      id: 'acc_sec_1',
+      businessId: 'biz_sec_1',
+      email: 'owner@securitymart.com',
+      status: 'DISABLED',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      createdBy: 'admin_1',
     });
+    vi.mocked(api.getBusinessControls).mockResolvedValueOnce(mockControls);
 
     render(
       <MemoryRouter initialEntries={['/businesses/biz_sec_1']}>
         <ToastProvider>
           <Routes>
             <Route path="/businesses/:id" element={<BusinessDetails />} />
+            <Route path="/businesses/:id/operations" element={<Operations />} />
           </Routes>
         </ToastProvider>
       </MemoryRouter>,
     );
+
+    expect(await screen.findByText('Business Information')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Re-enable account' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset password' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Archive business' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Move to Trash/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restore previous owner' })).toBeInTheDocument();
+    // Operational sections are isolated into the dedicated Operations workspace
+    expect(screen.queryByRole('heading', { name: 'Connected devices' })).not.toBeInTheDocument();
+
+    vi.mocked(api.getBusiness).mockResolvedValueOnce(mockBusiness);
+    vi.mocked(api.getBusinessControls).mockResolvedValueOnce(mockControls);
+    fireEvent.click(screen.getByRole('button', { name: /Open Operations Workspace/i }));
 
     expect(await screen.findByRole('heading', { name: 'Connected devices' })).toBeInTheDocument();
     expect(await screen.findByText('Backend, Cloud & Operations Connection')).toBeInTheDocument();
@@ -887,11 +906,6 @@ describe('Admin action buttons and visible modals', () => {
     expect(screen.getByText('support-case-719')).toBeVisible();
     expect(screen.getByText('Device access denied')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Run diagnostics' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Re-enable account' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Reset password' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Archive business' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Move to Trash/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Restore previous owner' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Revoke device' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Revoke access' })).toBeInTheDocument();
 

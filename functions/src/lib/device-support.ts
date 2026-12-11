@@ -20,9 +20,12 @@ export function deviceMetadata(source: Record<string, unknown>) {
     return Number.isSafeInteger(number) && number > 0 ? number : undefined;
   };
   return {
-    model: shortText(source.model, 80), androidVersion: shortText(source.androidVersion, 40),
-    manufacturer: shortText(source.manufacturer, 80), appVersion: shortText(source.appVersion, 64),
-    androidSdkInt: asVersionNumber(source.androidSdkInt), appVersionCode: asVersionNumber(source.appVersionCode),
+    model: shortText(source.model ?? source.deviceModel, 80),
+    androidVersion: shortText(source.androidVersion ?? source.osVersion, 40),
+    manufacturer: shortText(source.manufacturer ?? source.brand, 80),
+    appVersion: shortText(source.appVersion ?? source.versionName, 64),
+    androidSdkInt: asVersionNumber(source.androidSdkInt ?? source.sdkInt),
+    appVersionCode: asVersionNumber(source.appVersionCode ?? source.versionCode),
   };
 }
 

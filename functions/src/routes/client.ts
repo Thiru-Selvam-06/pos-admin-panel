@@ -478,7 +478,7 @@ router.post('/ticket', async (req: PosUserRequest, res) => {
         ['SUSPENDED', 'ARCHIVED'].includes(access.businessData.status)) {
       res.status(403).json({ success: false, error: 'Business or application access blocked' }); return;
     }
-    const denial = await admitDevice(businessId, uid, deviceId, 'ticket');
+    const denial = await admitDevice(businessId, uid, deviceId, 'ticket', deviceMetadata(req.body || {}));
     if (denial) { res.status(403).json({ success: false, error: denial }); return; }
     res.status(201).json({ success: true, data: ticket });
   } catch (error) {
@@ -583,7 +583,7 @@ router.post('/notifications/register', async (req: PosUserRequest, res) => {
   }
   try {
     const uid = req.userUid!;
-    const denial = await admitDevice(businessId, uid, deviceId, 'push');
+    const denial = await admitDevice(businessId, uid, deviceId, 'push', deviceMetadata(req.body || {}));
     if (denial) { res.status(403).json({ success: false, error: denial }); return; }
     await registerPushDevice({ uid, businessId, deviceId, token });
     res.json({ success: true, data: { registered: true } });

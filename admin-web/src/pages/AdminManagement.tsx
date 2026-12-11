@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Plus } from 'lucide-react';
 import {
   useAdmins,
   useCreateAdmin,
@@ -396,7 +397,7 @@ export function AdminManagement(): React.JSX.Element {
         <div className="heading-actions">
           <CapabilityGate capability="admin.manage">
             <button className="button button-primary" onClick={openCreateModal}>
-              ＋ Create admin
+              <Plus size={14} strokeWidth={2.2} /> Create admin
             </button>
           </CapabilityGate>
         </div>

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CheckCircle2, IndianRupee, RotateCcw } from 'lucide-react';
+import { CheckCircle2, IndianRupee, Plus, RotateCcw } from 'lucide-react';
 import { useBusinesses, usePayments, useReversePayment } from '../data/useAdminData';
 import type { Payment } from '../types/api';
 import { formatBusinessLabel, formatDate, formatMinor } from '../lib/format';
@@ -304,7 +304,7 @@ export function Payments(): React.JSX.Element {
         <div className="heading-actions">
           <CapabilityGate capability="payment.record">
             <button className="button button-primary" onClick={() => setRecording(true)}>
-              ＋ Record payment
+              <Plus size={14} strokeWidth={2.2} /> Record payment
             </button>
           </CapabilityGate>
         </div>

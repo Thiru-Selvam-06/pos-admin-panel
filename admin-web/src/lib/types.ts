@@ -2,6 +2,7 @@ export type PageId =
   | 'dashboard'
   | 'users'
   | 'businesses'
+  | 'operations'
   | 'subscriptions'
   | 'phone-search'
   | 'payments'

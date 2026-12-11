@@ -1,18 +1,31 @@
 import { functionsApiClient } from '../lib/functions-api-client';
-import { PosDeviceTable } from '../components/PosDeviceTable';
 import { ReportAccessEditor } from '../components/ReportAccessEditor';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, Check, KeyRound, Lock } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router-dom';
+import {
+  Activity,
+  AlertTriangle,
+  Archive,
+  ArrowLeft,
+  ArrowRightLeft,
+  Check,
+  KeyRound,
+  LogOut,
+  Pencil,
+  Play,
+  Plus,
+  RotateCcw,
+  ServerCog,
+  ShieldBan,
+  SlidersHorizontal,
+  Store,
+  Trash2,
+} from 'lucide-react';
 import {
   useAccount,
   useArchiveBusiness,
   useBusiness,
-  useBusinessControls,
   useBusinessDiagnostics,
-  useBusinessErrors,
-  useClearBusinessErrors,
-  useDeleteBusinessError,
   useDisableAccount,
   useEnableAccount,
   useEntitlementCatalog,
@@ -20,16 +33,13 @@ import {
   usePlans,
   useRenewSubscription,
   useResetAccountPassword,
-  useResolveBusinessError,
   useResumeBusiness,
   useResumeSubscription,
-  useRevokeBusinessDevice,
   useSubscription,
   useSuspendBusiness,
   useSuspendSubscription,
   useTerminateBusiness,
   useUpdateBusinessAccess,
-  useUpdateBusinessMemberStatus,
 } from '../data/useAdminData';
 import { downloadBusinessReport } from '../lib/api-client';
 import type { Account } from '../types/api';
@@ -44,7 +54,6 @@ import { AddSubscriptionModal } from '../components/AddSubscriptionModal';
 import { ChangePlanModal } from '../components/ChangePlanModal';
 import { CapabilityGate } from '../components/CapabilityGate';
 import { useAuth } from '../auth/AuthProvider';
-import { ErrorLogDetails, ErrorLogPager } from '../components/ErrorLogSupport';
 
 export function BusinessDetails(): React.JSX.Element {
   const { id } = useParams<{ id: string }>();
@@ -58,18 +67,7 @@ export function BusinessDetails(): React.JSX.Element {
   const subscription = useSubscription(id);
   const catalog = useEntitlementCatalog();
   const plans = usePlans();
-  const [errorPages, setErrorPages] = useState<string[]>([]);
-  useEffect(() => setErrorPages([]), [id]);
-  const businessErrors = useBusinessErrors({ businessId: id, limit: 50, cursor: errorPages.at(-1) }, Boolean(id));
-  const controls = useBusinessControls(id);
   const diagnostics = useBusinessDiagnostics(id);
-  const reloadControls = controls.reload;
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') reloadControls();
-    }, 30_000);
-    return () => window.clearInterval(timer);
-  }, [reloadControls]);
 
   const suspendBiz = useSuspendBusiness();
   const resumeBiz = useResumeBusiness();
@@ -79,15 +77,10 @@ export function BusinessDetails(): React.JSX.Element {
   const enableAcc = useEnableAccount();
   const resetPwd = useResetAccountPassword();
   const forceLogout = useForceLogoutBusiness();
-  const updateMemberStatus = useUpdateBusinessMemberStatus();
-  const revokeDevice = useRevokeBusinessDevice();
   const suspendSub = useSuspendSubscription();
   const resumeSub = useResumeSubscription();
   const renewSub = useRenewSubscription();
   const updateAccess = useUpdateBusinessAccess();
-  const resolveErr = useResolveBusinessError();
-  const deleteErr = useDeleteBusinessError();
-  const clearErrs = useClearBusinessErrors();
 
   const [editingBiz, setEditingBiz] = useState(false);
   const [transferringBiz, setTransferringBiz] = useState(false);
@@ -373,7 +366,6 @@ export function BusinessDetails(): React.JSX.Element {
       await archiveBiz.mutate(biz.id);
       toast.success('Business archived');
       business.reload();
-      controls.reload();
       diagnostics.reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to archive business');
@@ -401,7 +393,6 @@ export function BusinessDetails(): React.JSX.Element {
         unarchive: 'Business unarchived', 'restore-previous-owner': 'Previous owner restored',
       }[action]);
       business.reload();
-      controls.reload();
       diagnostics.reload();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Business recovery action failed');
@@ -435,54 +426,9 @@ export function BusinessDetails(): React.JSX.Element {
       const res = await forceLogout.mutate(biz.id);
       toast.success(`Revoked refresh tokens for ${res.revokedUidsCount} session(s)`);
       business.reload();
-      controls.reload();
       diagnostics.reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to force sign-out');
-    }
-  };
-
-  const handleToggleMemberStatus = async (uid: string, currentStatus: string) => {
-    if (!biz) return;
-    const nextStatus = currentStatus === 'REVOKED' ? 'ACTIVE' : 'REVOKED';
-    const member = controls.data?.members.find(item => item.uid === uid);
-    const name = member?.displayName || member?.email || member?.phone || 'this team member';
-    const verb = nextStatus === 'REVOKED' ? 'Revoke POS access' : 'Restore POS access';
-    const ok = await confirmAction({
-      title: verb,
-      message: `${verb} for ${name}?`,
-      confirmLabel: verb,
-      danger: nextStatus === 'REVOKED',
-    });
-    if (!ok) return;
-    try {
-      await updateMemberStatus.mutate(biz.id, uid, nextStatus);
-      toast.success(`Member ${nextStatus === 'REVOKED' ? 'access revoked' : 'access restored'}`);
-      controls.reload();
-      diagnostics.reload();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to update member status');
-    }
-  };
-
-  const handleRevokeDevice = async (deviceId: string) => {
-    if (!biz) return;
-    const device = controls.data?.devices.find(item => item.deviceId === deviceId);
-    const description = device?.model || 'this Android device';
-    const ok = await confirmAction({
-      title: 'Revoke POS device',
-      message: `Revoke access for ${description}? Sync attempts from this device will be blocked.`,
-      confirmLabel: 'Revoke device',
-      danger: true,
-    });
-    if (!ok) return;
-    try {
-      await revokeDevice.mutate(biz.id, deviceId);
-      toast.success('POS device revoked');
-      controls.reload();
-      diagnostics.reload();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to revoke device');
     }
   };
 
@@ -537,39 +483,59 @@ export function BusinessDetails(): React.JSX.Element {
           <div className="eyebrow">BUSINESS DETAILS</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
             <h1>{biz ? formatBusinessName(biz) : 'Loading business…'}</h1>
-            {diagnostics.data ? (
-              <a
-                href="#diagnostics"
-                style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
-                title="View Backend, Cloud & Operations connection diagnostics"
+            {diagnostics.data && biz ? (
+              <button
+                type="button"
+                className="text-action"
+                onClick={() => navigate(`/businesses/${encodeURIComponent(biz.id)}/operations`)}
+                style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: 0 }}
+                title="Open Backend, Cloud & Operations diagnostics"
               >
                 <Badge value={diagnostics.data.overallStatus} />
                 <small className="muted">
                   ({diagnostics.data.score.passed}/{diagnostics.data.score.total} OK)
                 </small>
-              </a>
+              </button>
             ) : null}
           </div>
           <p>
-            <button className="text-action" style={{ padding: 0 }} onClick={() => navigate('/businesses')}>
-              ← Back to Businesses
+            <button
+              className="text-action"
+              style={{ padding: 0, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+              onClick={() => navigate('/businesses')}
+            >
+              <ArrowLeft size={14} strokeWidth={2} /> Back to Businesses
             </button>
           </p>
         </div>
         {biz ? (
           <div className="heading-actions">
+            <button
+              type="button"
+              className="button button-primary"
+              onClick={() => navigate(`/businesses/${encodeURIComponent(biz.id)}/operations`)}
+            >
+              <ServerCog size={14} strokeWidth={2} /> Operations &amp; Devices
+            </button>
             <CapabilityGate capability="biz.edit">
               <button className="button button-secondary" onClick={() => setEditingBiz(true)}>
-                Edit business
+                <Pencil size={14} strokeWidth={2} /> Edit business
               </button>
             </CapabilityGate>
             <CapabilityGate capability="biz.transfer">
               {!biz.trash && <>
                 <button className="button button-secondary" onClick={() => setTransferringBiz(true)}>
-                  Transfer ownership
+                  <ArrowRightLeft size={14} strokeWidth={2} /> Transfer ownership
                 </button>
-                {biz.previousOwner && <button className="button button-secondary" disabled={recoveringBusiness}
-                  onClick={() => void recoverBusiness('restore-previous-owner')}>Restore previous owner</button>}
+                {biz.previousOwner && (
+                  <button
+                    className="button button-secondary"
+                    disabled={recoveringBusiness}
+                    onClick={() => void recoverBusiness('restore-previous-owner')}
+                  >
+                    <RotateCcw size={14} strokeWidth={2} /> Restore previous owner
+                  </button>
+                )}
               </>}
             </CapabilityGate>
             {biz.status === 'ACTIVE' ? (
@@ -580,7 +546,7 @@ export function BusinessDetails(): React.JSX.Element {
                   onClick={() => void handleSuspendBusiness()}
                   title="Restricts POS access without deleting any records"
                 >
-                  Block / Suspend
+                  <ShieldBan size={14} strokeWidth={2} /> Block / Suspend
                 </button>
               </CapabilityGate>
             ) : biz.status === 'SUSPENDED' ? (
@@ -590,7 +556,7 @@ export function BusinessDetails(): React.JSX.Element {
                   className="button button-primary"
                   onClick={() => void handleResumeBusiness()}
                 >
-                  Unblock / Resume
+                  <Play size={14} strokeWidth={2} /> Unblock / Resume
                 </button>
               </CapabilityGate>
             ) : null}
@@ -601,6 +567,7 @@ export function BusinessDetails(): React.JSX.Element {
                 onClick={() => void handleForceLogout()}
                 disabled={forceLogout.loading}
               >
+                <LogOut size={14} strokeWidth={2} />
                 {forceLogout.loading ? 'Signing out…' : 'Force logout all'}
               </button>
             </CapabilityGate>
@@ -612,21 +579,49 @@ export function BusinessDetails(): React.JSX.Element {
                   onClick={() => void handleArchiveBusiness()}
                   disabled={archiveBiz.loading}
                 >
+                  <Archive size={14} strokeWidth={2} />
                   {archiveBiz.loading ? 'Archiving…' : 'Archive business'}
                 </button>
               </CapabilityGate>
             ) : null}
-            {biz.status === 'ARCHIVED' && !biz.trash && <CapabilityGate capability="biz.resume">
-              <button className="button button-secondary" disabled={recoveringBusiness}
-                onClick={() => void recoverBusiness('unarchive')}>Unarchive</button>
-            </CapabilityGate>}
+            {biz.status === 'ARCHIVED' && !biz.trash && (
+              <CapabilityGate capability="biz.resume">
+                <button
+                  className="button button-secondary"
+                  disabled={recoveringBusiness}
+                  onClick={() => void recoverBusiness('unarchive')}
+                >
+                  <RotateCcw size={14} strokeWidth={2} /> Unarchive
+                </button>
+              </CapabilityGate>
+            )}
             {admin?.role === 'SUPER_ADMIN' && (biz.trash ? <>
-              {!biz.trash.purgingAt && <button className="button button-secondary" disabled={recoveringBusiness}
-                onClick={() => void recoverBusiness('restore')}>Restore from Trash</button>}
-              {Date.parse(biz.trash.purgeAfter) <= Date.now() && <button className="button button-danger"
-                onClick={() => { setTerminateConfirmText(''); setTerminatingBiz(true); }}>Delete permanently</button>}
-            </> : <button className="button button-danger" disabled={recoveringBusiness}
-              onClick={() => void recoverBusiness('trash')}>Move to Trash</button>)}
+              {!biz.trash.purgingAt && (
+                <button
+                  className="button button-secondary"
+                  disabled={recoveringBusiness}
+                  onClick={() => void recoverBusiness('restore')}
+                >
+                  <RotateCcw size={14} strokeWidth={2} /> Restore from Trash
+                </button>
+              )}
+              {Date.parse(biz.trash.purgeAfter) <= Date.now() && (
+                <button
+                  className="button button-danger"
+                  onClick={() => { setTerminateConfirmText(''); setTerminatingBiz(true); }}
+                >
+                  <Trash2 size={14} strokeWidth={2} /> Delete permanently
+                </button>
+              )}
+            </> : (
+              <button
+                className="button button-danger"
+                disabled={recoveringBusiness}
+                onClick={() => void recoverBusiness('trash')}
+              >
+                <Trash2 size={14} strokeWidth={2} /> Move to Trash
+              </button>
+            ))}
           </div>
         ) : null}
       </div>
@@ -642,12 +637,30 @@ export function BusinessDetails(): React.JSX.Element {
       ) : biz ? (
         <>
         <nav className="pos-section-nav" aria-label="Business detail sections">
-          <a href="#business-report-access">Report access</a>
-          <a href="#business-team-access">Team access</a>
-          <a href="#business-devices">Connected devices</a>
+          <a href="#business-report-access">
+            <SlidersHorizontal size={14} strokeWidth={2} /> Access &amp; Report Controls
+          </a>
+          <button
+            type="button"
+            className="pos-ops-tab"
+            onClick={() => navigate(`/businesses/${encodeURIComponent(biz.id)}/operations?tab=devices`)}
+          >
+            <Activity size={14} strokeWidth={2} /> Connected Devices &amp; Diagnostics
+          </button>
+          <button
+            type="button"
+            className="pos-ops-tab"
+            onClick={() => navigate(`/businesses/${encodeURIComponent(biz.id)}/operations?tab=team`)}
+          >
+            <ServerCog size={14} strokeWidth={2} /> Team Access &amp; Errors
+          </button>
         </nav>
         <div className="dashboard-grid">
-          <Panel title="Business Information" subtitle="Core registration details">
+          <Panel
+            title="Business Information"
+            subtitle="Core registration details"
+            action={<Store size={17} strokeWidth={1.9} className="muted" />}
+          >
             <div className="form-grid" style={{ padding: 'var(--space-4)' }}>
               <div className="form-field">
                 <label>Status</label>
@@ -727,7 +740,7 @@ export function BusinessDetails(): React.JSX.Element {
               ) : (
                 <CapabilityGate capability="account.create">
                   <button className="button button-primary" onClick={() => setCreatingAccount(true)}>
-                    ＋ Create POS Account
+                    <Plus size={14} strokeWidth={2.2} /> Create POS Account
                   </button>
                 </CapabilityGate>
               )
@@ -838,7 +851,7 @@ export function BusinessDetails(): React.JSX.Element {
               ) : (
                 <CapabilityGate capability="sub.assign">
                   <button className="button button-primary" onClick={() => setAssigningSub(true)}>
-                    ＋ Assign plan
+                    <Plus size={14} strokeWidth={2.2} /> Assign plan
                   </button>
                 </CapabilityGate>
               )
@@ -1144,474 +1157,58 @@ export function BusinessDetails(): React.JSX.Element {
 
           </section>
 
-          <div id="diagnostics">
-            <Panel
-              title="Backend, Cloud & Operations Connection"
-              subtitle="Live diagnostic inspector showing connection health, broken paths, and what configuration is missing"
-              action={
-                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                  {diagnostics.data ? (
-                    <Badge
-                      value={diagnostics.data.overallStatus}
-                      label={`${diagnostics.data.overallStatus} · ${diagnostics.data.score.passed}/${diagnostics.data.score.total} OK`}
-                    />
-                  ) : null}
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    onClick={() => diagnostics.reload()}
-                  >
-                    Re-run check
-                  </button>
-                </div>
-              }
-            >
-              {diagnostics.loading ? (
-                <LoadingRows count={4} />
-              ) : diagnostics.error ? (
-                <ErrorState message={diagnostics.error} onRetry={diagnostics.reload} />
-              ) : diagnostics.data ? (
-                <div style={{ padding: 'var(--space-4)', display: 'grid', gap: '1.25rem' }}>
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                      gap: '0.9rem',
-                    }}
-                  >
-                    <div
-                      style={{
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: 'var(--radius-md)',
-                        padding: '0.9rem',
-                        display: 'grid',
-                        gap: '0.4rem',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                        <strong>Admin Backend</strong>
-                        <Badge value={diagnostics.data.pillars.adminBackend.status} />
-                      </div>
-                      <small className="muted">{diagnostics.data.pillars.adminBackend.summary}</small>
-                      <small className="muted">
-                        Sync:{' '}
-                        {diagnostics.data.pillars.adminBackend.lastSyncAt
-                          ? formatDate(diagnostics.data.pillars.adminBackend.lastSyncAt, reportingTimeZone)
-                          : 'Never'}{' '}
-                        · Devices: {diagnostics.data.pillars.adminBackend.activeDevices} active /{' '}
-                        {diagnostics.data.pillars.adminBackend.revokedDevices} revoked
-                      </small>
-                    </div>
-
-                    <div
-                      style={{
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: 'var(--radius-md)',
-                        padding: '0.9rem',
-                        display: 'grid',
-                        gap: '0.4rem',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                        <strong>Cloud (Auth &amp; Firestore)</strong>
-                        <Badge value={diagnostics.data.pillars.cloud.status} />
-                      </div>
-                      <small className="muted">{diagnostics.data.pillars.cloud.summary}</small>
-                      <small className="muted">
-                        Auth:{' '}
-                        {diagnostics.data.pillars.cloud.authUserExists
-                          ? diagnostics.data.pillars.cloud.authDisabled
-                            ? 'Disabled'
-                            : 'Active'
-                          : 'Missing'}{' '}
-                        · Members: {diagnostics.data.pillars.cloud.activeMembersCount} active
-                      </small>
-                    </div>
-
-                    <div
-                      style={{
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: 'var(--radius-md)',
-                        padding: '0.9rem',
-                        display: 'grid',
-                        gap: '0.4rem',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                        <strong>Operations &amp; Billing</strong>
-                        <Badge value={diagnostics.data.pillars.operations.status} />
-                      </div>
-                      <small className="muted">{diagnostics.data.pillars.operations.summary}</small>
-                      <small className="muted">
-                        Plan: {diagnostics.data.pillars.operations.planName} (
-                        {diagnostics.data.pillars.operations.subscriptionStatus}) · Open errors:{' '}
-                        {diagnostics.data.pillars.operations.unresolvedErrorCount}
-                      </small>
-                    </div>
-                  </div>
-
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-                      gap: '1rem',
-                    }}
-                  >
-                    <div
-                      style={{
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: 'var(--radius-md)',
-                        padding: '0.9rem',
-                      }}
-                      data-testid="broken-connections-box"
-                    >
-                      <h4 style={{ marginBottom: '0.5rem' }}>
-                        Broken Connections ({diagnostics.data.brokenConnections.length})
-                      </h4>
-                      {diagnostics.data.brokenConnections.length === 0 ? (
-                        <p className="muted" style={{ fontSize: '0.875rem' }}>
-                          ✓ No broken connections detected.
-                        </p>
-                      ) : (
-                        <ul style={{ margin: 0, paddingLeft: '1.15rem', display: 'grid', gap: '0.5rem', fontSize: '0.875rem' }}>
-                          {diagnostics.data.brokenConnections.map((item) => (
-                            <li key={item.id}>
-                              <strong>{item.label}:</strong> {item.detail}
-                              {item.actionHint ? (
-                                <div className="muted" style={{ marginTop: '0.15rem' }}>
-                                  Fix: {item.actionHint}
-                                </div>
-                              ) : null}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-
-                    <div
-                      style={{
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: 'var(--radius-md)',
-                        padding: '0.9rem',
-                      }}
-                      data-testid="missing-items-box"
-                    >
-                      <h4 style={{ marginBottom: '0.5rem' }}>
-                        Missing / Lacking Setup ({diagnostics.data.missingItems.length})
-                      </h4>
-                      {diagnostics.data.missingItems.length === 0 ? (
-                        <p className="muted" style={{ fontSize: '0.875rem' }}>
-                          ✓ Nothing missing across backend sync, cloud, or operations.
-                        </p>
-                      ) : (
-                        <ul style={{ margin: 0, paddingLeft: '1.15rem', display: 'grid', gap: '0.5rem', fontSize: '0.875rem' }}>
-                          {diagnostics.data.missingItems.map((item) => (
-                            <li key={item.id}>
-                              <strong>{item.label}:</strong> {item.detail}
-                              {item.actionHint ? (
-                                <div className="muted" style={{ marginTop: '0.15rem' }}>
-                                  Action: {item.actionHint}
-                                </div>
-                              ) : null}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>PILLAR</th>
-                          <th>CHECK</th>
-                          <th>STATUS</th>
-                          <th>DETAIL &amp; REMEDIATION</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {diagnostics.data.checks.map((chk) => (
-                          <tr key={chk.id}>
-                            <td>
-                              <code>{chk.pillar.replace('_', ' ')}</code>
-                            </td>
-                            <td>
-                              <strong>{chk.label}</strong>
-                            </td>
-                            <td>
-                              <Badge value={chk.status} />
-                            </td>
-                            <td>
-                              <div>{chk.detail}</div>
-                              {chk.actionHint ? (
-                                <small className="muted">Fix: {chk.actionHint}</small>
-                              ) : null}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              ) : null}
-            </Panel>
-          </div>
-
-          <section id="business-team-access" className="pos-section-anchor">
-          <Panel title="Team access"
-            subtitle="Review who can open this business"
-            action={
-              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="button button-secondary"
-                  onClick={() => controls.reload()}
-                >
-                  Refresh
-                </button>
-                <CapabilityGate capability="biz.edit">
-                  <button
-                    type="button"
-                    className="button button-danger"
-                    disabled={forceLogout.loading}
-                    onClick={() => void handleForceLogout()}
-                  >
-                    {forceLogout.loading ? 'Signing out…' : 'Force logout all sessions'}
-                  </button>
-                </CapabilityGate>
-              </div>
-            }
-          >
-            {controls.loading && !controls.data ? (
-              <LoadingRows count={3} />
-            ) : controls.error ? (
-              <ErrorState message={controls.error} onRetry={controls.reload} />
-            ) : (
-              <div style={{ padding: 'var(--space-4)', display: 'grid', gap: '1.25rem' }}>
-                {controls.data?.forceReauthAt ? (
-                  <div className="notice">
-                    <span><Lock size={14} strokeWidth={2} /></span>
-                    <p>
-                      Last forced sign-out:{' '}
-                      <strong>{formatDate(controls.data.forceReauthAt, reportingTimeZone)}</strong>
-                    </p>
-                  </div>
-                ) : null}
-
-                <div>
-                  <h4 style={{ marginBottom: '0.5rem' }}>
-                    Team Members ({controls.data?.members.length ?? 0})
-                  </h4>
-                  <CapabilityGate capability="biz.edit">
-                    <Link to={`/users?business=${encodeURIComponent(id || '')}`}>Manage staff access</Link>
-                  </CapabilityGate>
-                  {(controls.data?.members ?? []).length === 0 ? (
-                    <p className="muted" style={{ fontSize: '0.875rem' }}>
-                      No team member records found beyond owner metadata.
-                    </p>
-                  ) : (
-                    <div className="table-wrap">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>USER / EMAIL</th>
-                            <th>ROLE</th>
-                            <th>STATUS</th>
-                            <th>UPDATED</th>
-                            <th>ACTIONS</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {(controls.data?.members ?? []).map((member) => (
-                            <tr key={member.uid}>
-                              <td>
-                                <strong>{member.displayName || member.email || member.phone || (member.role === 'OWNER' ? 'Business owner' : 'Staff member')}</strong>
-                                {member.displayName && <div className="table-sub">{member.email || member.phone}</div>}
-                                <details className="pos-technical pos-identity-detail"><summary>Account ID</summary><code>{member.uid}</code></details>
-                              </td>
-                              <td><Badge value={member.role} /></td>
-                              <td><Badge value={member.status} /></td>
-                              <td>{formatDate(member.updatedAt || member.joinedAt, reportingTimeZone)}</td>
-                              <td>
-                                <CapabilityGate capability="biz.edit">
-                                  <button
-                                    type="button"
-                                    className={member.status === 'REVOKED' ? 'button button-primary' : 'button button-danger'}
-                                    disabled={updateMemberStatus.loading}
-                                    onClick={() => void handleToggleMemberStatus(member.uid, member.status)}
-                                  >
-                                    {member.status === 'REVOKED' ? 'Restore access' : 'Revoke access'}
-                                  </button>
-                                </CapabilityGate>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-
-              </div>
-            )}
-          </Panel>
-          </section>
-
-          <section id="business-devices" className="pos-section-anchor">
-          <Panel title="Connected devices" subtitle="Recent Android activity and endpoint history"
-            action={<button type="button" className="button button-secondary" onClick={reloadControls}>Refresh devices</button>}>
-            <div style={{ padding: 'var(--space-4)' }}>
-              {controls.loading && !controls.data ? <LoadingRows count={3} /> :
-                controls.error ? <ErrorState message={controls.error} onRetry={reloadControls} /> :
-                <PosDeviceTable key={biz.id} devices={controls.data?.devices ?? []}
-                  currentVersion={controls.data?.reportPolicyVersion} busy={revokeDevice.loading}
-                  onRevoke={deviceId => void handleRevokeDevice(deviceId)}
-                  businessId={biz.id}
-                  onSupport={biz.status === 'ACTIVE' ? async (deviceId, action) => {
-                    try {
-                      await functionsApiClient.requestDeviceSupport(biz.id, deviceId, action);
-                      toast.success('Support action queued for this device');
-                      await controls.reload();
-                    } catch (error) {
-                      toast.error(error instanceof Error ? error.message : 'Could not queue the support action');
-                    }
-                  } : undefined}
-                  onRestore={deviceId => void functionsApiClient.restorePosDevice(biz.id, deviceId).then(() => {
-                    reloadControls();
-                    toast.success('POS device restored');
-                  }).catch(error => toast.error(error instanceof Error ? error.message : 'Device restore failed'))} />}
-            </div>
-          </Panel>
-          </section>
-
           <Panel
-            title="Business Error & Crash Logs"
-            subtitle="App crash, sync, and runtime telemetry reported from this business's POS devices"
+            title="POS Operations, Devices &amp; Diagnostics"
+            subtitle="Live connection diagnostics, real mobile status, team access, and crash telemetry live in the dedicated Operations workspace"
             action={
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                {diagnostics.data ? (
+                  <Badge
+                    value={diagnostics.data.overallStatus}
+                    label={`${diagnostics.data.overallStatus} · ${diagnostics.data.score.passed}/${diagnostics.data.score.total} OK`}
+                  />
+                ) : null}
                 <button
                   type="button"
-                  className="button button-secondary"
-                  onClick={() => businessErrors.reload()}
+                  className="button button-primary"
+                  onClick={() => navigate(`/businesses/${encodeURIComponent(biz.id)}/operations`)}
                 >
-                  Refresh
+                  <ServerCog size={14} strokeWidth={2} /> Open Operations Workspace
                 </button>
-                {(businessErrors.data?.errors ?? []).length > 0 ? (
-                  <CapabilityGate capability="biz.edit">
-                    <button
-                      type="button"
-                      className="button button-danger"
-                      onClick={() => {
-                        void confirmAction({
-                          title: 'Clear business error logs',
-                          message: 'Clear all error logs for this business?',
-                          confirmLabel: 'Clear all',
-                          danger: true,
-                        }).then((ok) => {
-                          if (!ok) return;
-                          void clearErrs.mutate(biz.id).then(() => {
-                            toast.success('Business error logs cleared');
-                            businessErrors.reload();
-                          }).catch((e) => toast.error(e instanceof Error ? e.message : 'Failed to clear logs'));
-                        });
-                      }}
-                    >
-                      Clear all
-                    </button>
-                  </CapabilityGate>
-                ) : null}
               </div>
             }
           >
-            {businessErrors.loading ? (
-              <LoadingRows count={3} />
-            ) : businessErrors.error ? (
-              <ErrorState message={businessErrors.error} onRetry={businessErrors.reload} />
-            ) : (businessErrors.data?.errors ?? []).length === 0 ? (
-              <EmptyState
-                title="No reported errors"
-                message="Errors reported by the Android POS app via POST /client/errors will appear here."
-              />
-            ) : (
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>SEVERITY / STATUS</th>
-                      <th>ERROR MESSAGE &amp; SCREEN</th>
-                      <th>DEVICE / APP</th>
-                      <th>TIME</th>
-                      <th>ACTIONS</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(businessErrors.data?.errors ?? []).map((errLog) => (
-                      <tr key={errLog.id}>
-                        <td>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', alignItems: 'flex-start' }}>
-                            <Badge value={errLog.severity} />
-                            {errLog.resolved ? <Badge value="RESOLVED" /> : null}
-                          </div>
-                        </td>
-                        <td>
-                          <strong>{errLog.message}</strong>
-                          {(errLog.code || errLog.screen) ? (
-                            <div>
-                              <small className="muted">
-                                {[errLog.code, errLog.screen].filter(Boolean).join(' · ')}
-                              </small>
-                            </div>
-                          ) : null}
-                          <ErrorLogDetails error={errLog} onSaveNote={async note => {
-                            await resolveErr.mutate(errLog.id, errLog.resolved, note);
-                            businessErrors.reload();
-                          }} />
-                        </td>
-                        <td>
-                          <div>{errLog.model || errLog.deviceId || '—'}</div>
-                          {errLog.appVersion ? <small className="muted">v{errLog.appVersion}{errLog.appVersionCode && ` · build ${errLog.appVersionCode}`}</small> : null}
-                        </td>
-                        <td>{formatDate(errLog.occurredAt || errLog.createdAt, reportingTimeZone)}</td>
-                        <td>
-                          <CapabilityGate capability="biz.edit">
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', alignItems: 'flex-start' }}>
-                              <button
-                                type="button"
-                                className="text-action"
-                                onClick={() => {
-                                  void resolveErr.mutate(errLog.id, !errLog.resolved).then(() => {
-                                    toast.success(errLog.resolved ? 'Marked unresolved' : 'Marked resolved');
-                                    businessErrors.reload();
-                                  }).catch((e) => toast.error(e instanceof Error ? e.message : 'Failed to update status'));
-                                }}
-                              >
-                                {errLog.resolved ? 'Reopen' : 'Resolve'}
-                              </button>
-                              <button
-                                type="button"
-                                className="text-action text-danger"
-                                onClick={() => {
-                                  void deleteErr.mutate(errLog.id).then(() => {
-                                    toast.success('Error log deleted');
-                                    businessErrors.reload();
-                                  }).catch((e) => toast.error(e instanceof Error ? e.message : 'Failed to delete log'));
-                                }}
-                              >
-                                Delete
-                              </button>
-                            </div>
-                          </CapabilityGate>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            {diagnostics.data ? (
+              <div style={{ padding: 'var(--space-4)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.9rem' }}>
+                <div className="pos-pillar-card">
+                  <div className="pos-pillar-head">
+                    <span className="pos-pillar-title">Backend &amp; Devices</span>
+                    <Badge value={diagnostics.data.pillars.adminBackend.status} />
+                  </div>
+                  <small className="muted">
+                    {diagnostics.data.pillars.adminBackend.activeDevices} active / {diagnostics.data.pillars.adminBackend.revokedDevices} revoked devices
+                  </small>
+                </div>
+                <div className="pos-pillar-card">
+                  <div className="pos-pillar-head">
+                    <span className="pos-pillar-title">Cloud Auth &amp; Team</span>
+                    <Badge value={diagnostics.data.pillars.cloud.status} />
+                  </div>
+                  <small className="muted">
+                    {diagnostics.data.pillars.cloud.activeMembersCount} active team member(s) · Auth {diagnostics.data.pillars.cloud.authDisabled ? 'Disabled' : diagnostics.data.pillars.cloud.authUserExists ? 'Active' : 'Missing'}
+                  </small>
+                </div>
+                <div className="pos-pillar-card">
+                  <div className="pos-pillar-head">
+                    <span className="pos-pillar-title">Error Telemetry</span>
+                    <Badge value={diagnostics.data.pillars.operations.status} />
+                  </div>
+                  <small className="muted">
+                    {diagnostics.data.pillars.operations.unresolvedErrorCount} open error(s) · {diagnostics.data.brokenConnections.length} broken path(s)
+                  </small>
+                </div>
               </div>
-            )}
-            <ErrorLogPager hasPrevious={errorPages.length > 0} hasNext={Boolean(businessErrors.data?.cursor)}
-              busy={businessErrors.loading} onPrevious={() => setErrorPages(pages => pages.slice(0, -1))}
-              onNext={() => { if (businessErrors.data?.cursor) setErrorPages([...errorPages, businessErrors.data.cursor]); }} />
+            ) : null}
           </Panel>
         </>
       ) : null}

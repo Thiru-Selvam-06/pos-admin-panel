@@ -1,15 +1,35 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import {
+  Activity,
+  Building2,
+  CheckCircle2,
+  KeyRound,
+  LogOut,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Smartphone,
+  UserPlus,
+  UsersRound,
+} from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { CapabilityGate } from '../components/CapabilityGate';
-import { Badge, Panel } from '../components/ui';
+import { useConfirm } from '../components/ConfirmDialog';
+import { useToast } from '../components/Toast';
+import { Badge, EmptyState, Notice, Panel } from '../components/ui';
 import { functionsApiClient as api, type PosUserDirectoryEntry } from '../lib/functions-api-client';
+import '../components/pos-controls.css';
 
 type Membership = PosUserDirectoryEntry['businesses'][number];
 type Action = 'block' | 'unblock' | 'logout';
 
 export function Users() {
   const { adminProfile } = useAuth();
+  const confirmAction = useConfirm();
+  const toast = useToast();
   const [params] = useSearchParams();
   const [query, setQuery] = useState('');
   const [searched, setSearched] = useState('');
@@ -25,7 +45,9 @@ export function Users() {
     try {
       await operation();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The request failed');
+      const msg = err instanceof Error ? err.message : 'The request failed';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setBusy(false);
     }
@@ -42,84 +64,318 @@ export function Users() {
     });
   }
 
-  function withUser(operation: (user: PosUserDirectoryEntry) => Promise<unknown>, feedback: string) {
+  function withUser(operation: (target: PosUserDirectoryEntry) => Promise<unknown>, feedback: string) {
     if (!user) return;
     void run(async () => {
       await operation(user);
       setUser(await api.findPosUser(searched));
       setMessage(feedback);
+      toast.success(feedback);
     });
   }
 
-  function changeLogin(action: Action) {
-    if (!window.confirm('Apply this action to the user’s Firebase login across all businesses?')) return;
-    withUser(current => api.updatePosUser(current.uid, action), 'Login access updated');
+  async function changeLogin(action: Action) {
+    if (!user) return;
+    const titles: Record<Action, string> = {
+      block: 'Block POS user login',
+      unblock: 'Unblock POS user login',
+      logout: 'Force sign-out POS user',
+    };
+    const ok = await confirmAction({
+      title: titles[action],
+      message: 'Apply this action to the user’s Firebase login across all businesses?',
+      confirmLabel: titles[action],
+      danger: action !== 'unblock',
+    });
+    if (!ok) return;
+    withUser((current) => api.updatePosUser(current.uid, action), 'Login access updated');
   }
 
   return (
     <section className="page active">
-      <div className="heading-bar"><h1>POS users</h1></div>
-      <Panel title="Find a user">
-        <form onSubmit={search}>
-          <label className="form-field">Email or phone
-            <input value={query} onChange={event => setQuery(event.target.value)} placeholder="name@example.com or +919876543210" required />
-          </label>
-          <button className="button button-primary" disabled={busy}>Search</button>
-        </form>
-        {error && <p role="alert">{error}</p>}
-        {message && <p role="status">{message}</p>}
-        {searched && !user && <p>No Firebase login matches {searched}.</p>}
-      </Panel>
-      {user && <Panel title={user.name || user.email || user.phone || 'POS user'}>
-        <Badge value={user.disabled ? 'DISABLED' : 'ACTIVE'} />
-        {user.name && user.email && <p>{user.email}</p>}
-        {user.phone && <p>{user.phone}</p>}
-        <p>Last login {user.lastLogin ? new Date(user.lastLogin).toLocaleString() : 'unavailable'}</p>
-        {adminProfile?.role === 'SUPER_ADMIN' && <div className="heading-actions">
-          <button className="button button-secondary" disabled={busy} onClick={() => changeLogin(user.disabled ? 'unblock' : 'block')}>
-            {user.disabled ? 'Unblock login' : 'Block login'}
-          </button>
-          <button className="button button-secondary" disabled={busy} onClick={() => changeLogin('logout')}>Force user sign-out</button>
-        </div>}
-        <h2>Business memberships</h2>
-        {!user.businesses.length && <p>No linked businesses.</p>}
-        {user.businesses.map(business => (
-          <details key={business.businessId}>
-            <summary>{business.name} · {business.role} · {business.status}</summary>
-            <Link to={'/businesses/' + encodeURIComponent(business.businessId)}>Business details</Link>
-            <p>Outlets {business.assignedOutletIds.length ? business.outlets.filter(outlet => business.assignedOutletIds.includes(outlet.id)).map(outlet => outlet.name).join(', ') : 'All outlets'}</p>
-            <ul>{business.devices.map(device => <li key={device.id}>
-              {device.model || 'Android device'} · {device.status === 'REVOKED' ? 'Access revoked' : 'Active'}
-              {(device.lastSeenAt || device.lastSyncAt) && ' · ' + new Date((device.lastSeenAt || device.lastSyncAt)!).toLocaleString()}
-            </li>)}</ul>
-            <CapabilityGate capability="biz.edit">
-              <button className="button button-secondary" disabled={busy}
-                onClick={() => withUser(current => api.updateBusinessMemberStatus(business.businessId, current.uid, business.status === 'ACTIVE' ? 'REVOKED' : 'ACTIVE'), 'Business access updated')}>
-                {business.status === 'ACTIVE' ? 'Remove access' : 'Restore membership'}
+      <div className="page-heading">
+        <div>
+          <div className="eyebrow">IDENTITY &amp; ACCESS</div>
+          <h1>POS Users &amp; Staff Invitations</h1>
+          <p>Look up Firebase POS accounts by email or phone, control login status, and manage staff roles.</p>
+        </div>
+      </div>
+
+      <div className="dashboard-grid">
+        <Panel
+          title="Find a POS user"
+          subtitle="Search Firebase Auth accounts across all businesses"
+          action={<UsersRound size={17} strokeWidth={1.9} className="muted" />}
+        >
+          <form onSubmit={search} style={{ padding: 'var(--space-4)', display: 'grid', gap: '1rem' }}>
+            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-end', flexWrap: 'wrap' }}>
+              <label className="form-field" style={{ flex: 1, minWidth: '240px', marginBottom: 0 }}>
+                Email or phone (E.164)
+                <input
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="name@example.com or +919876543210"
+                  required
+                />
+              </label>
+              <button className="button button-primary" disabled={busy}>
+                <Search size={14} strokeWidth={2} /> {busy ? 'Searching…' : 'Search user'}
               </button>
-              {business.role !== 'OWNER' && business.status === 'ACTIVE' && <StaffForm key={business.businessId} membership={business} busy={busy}
-                save={payload => withUser(current => api.savePosStaff({ ...payload, uid: current.uid }), 'Staff access updated')} />}
-            </CapabilityGate>
-          </details>
-        ))}
-        <h2>Recent access activity</h2>
-        {user.activity.length ? <ul>{user.activity.map((entry, index) => <li key={index}>
-          {entry.action.replaceAll('.', ' ')} · {new Date(entry.at).toLocaleString()}
-        </li>)}</ul> : <p>No recorded access activity.</p>}
-      </Panel>}
-      <CapabilityGate capability="biz.edit">
-        <Panel title="Add or invite staff">
-          <StaffForm busy={busy} defaultBusinessId={params.get('business') || ''} knownUser={Boolean(user)} save={payload => {
-            if (payload.phone) void run(async () => { await api.savePosStaff(payload); setMessage('Invitation available in MarkOS'); });
-            else withUser(current => api.savePosStaff({ ...payload, uid: current.uid }), 'Business membership added');
-          }} />
+            </div>
+            {error && <div className="field-error" role="alert">{error}</div>}
+            {message && <Notice>{message}</Notice>}
+            {searched && !user && (
+              <EmptyState
+                title="No matching POS user"
+                message={`No Firebase login matches "${searched}".`}
+              />
+            )}
+          </form>
         </Panel>
-      </CapabilityGate>
+
+        <CapabilityGate capability="biz.edit">
+          <Panel
+            title="Add or invite staff"
+            subtitle="Provision existing users or send phone invitations with outlet & permission scopes"
+            action={<UserPlus size={17} strokeWidth={1.9} className="muted" />}
+          >
+            <div style={{ padding: 'var(--space-4)' }}>
+              <StaffForm
+                busy={busy}
+                defaultBusinessId={params.get('business') || ''}
+                knownUser={Boolean(user)}
+                save={(payload) => {
+                  if (payload.phone) {
+                    void run(async () => {
+                      await api.savePosStaff(payload);
+                      const okMsg = 'Invitation available in MarkOS';
+                      setMessage(okMsg);
+                      toast.success(okMsg);
+                    });
+                  } else {
+                    withUser(
+                      (current) => api.savePosStaff({ ...payload, uid: current.uid }),
+                      'Business membership added',
+                    );
+                  }
+                }}
+              />
+            </div>
+          </Panel>
+        </CapabilityGate>
+      </div>
+
+      {user ? (
+        <Panel
+          title={user.name || user.email || user.phone || 'POS user'}
+          subtitle={`Last sign-in: ${user.lastLogin ? new Date(user.lastLogin).toLocaleString() : 'Unavailable'}`}
+          action={
+            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <Badge value={user.disabled ? 'DISABLED' : 'ACTIVE'} />
+              {adminProfile?.role === 'SUPER_ADMIN' && (
+                <>
+                  <button
+                    type="button"
+                    className={user.disabled ? 'button button-primary' : 'button button-danger'}
+                    disabled={busy}
+                    onClick={() => void changeLogin(user.disabled ? 'unblock' : 'block')}
+                  >
+                    {user.disabled ? (
+                      <>
+                        <ShieldCheck size={14} strokeWidth={2} /> Unblock login
+                      </>
+                    ) : (
+                      <>
+                        <ShieldAlert size={14} strokeWidth={2} /> Block login
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    disabled={busy}
+                    onClick={() => void changeLogin('logout')}
+                  >
+                    <LogOut size={14} strokeWidth={2} /> Force user sign-out
+                  </button>
+                </>
+              )}
+            </div>
+          }
+        >
+          <div style={{ padding: 'var(--space-4)', display: 'grid', gap: '1.25rem' }}>
+            <div className="form-grid">
+              {user.email ? (
+                <div className="form-field">
+                  <label>Email</label>
+                  <strong>{user.email}</strong>
+                </div>
+              ) : null}
+              {user.phone ? (
+                <div className="form-field">
+                  <label>Phone</label>
+                  <strong>{user.phone}</strong>
+                </div>
+              ) : null}
+              <div className="form-field">
+                <label>Firebase UID</label>
+                <code>{user.uid}</code>
+              </div>
+            </div>
+
+            <div>
+              <h4 style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.65rem' }}>
+                <Building2 size={15} strokeWidth={2} /> Business Memberships ({user.businesses.length})
+              </h4>
+              {!user.businesses.length ? (
+                <EmptyState title="No linked businesses" message="This user is not assigned to any business yet." />
+              ) : (
+                <div style={{ display: 'grid', gap: '0.85rem' }}>
+                  {user.businesses.map((business) => (
+                    <div key={business.businessId} className="pos-user-card">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                          <strong>{business.name}</strong>
+                          <Badge value={business.role} />
+                          <Badge value={business.status} />
+                        </div>
+                        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                          <Link
+                            className="button button-secondary"
+                            to={'/businesses/' + encodeURIComponent(business.businessId)}
+                          >
+                            <Building2 size={13} strokeWidth={2} /> Business profile
+                          </Link>
+                          <Link
+                            className="button button-secondary"
+                            to={'/businesses/' + encodeURIComponent(business.businessId) + '/operations'}
+                          >
+                            <Activity size={13} strokeWidth={2} /> Operations
+                          </Link>
+                          <CapabilityGate capability="biz.edit">
+                            <button
+                              type="button"
+                              className={business.status === 'ACTIVE' ? 'button button-danger' : 'button button-primary'}
+                              disabled={busy}
+                              onClick={() =>
+                                withUser(
+                                  (current) =>
+                                    api.updateBusinessMemberStatus(
+                                      business.businessId,
+                                      current.uid,
+                                      business.status === 'ACTIVE' ? 'REVOKED' : 'ACTIVE',
+                                    ),
+                                  'Business access updated',
+                                )
+                              }
+                            >
+                              {business.status === 'ACTIVE' ? 'Remove access' : 'Restore membership'}
+                            </button>
+                          </CapabilityGate>
+                        </div>
+                      </div>
+
+                      <div className="muted" style={{ fontSize: '0.85rem' }}>
+                        <strong>Outlets:</strong>{' '}
+                        {business.assignedOutletIds.length
+                          ? business.outlets
+                              .filter((outlet) => business.assignedOutletIds.includes(outlet.id))
+                              .map((outlet) => outlet.name)
+                              .join(', ')
+                          : 'All outlets'}
+                      </div>
+
+                      {business.devices.length > 0 && (
+                        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                          {business.devices.map((device) => (
+                            <span key={device.id} className="pos-outlet-pill">
+                              <Smartphone size={13} strokeWidth={2} />
+                              <span>{device.model || 'Android POS Mobile'}</span>
+                              <span>· {device.status === 'REVOKED' ? 'Revoked' : 'Active'}</span>
+                              {(device.lastSeenAt || device.lastSyncAt) && (
+                                <span className="muted">
+                                  · {new Date((device.lastSeenAt || device.lastSyncAt)!).toLocaleString()}
+                                </span>
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <CapabilityGate capability="biz.edit">
+                        {business.role !== 'OWNER' && business.status === 'ACTIVE' && (
+                          <details className="pos-technical">
+                            <summary style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                              <KeyRound size={13} strokeWidth={2} /> Edit role, outlets &amp; permissions
+                            </summary>
+                            <div style={{ marginTop: '0.75rem' }}>
+                              <StaffForm
+                                key={business.businessId}
+                                membership={business}
+                                busy={busy}
+                                save={(payload) =>
+                                  withUser(
+                                    (current) => api.savePosStaff({ ...payload, uid: current.uid }),
+                                    'Staff access updated',
+                                  )
+                                }
+                              />
+                            </div>
+                          </details>
+                        )}
+                      </CapabilityGate>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <h4 style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.5rem' }}>
+                <Activity size={15} strokeWidth={2} /> Recent Access Activity
+              </h4>
+              {user.activity.length ? (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>EVENT</th>
+                        <th>TIME</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {user.activity.map((entry, index) => (
+                        <tr key={index}>
+                          <td>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                              <CheckCircle2 size={13} strokeWidth={2} className="muted" />
+                              {entry.action.replaceAll('.', ' ')}
+                            </span>
+                          </td>
+                          <td>{new Date(entry.at).toLocaleString()}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="muted">No recorded access activity.</p>
+              )}
+            </div>
+          </div>
+        </Panel>
+      ) : null}
     </section>
   );
 }
 
-function StaffForm({ membership, busy, knownUser = false, defaultBusinessId = '', save }: {
+function StaffForm({
+  membership,
+  busy,
+  knownUser = false,
+  defaultBusinessId = '',
+  save,
+}: {
   membership?: Membership;
   busy: boolean;
   knownUser?: boolean;
@@ -132,7 +388,9 @@ function StaffForm({ membership, busy, knownUser = false, defaultBusinessId = ''
   const [outlets, setOutlets] = useState(membership?.assignedOutletIds || []);
   const [permissions, setPermissions] = useState(membership?.permissions.join(', ') || '');
   const [custom, setCustom] = useState(membership?.permissionsCustomized || false);
-  const [selectedBusiness, setSelectedBusiness] = useState<Awaited<ReturnType<typeof api.getStaffOutlets>> | null>(null);
+  const [selectedBusiness, setSelectedBusiness] = useState<Awaited<ReturnType<typeof api.getStaffOutlets>> | null>(
+    null,
+  );
   const [outletError, setOutletError] = useState('');
   const [loadingOutlets, setLoadingOutlets] = useState(false);
   const availableOutlets = membership?.outlets ?? selectedBusiness?.outlets ?? [];
@@ -148,45 +406,117 @@ function StaffForm({ membership, busy, knownUser = false, defaultBusinessId = ''
       setLoadingOutlets(false);
     }
   }
+
   return (
-    <form onSubmit={event => {
-      event.preventDefault();
-      save({ businessId: businessId.trim(), role, phone: phone.trim() || undefined, assignedOutletIds: outlets,
-        permissionKeys: custom ? permissions.split(/[,\s]+/).filter(Boolean) : undefined });
-    }}>
-      {!membership && <>
-        <label className="form-field">Business ID
-          <input required value={businessId} disabled={loadingOutlets} onChange={event => {
-            setBusinessId(event.target.value);
-            setSelectedBusiness(null);
-            setOutlets([]);
-          }} />
-        </label>
-        <button type="button" className="button button-secondary" disabled={!businessId.trim() || loadingOutlets} onClick={loadOutlets}>
-          {loadingOutlets ? 'Loading outlets…' : 'Load business outlets'}
-        </button>
-        {selectedBusiness && <p>{selectedBusiness.name}</p>}
-        {outletError && <p role="alert">{outletError}</p>}
-        <label className="form-field">{knownUser ? 'Phone for invitation (optional)' : 'Phone for invitation'}
-          <input value={phone} onChange={event => setPhone(event.target.value)} required={!knownUser} placeholder="+919876543210" />
-        </label>
-      </>}
-      <label className="form-field">Staff role
-        <select value={role} onChange={event => setRole(event.target.value)}>
-          <option value="CASHIER">Cashier</option><option value="ACCOUNTANT">Accountant</option><option value="MANAGER">Manager</option>
+    <form
+      style={{ display: 'grid', gap: '0.9rem' }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        save({
+          businessId: businessId.trim(),
+          role,
+          phone: phone.trim() || undefined,
+          assignedOutletIds: outlets,
+          permissionKeys: custom ? permissions.split(/[,\s]+/).filter(Boolean) : undefined,
+        });
+      }}
+    >
+      {!membership && (
+        <>
+          <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'flex-end', flexWrap: 'wrap' }}>
+            <label className="form-field" style={{ flex: 1, minWidth: '200px', marginBottom: 0 }}>
+              Business ID
+              <input
+                required
+                value={businessId}
+                disabled={loadingOutlets}
+                placeholder="biz_..."
+                onChange={(event) => {
+                  setBusinessId(event.target.value);
+                  setSelectedBusiness(null);
+                  setOutlets([]);
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={!businessId.trim() || loadingOutlets}
+              onClick={loadOutlets}
+            >
+              <RefreshCw size={13} strokeWidth={2} />
+              {loadingOutlets ? 'Loading outlets…' : 'Load business outlets'}
+            </button>
+          </div>
+          {selectedBusiness && <Notice>{selectedBusiness.name}</Notice>}
+          {outletError && <div className="field-error" role="alert">{outletError}</div>}
+          <label className="form-field" style={{ marginBottom: 0 }}>
+            {knownUser ? 'Phone for invitation (optional)' : 'Phone for invitation (E.164)'}
+            <input
+              value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+              required={!knownUser}
+              placeholder="+919876543210"
+            />
+          </label>
+        </>
+      )}
+
+      <label className="form-field" style={{ marginBottom: 0 }}>
+        Staff role
+        <select value={role} onChange={(event) => setRole(event.target.value)}>
+          <option value="CASHIER">Cashier</option>
+          <option value="ACCOUNTANT">Accountant</option>
+          <option value="MANAGER">Manager</option>
         </select>
       </label>
-      {!!availableOutlets.length && <fieldset><legend>Outlet access (none selected gives all outlets)</legend>
-        {availableOutlets.map(outlet => <label key={outlet.id}>
-          <input type="checkbox" checked={outlets.includes(outlet.id)} onChange={event => setOutlets(event.target.checked
-            ? [...outlets, outlet.id] : outlets.filter(id => id !== outlet.id))} /> {outlet.name}
-        </label>)}
-      </fieldset>}
-      <label><input type="checkbox" checked={custom} onChange={event => setCustom(event.target.checked)} /> Customize staff permissions</label>
-      {custom && <label className="form-field">MarkOS permission keys, separated by commas
-        <input value={permissions} onChange={event => setPermissions(event.target.value)} placeholder="VIEW_REPORT_SALE_SUMMARY" />
-      </label>}
-      <button className="button button-primary" disabled={busy}>{membership ? 'Save staff access' : phone ? 'Create invitation' : 'Add user to business'}</button>
+
+      {availableOutlets.length > 0 && (
+        <div className="form-field" style={{ marginBottom: 0 }}>
+          <label>Outlet access (leave unchecked for all outlets)</label>
+          <div className="pos-outlet-grid">
+            {availableOutlets.map((outlet) => (
+              <label key={outlet.id} className="pos-outlet-pill">
+                <input
+                  type="checkbox"
+                  checked={outlets.includes(outlet.id)}
+                  onChange={(event) =>
+                    setOutlets(
+                      event.target.checked
+                        ? [...outlets, outlet.id]
+                        : outlets.filter((id) => id !== outlet.id),
+                    )
+                  }
+                />
+                {outlet.name}
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <label className="pos-outlet-pill" style={{ width: 'fit-content' }}>
+        <input type="checkbox" checked={custom} onChange={(event) => setCustom(event.target.checked)} />
+        Customize staff permissions
+      </label>
+
+      {custom && (
+        <label className="form-field" style={{ marginBottom: 0 }}>
+          MarkOS permission keys, separated by commas
+          <input
+            value={permissions}
+            onChange={(event) => setPermissions(event.target.value)}
+            placeholder="VIEW_REPORT_SALE_SUMMARY"
+          />
+        </label>
+      )}
+
+      <div>
+        <button className="button button-primary" disabled={busy}>
+          <Plus size={14} strokeWidth={2.2} />
+          {membership ? 'Save staff access' : phone ? 'Create invitation' : 'Add user to business'}
+        </button>
+      </div>
     </form>
   );
 }
