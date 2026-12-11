@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Clock, CreditCard, Download, Plus, Settings, Store, Wallet } from 'lucide-react';
+import { Clock, CreditCard, Download, Plus, Rocket, Settings, Store, Wallet } from 'lucide-react';
 import {
   useAuditLogs,
   useBusinesses,
@@ -235,6 +235,9 @@ export function Dashboard(): React.JSX.Element {
           <CapabilityGate capability="plan.write">
             <button className="button button-secondary" onClick={openAppPolicyModal}>
               <Settings size={14} strokeWidth={2} /> Client App Policy
+            </button>
+            <button className="button button-secondary" onClick={() => navigate('/operations?tab=rollouts')}>
+              <Rocket size={14} strokeWidth={2} /> App Rollouts
             </button>
           </CapabilityGate>
         </div>

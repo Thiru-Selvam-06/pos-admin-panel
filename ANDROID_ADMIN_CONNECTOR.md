@@ -146,8 +146,10 @@ Attach these three Firestore `addSnapshotListener` streams as soon as the user o
    - Watch `planId`, `planName`, `planVersion`, `expiresAt`, `trialEndsAt`, `updatedAt`.
    - **Note:** If this document does not exist yet, the business is in default **Free Trial (`isUnassignedTrial = true`)**. As soon as an admin assigns a plan in the Admin Panel, this document is created and your listener fires immediately.
 5. `platformConfig/clientPolicy` *(Signed-In Read-Only)*
-   - Watch `maintenanceMode`, `forceUpdate`, `minSupportedAppVersion`, `maintenanceMessage`.
-6. *(Optional)* `plans/{planId}` for `PUBLIC` plan metadata (for `EXCLUSIVE` plans, always read capabilities/limits from `GET /client/entitlements`).
+   - Watch `maintenanceMode`, `forceUpdate`, `minSupportedAppVersion`, `maintenanceMessage`, and `updatedAt`. When `updatedAt` changes, re-fetch `GET /client/entitlements` (the server resolves targeted `SILENT_CONFIG`, `OPTIONAL`, and `FORCE` rollout rules per business/subscription tier/device).
+6. **Silent Rollout Push (`kind: "markos_rollout"`):**
+   - FCM data payload `{ kind: "markos_rollout", rolloutId, versionName, mode, downloadUrl?, remoteFlags? }` wakes up the app silently to re-fetch `GET /client/entitlements` and apply `appPolicy.remoteFlags` (UI/icon switches) or update prompts immediately.
+7. *(Optional)* `plans/{planId}` for `PUBLIC` plan metadata (for `EXCLUSIVE` plans, always read capabilities/limits from `GET /client/entitlements`).
 
 ---
 
@@ -183,7 +185,7 @@ Attach these three Firestore `addSnapshotListener` streams as soon as the user o
 - [ ] Pass **`appVersion`** & **`deviceId`** in `GET /client/entitlements`.
 - [ ] Always call **`POST /client/ack`** right after applying entitlements so devices & sync status appear green in Admin Panel.
 - [ ] Read feature gates from **`plan.capabilities`** (already includes per-business admin overrides `accessOverrides`).
-- [ ] Enforce **`enforcement.deviceRevoked`**, **`enforcement.updateRequired` + `appPolicy.forceUpdate`**, **`appPolicy.maintenanceMode`**, and **`enforcement.forceReauthAt`**.
+- [ ] Enforce **`enforcement.deviceRevoked`**, **`enforcement.updateRequired` + `appPolicy.forceUpdate`**, **`appPolicy.updateMode`**, **`appPolicy.remoteFlags`**, **`appPolicy.maintenanceMode`**, and **`enforcement.forceReauthAt`**.
 - [ ] Register for push, fetch announcements from **`GET /client/notifications`**, and dismiss in-app cards via **`POST /client/notifications/{id}/dismiss`**.
 - [ ] Forward uncaught crashes / sync failures with **`POST /client/errors`**.
 

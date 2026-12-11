@@ -15,6 +15,8 @@ import { activeAccessOverrides } from '../src/lib/access-overrides';
 import { canPurgeBusiness } from '../src/lib/business-service';
 import { matchesBroadcastTarget } from '../src/lib/broadcast-target';
 import { deviceMetadata, parseDiagnostic } from '../src/lib/device-support';
+import { resolveEffectivePolicyFromRules } from '../src/lib/app-rollout-service';
+import type { AppRolloutRuleDoc } from '../src/types';
 
 describe('Functions Core Security & Logic', () => {
   describe('admin recovery and device support', () => {
@@ -516,6 +518,83 @@ describe('Functions Core Security & Logic', () => {
         'cloud_membership',
         'contact_directory',
       ]);
+    });
+  });
+
+  describe('resolveEffectivePolicyFromRules', () => {
+    const base = {
+      minSupportedAppVersion: '1.0.0',
+      latestAppVersion: '1.0.0',
+      forceUpdate: false,
+      maintenanceMode: false,
+      maintenanceMessage: '',
+    };
+
+    it('applies FORCE rollout only to targeted TRIAL cohort while leaving PAID untouched', () => {
+      const trialForceRule = {
+        id: 'roll_trial',
+        releaseId: 'rel_150',
+        versionName: '1.5.0',
+        mode: 'FORCE' as const,
+        targetAudience: 'TRIAL' as const,
+        active: true,
+        triggeredAt: '2026-12-11T10:00:00.000Z',
+        triggeredBy: 'admin@markos.test',
+      };
+
+      const trialEffective = resolveEffectivePolicyFromRules(base, [trialForceRule], {
+        businessId: 'biz_1',
+        deviceId: 'dev_1',
+        subscriptionStatus: 'TRIAL',
+      });
+      expect(trialEffective.forceUpdate).to.equal(true);
+      expect(trialEffective.minSupportedAppVersion).to.equal('1.5.0');
+      expect(trialEffective.updateMode).to.equal('FORCE');
+
+      const paidEffective = resolveEffectivePolicyFromRules(base, [trialForceRule], {
+        businessId: 'biz_2',
+        deviceId: 'dev_2',
+        subscriptionStatus: 'PAID',
+      });
+      expect(paidEffective.forceUpdate).to.equal(false);
+      expect(paidEffective.minSupportedAppVersion).to.equal('1.0.0');
+    });
+
+    it('merges remoteFlags across layers without triggering forceUpdate for SILENT_CONFIG', () => {
+      const rules: AppRolloutRuleDoc[] = [
+        {
+          id: 'roll_all',
+          releaseId: 'rel_140',
+          versionName: '1.4.0',
+          mode: 'SILENT_CONFIG' as const,
+          targetAudience: 'ALL' as const,
+          remoteFlags: { newTheme: true, iconVariant: 'festive' },
+          active: true,
+          triggeredAt: '2026-12-11T09:00:00.000Z',
+          triggeredBy: 'admin@markos.test',
+        },
+        {
+          id: 'roll_biz',
+          releaseId: 'rel_141',
+          versionName: '1.4.1',
+          mode: 'SILENT_CONFIG' as const,
+          targetAudience: 'SPECIFIC_BUSINESS' as const,
+          targetBusinessId: 'biz_vip',
+          remoteFlags: { iconVariant: 'vip_gold' },
+          active: true,
+          triggeredAt: '2026-12-11T10:00:00.000Z',
+          triggeredBy: 'admin@markos.test',
+        },
+      ];
+
+      const res = resolveEffectivePolicyFromRules(base, rules, {
+        businessId: 'biz_vip',
+        subscriptionStatus: 'PAID',
+      });
+      expect(res.forceUpdate).to.equal(false);
+      expect(res.updateMode).to.equal('SILENT_CONFIG');
+      expect(res.latestAppVersion).to.equal('1.4.1');
+      expect(res.remoteFlags).to.deep.equal({ newTheme: true, iconVariant: 'vip_gold' });
     });
   });
 });

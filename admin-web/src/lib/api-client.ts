@@ -12,6 +12,10 @@ import type {
   Account,
   AdminNotification,
   AdminProfile,
+  AppRelease,
+  AppRolloutAudience,
+  AppRolloutMode,
+  AppRolloutRule,
   AssignSubscriptionPayload,
   AuditLog,
   AuditLogsResponse,
@@ -70,6 +74,10 @@ export type {
   Account,
   AdminNotification,
   AdminProfile,
+  AppRelease,
+  AppRolloutAudience,
+  AppRolloutMode,
+  AppRolloutRule,
   AssignSubscriptionPayload,
   AuditLog,
   AuditLogsResponse,
@@ -543,6 +551,42 @@ export function updateClientAppPolicy(payload: ClientAppPolicy): Promise<ClientA
   return functionsApiClient.updateClientAppPolicy(payload);
 }
 
+export function listAppReleases(): Promise<{ releases: AppRelease[] }> {
+  return functionsApiClient.listAppReleases();
+}
+
+export function createAppRelease(payload: {
+  versionName: string;
+  versionCode?: number;
+  releaseNotes?: string;
+  downloadUrl?: string;
+  remoteFlags?: Record<string, boolean | string | number>;
+}): Promise<AppRelease> {
+  return functionsApiClient.createAppRelease(payload);
+}
+
+export function deleteAppRelease(id: string): Promise<void> {
+  return functionsApiClient.deleteAppRelease(id);
+}
+
+export function listAppRollouts(): Promise<{ rollouts: AppRolloutRule[] }> {
+  return functionsApiClient.listAppRollouts();
+}
+
+export function triggerAppRollout(payload: {
+  releaseId: string;
+  mode: AppRolloutMode;
+  targetAudience: AppRolloutAudience;
+  targetBusinessId?: string;
+  targetDeviceId?: string;
+}): Promise<AppRolloutRule> {
+  return functionsApiClient.triggerAppRollout(payload);
+}
+
+export function deactivateAppRollout(id: string): Promise<AppRolloutRule> {
+  return functionsApiClient.deactivateAppRollout(id);
+}
+
 export class ApiClientError extends Error {
   constructor(
     public code: string,
@@ -627,4 +671,10 @@ export const apiClient = {
   forceLogoutBusiness,
   getClientAppPolicy,
   updateClientAppPolicy,
+  listAppReleases,
+  createAppRelease,
+  deleteAppRelease,
+  listAppRollouts,
+  triggerAppRollout,
+  deactivateAppRollout,
 };

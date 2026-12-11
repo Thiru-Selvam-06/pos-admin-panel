@@ -7,11 +7,14 @@ import {
   clearBusinessErrors,
   createAccount,
   createAdmin,
+  createAppRelease,
   createBroadcast,
   createBusiness,
   createPlan,
   createPlanVersion,
+  deactivateAppRollout,
   deleteAdmin,
+  deleteAppRelease,
   deleteAuditLogs,
   deleteBroadcast,
   deleteBusinessError,
@@ -33,6 +36,8 @@ import {
   getStats,
   getSubscription,
   listAdmins,
+  listAppReleases,
+  listAppRollouts,
   listAuditLogs,
   listBroadcasts,
   listBusinesses,
@@ -58,6 +63,7 @@ import {
   suspendSubscription,
   terminateBusiness,
   transferBusiness,
+  triggerAppRollout,
   updateAccount,
   updateAdmin,
   updateBusiness,
@@ -70,6 +76,10 @@ import {
   type Account,
   type AdminDoc,
   type AdminNotification,
+  type AppRelease,
+  type AppRolloutAudience,
+  type AppRolloutMode,
+  type AppRolloutRule,
   type AssignSubscriptionPayload,
   type AuditLogsResponse,
   type BroadcastNotification,
@@ -1350,6 +1360,84 @@ export function useUpdateClientAppPolicy() {
     setLoading(true);
     try {
       return await updateClientAppPolicy(payload);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  return { mutate, loading };
+}
+
+export function useAppReleases(enabled = true): ApiCallState<{ releases: AppRelease[] }> {
+  return useApiCall(() => listAppReleases(), enabled, []);
+}
+
+export function useCreateAppRelease() {
+  const [loading, setLoading] = useState(false);
+  const mutate = useCallback(
+    async (payload: {
+      versionName: string;
+      versionCode?: number;
+      releaseNotes?: string;
+      downloadUrl?: string;
+      remoteFlags?: Record<string, boolean | string | number>;
+    }) => {
+      setLoading(true);
+      try {
+        return await createAppRelease(payload);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [],
+  );
+  return { mutate, loading };
+}
+
+export function useDeleteAppRelease() {
+  const [loading, setLoading] = useState(false);
+  const mutate = useCallback(async (id: string) => {
+    setLoading(true);
+    try {
+      return await deleteAppRelease(id);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  return { mutate, loading };
+}
+
+export function useAppRollouts(enabled = true): ApiCallState<{ rollouts: AppRolloutRule[] }> {
+  return useApiCall(() => listAppRollouts(), enabled, []);
+}
+
+export function useTriggerAppRollout() {
+  const [loading, setLoading] = useState(false);
+  const mutate = useCallback(
+    async (payload: {
+      releaseId: string;
+      mode: AppRolloutMode;
+      targetAudience: AppRolloutAudience;
+      targetBusinessId?: string;
+      targetDeviceId?: string;
+    }) => {
+      setLoading(true);
+      try {
+        return await triggerAppRollout(payload);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [],
+  );
+  return { mutate, loading };
+}
+
+export function useDeactivateAppRollout() {
+  const [loading, setLoading] = useState(false);
+  const mutate = useCallback(async (id: string) => {
+    setLoading(true);
+    try {
+      return await deactivateAppRollout(id);
     } finally {
       setLoading(false);
     }

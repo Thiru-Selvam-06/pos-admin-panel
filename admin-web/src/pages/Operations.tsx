@@ -11,6 +11,7 @@ import {
   Lock,
   LogOut,
   RefreshCw,
+  Rocket,
   Server,
   ServerCog,
   ShieldAlert,
@@ -41,8 +42,9 @@ import { PosDeviceTable } from '../components/PosDeviceTable';
 import { ErrorLogDetails, ErrorLogPager } from '../components/ErrorLogSupport';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmDialog';
+import { AppRolloutsPanel } from '../components/AppRolloutsPanel';
 
-type OperationsTab = 'all' | 'diagnostics' | 'devices' | 'team' | 'errors';
+type OperationsTab = 'all' | 'diagnostics' | 'devices' | 'team' | 'errors' | 'rollouts';
 
 export function Operations(): React.JSX.Element {
   const { id: routeBusinessId } = useParams<{ id: string }>();
@@ -53,7 +55,7 @@ export function Operations(): React.JSX.Element {
 
   const initialTab = (searchParams.get('tab') as OperationsTab | null) || 'all';
   const [activeTab, setActiveTab] = useState<OperationsTab>(
-    ['all', 'diagnostics', 'devices', 'team', 'errors'].includes(initialTab) ? initialTab : 'all',
+    ['all', 'diagnostics', 'devices', 'team', 'errors', 'rollouts'].includes(initialTab) ? initialTab : 'all',
   );
 
   const businesses = useBusinesses({ limit: 100 });
@@ -101,8 +103,12 @@ export function Operations(): React.JSX.Element {
 
   const handleTabChange = (tab: OperationsTab) => {
     setActiveTab(tab);
-    if (!routeBusinessId && selectedId) {
-      setSearchParams(tab === 'all' ? { businessId: selectedId } : { businessId: selectedId, tab });
+    if (!routeBusinessId) {
+      if (selectedId) {
+        setSearchParams(tab === 'all' ? { businessId: selectedId } : { businessId: selectedId, tab });
+      } else if (tab === 'rollouts') {
+        setSearchParams({ tab: 'rollouts' });
+      }
     }
   };
 
@@ -274,15 +280,17 @@ export function Operations(): React.JSX.Element {
         </div>
       </div>
 
-      {!selectedId && businesses.loading ? (
+      {!selectedId && activeTab !== 'rollouts' && businesses.loading ? (
         <LoadingRows count={4} />
-      ) : !selectedId ? (
+      ) : !selectedId && activeTab !== 'rollouts' ? (
         <Panel title="No business selected">
           <EmptyState
             title="No businesses found"
             message="Create or select a business first to inspect its devices, diagnostics, and team access."
           />
         </Panel>
+      ) : !selectedId && activeTab === 'rollouts' ? (
+        <AppRolloutsPanel businesses={businessList} selectedBusinessId="" devices={[]} />
       ) : (
         <>
           <div className="metric-grid compact-metrics">
@@ -376,7 +384,24 @@ export function Operations(): React.JSX.Element {
             >
               <AlertTriangle size={14} strokeWidth={2} /> Errors ({unresolvedErrorsCount})
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'rollouts'}
+              className={`pos-ops-tab ${activeTab === 'rollouts' ? 'active' : ''}`}
+              onClick={() => handleTabChange('rollouts')}
+            >
+              <Rocket size={14} strokeWidth={2} /> App Rollouts
+            </button>
           </div>
+
+          {activeTab === 'rollouts' ? (
+            <AppRolloutsPanel
+              businesses={businessList}
+              selectedBusinessId={selectedId}
+              devices={devicesList}
+            />
+          ) : null}
 
           {showDiagnostics ? (
             <div id="diagnostics" style={{ marginBottom: '1.25rem' }}>

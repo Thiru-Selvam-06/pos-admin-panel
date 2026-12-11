@@ -4,7 +4,8 @@ import { checkMemberCapacity, getAdmissionLimit } from '../lib/member-capacity';
 import { Router } from 'express';
 import { PosUserRequest } from '../middleware/pos-user-auth';
 import { db } from '../lib/firebase-admin';
-import { toIsoString, getClientAppPolicy } from '../lib/business-service';
+import { toIsoString } from '../lib/business-service';
+import { getResolvedClientPolicy } from '../lib/app-rollout-service';
 import { compareSemver } from '../middleware/sanitize';
 import { getSubscription, ensureBusinessRulePolicy } from '../lib/subscription-service';
 import { buildSignedTicketForBusiness } from '../lib/ticket-service';
@@ -309,12 +310,16 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
     }
     await ensureBusinessRulePolicy(businessId);
 
-    const [subscription, signedTicket, appPolicy, deviceSnap] = await Promise.all([
+    const [subscription, signedTicket, deviceSnap] = await Promise.all([
       getSubscription(businessId),
       buildSignedTicketForBusiness(businessId, { writeAudit: false, uid, deviceId }),
-      getClientAppPolicy(),
       db.collection('businesses').doc(businessId).collection('devices').doc(deviceId).get(),
     ]);
+    const appPolicy = await getResolvedClientPolicy({
+      businessId,
+      deviceId,
+      subscriptionStatus: signedTicket.state,
+    });
 
     const reportUpdateRequired = signedTicket.requiresReportPolicy && req.query.reportPolicySchema !== '1';
     const deviceData = deviceSnap.data();
@@ -470,7 +475,11 @@ router.post('/ticket', async (req: PosUserRequest, res) => {
       return;
     }
     const ticket = await buildSignedTicketForBusiness(businessId, { writeAudit: false, uid, deviceId });
-    const policy = await getClientAppPolicy();
+    const policy = await getResolvedClientPolicy({
+      businessId,
+      deviceId,
+      subscriptionStatus: ticket.state,
+    });
     if (ticket.requiresReportPolicy && req.body.reportPolicySchema !== 1) {
       res.status(426).json({ success: false, error: 'Update MarkOS to use business report controls' }); return;
     }

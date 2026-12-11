@@ -3,6 +3,10 @@ import type {
   Account,
   AdminNotification,
   AdminProfile,
+  AppRelease,
+  AppRolloutAudience,
+  AppRolloutMode,
+  AppRolloutRule,
   AssignSubscriptionPayload,
   AuditLogsResponse,
   BroadcastNotification,
@@ -745,5 +749,41 @@ export const functionsApiClient = {
 
   updateClientAppPolicy(payload: ClientAppPolicy): Promise<ClientAppPolicy> {
     return apiPut<ClientAppPolicy>('/config/app-policy', payload);
+  },
+
+  listAppReleases(): Promise<{ releases: AppRelease[] }> {
+    return apiGet<{ releases: AppRelease[] }>('/config/releases');
+  },
+
+  createAppRelease(payload: {
+    versionName: string;
+    versionCode?: number;
+    releaseNotes?: string;
+    downloadUrl?: string;
+    remoteFlags?: Record<string, boolean | string | number>;
+  }): Promise<AppRelease> {
+    return apiPost<AppRelease>('/config/releases', payload);
+  },
+
+  deleteAppRelease(id: string): Promise<void> {
+    return apiDelete<void>(`/config/releases/${encodeURIComponent(id)}`);
+  },
+
+  listAppRollouts(): Promise<{ rollouts: AppRolloutRule[] }> {
+    return apiGet<{ rollouts: AppRolloutRule[] }>('/config/rollouts');
+  },
+
+  triggerAppRollout(payload: {
+    releaseId: string;
+    mode: AppRolloutMode;
+    targetAudience: AppRolloutAudience;
+    targetBusinessId?: string;
+    targetDeviceId?: string;
+  }): Promise<AppRolloutRule> {
+    return apiPost<AppRolloutRule>('/config/rollouts/trigger', payload);
+  },
+
+  deactivateAppRollout(id: string): Promise<AppRolloutRule> {
+    return apiPost<AppRolloutRule>(`/config/rollouts/${encodeURIComponent(id)}/deactivate`, {});
   },
 };

@@ -489,14 +489,61 @@ export interface BusinessControlsResponse {
   reportPolicyVersion?: string;
 }
 
+export type AppRolloutMode = 'SILENT_CONFIG' | 'OPTIONAL' | 'FORCE';
+
+export type AppRolloutAudience =
+  | 'ALL'
+  | 'TRIAL'
+  | 'PAID'
+  | 'SPECIFIC_BUSINESS'
+  | 'SPECIFIC_DEVICE';
+
 export interface ClientAppPolicy {
   minSupportedAppVersion: string;
   latestAppVersion: string;
   forceUpdate: boolean;
   maintenanceMode: boolean;
   maintenanceMessage: string;
+  updateMode?: AppRolloutMode;
+  rolloutId?: string;
+  downloadUrl?: string;
+  releaseNotes?: string;
+  remoteFlags?: Record<string, boolean | string | number>;
   updatedAt?: string;
   updatedBy?: string;
+}
+
+export interface AppRelease {
+  id: string;
+  versionName: string;
+  versionCode?: number;
+  releaseNotes?: string;
+  downloadUrl?: string;
+  remoteFlags?: Record<string, boolean | string | number>;
+  status: 'ACTIVE' | 'ARCHIVED';
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+}
+
+export interface AppRolloutRule {
+  id: string;
+  releaseId: string;
+  versionName: string;
+  versionCode?: number;
+  mode: AppRolloutMode;
+  targetAudience: AppRolloutAudience;
+  targetBusinessId?: string;
+  targetDeviceId?: string;
+  downloadUrl?: string;
+  releaseNotes?: string;
+  remoteFlags?: Record<string, boolean | string | number>;
+  active: boolean;
+  pushedCount?: number;
+  triggeredAt: string;
+  triggeredBy: string;
+  deactivatedAt?: string;
+  deactivatedBy?: string;
 }
 
 export type DiagnosticCheckStatus = 'OK' | 'WARN' | 'BROKEN';

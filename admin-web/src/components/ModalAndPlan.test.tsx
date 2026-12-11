@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -178,6 +178,12 @@ vi.mock('../lib/api-client', () => ({
   getStats: vi.fn(),
   getHealthMetrics: vi.fn(),
   exportData: vi.fn(),
+  listAppReleases: vi.fn().mockResolvedValue({ releases: [] }),
+  createAppRelease: vi.fn(),
+  deleteAppRelease: vi.fn().mockResolvedValue(undefined),
+  listAppRollouts: vi.fn().mockResolvedValue({ rollouts: [] }),
+  triggerAppRollout: vi.fn(),
+  deactivateAppRollout: vi.fn(),
 }));
 
 import { ToastProvider } from './Toast';
@@ -978,5 +984,63 @@ describe('Admin action buttons and visible modals', () => {
     renderWithProviders(<Subscriptions />);
     expect(await screen.findByText('ACTIVE · UNPAID')).toBeInTheDocument();
     expect(screen.queryByText('Unpaid (Plan assigned)')).not.toBeInTheDocument();
+  });
+
+  it('triggers a targeted app rollout from Operations App Rollouts tab', async () => {
+    const api = await import('../lib/api-client');
+    vi.mocked(api.listAppReleases).mockResolvedValueOnce({
+      releases: [
+        {
+          id: 'rel_150',
+          versionName: '1.5.0',
+          versionCode: 15,
+          remoteFlags: { appIcon: 'festive' },
+          status: 'ACTIVE',
+          createdAt: '2026-12-11T10:00:00.000Z',
+          updatedAt: '2026-12-11T10:00:00.000Z',
+          createdBy: 'admin_1',
+        },
+      ],
+    });
+    vi.mocked(api.listAppRollouts).mockResolvedValueOnce({ rollouts: [] });
+    vi.mocked(api.triggerAppRollout).mockResolvedValueOnce({
+      id: 'roll_1',
+      releaseId: 'rel_150',
+      versionName: '1.5.0',
+      mode: 'SILENT_CONFIG',
+      targetAudience: 'TRIAL',
+      active: true,
+      pushedCount: 4,
+      triggeredAt: '2026-12-11T10:05:00.000Z',
+      triggeredBy: 'admin_1',
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/operations?tab=rollouts']}>
+        <ToastProvider>
+          <Routes>
+            <Route path="/operations" element={<Operations />} />
+          </Routes>
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Trigger Update or Silent Config Rollout')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Target Users/i), { target: { value: 'TRIAL' } });
+    fireEvent.click(screen.getByRole('button', { name: /Trigger Rollout Now/i }));
+
+    // Confirm modal opens; confirm trigger
+    const dialog = await screen.findByRole('dialog', { name: /Trigger App Rollout/i });
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Trigger Rollout$/i }));
+
+    await waitFor(() => {
+      expect(api.triggerAppRollout).toHaveBeenCalledWith({
+        releaseId: 'rel_150',
+        mode: 'SILENT_CONFIG',
+        targetAudience: 'TRIAL',
+        targetBusinessId: undefined,
+        targetDeviceId: undefined,
+      });
+    });
   });
 });
