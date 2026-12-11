@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type DependencyList } from 'react';
 import {
   archiveBusiness,
+  recoverBusiness,
   assignSubscription,
   changeSubscriptionPlan,
   clearNotifications,
@@ -1255,6 +1256,33 @@ export function useArchiveBusiness() {
       setLoading(false);
     }
   }, []);
+
+  return { mutate, loading, error };
+}
+
+export function useRecoverBusiness() {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const mutate = useCallback(
+    async (
+      businessId: string,
+      action: 'trash' | 'restore' | 'unarchive' | 'restore-previous-owner',
+    ) => {
+      setLoading(true);
+      setError(null);
+      try {
+        return await recoverBusiness(businessId, action);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Business recovery action failed';
+        setError(msg);
+        throw err;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [],
+  );
 
   return { mutate, loading, error };
 }

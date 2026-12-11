@@ -157,7 +157,7 @@ Attach these three Firestore `addSnapshotListener` streams as soon as the user o
 
 1. **On Sign-In / App Start:**
    - Ensure JWKS is cached from `GET /pos/jwks`.
-   - Call `GET /client/me` (or read `/users/{uid}/businessMemberships`) to resolve `businessId`.
+   - Call `GET /client/me` **before** running new-business onboarding so existing owned businesses, staff memberships, and Admin-created unclaimed businesses matching the verified Google/Gmail address are discovered (including `ARCHIVED` workspaces so the UI can warn/guide recovery instead of silently creating duplicates). If a user switches between Phone OTP and Google Sign-In, Firebase creates separate UIDs unless providers are linked with `linkWithCredential` or transferred in Admin Panel.
    - Call `GET /client/entitlements?businessId=...&appVersion=<semver>&deviceId=<deviceId>`.
    - Verify the returned JWT with `TicketVerifier` + `ClockDefense`, save to `TicketStorage`, apply `AdminPanelConnector.evaluateAccess(snapshot)` to UI/gates, and call `POST /client/ack` (registers hardware device & turns the Admin Panel connection indicator green **CONNECTED**).
    - Fetch `GET /client/notifications?businessId=...` and display the notice using its priority and image. Call `POST /client/notifications/{id}/dismiss` when the in-app card closes.
@@ -240,6 +240,7 @@ and report the file path + verification result for each item.
 - [ ] On next major release, include `reportPolicySchema=1` on `GET /client/entitlements` and `reportPolicySchema: 1` in `POST /client/ticket`.
 
 ### C. Business & Account Controls (Old + New Admin Controls)
+- [ ] **Sign-In Business Discovery (`GET /client/me`):** Always call `GET /client/me` (and check `/users/{uid}/businessMemberships` + `businesses where ownerUserId == uid`) BEFORE running new-business onboarding when signing in with Google/Gmail, so existing businesses load instead of creating duplicates (and link Phone/Google providers via `linkWithCredential` if both login methods are used).
 - [ ] Read updated business name from `business.displayName` / `business.name` (from `/client/entitlements` & `businesses/{businessId}` listener + `users/{uid}/businessMemberships/{businessId}.businessDisplayName`).
 - [ ] Business `SUSPENDED` / `ARCHIVED` / `Trash` (`enforcement.accessMode == "BLOCKED"` or `canRead == false`): lock POS workspace immediately and display `enforcement.blockReason`.
 - [ ] Subscription states (`TRIAL`, `PAID`, `EXPIRING`, `FROZEN`):

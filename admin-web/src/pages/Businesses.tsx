@@ -4,10 +4,12 @@ import { Plus } from 'lucide-react';
 import {
   useBusinesses,
   usePayments,
+  useRecoverBusiness,
   useResumeBusiness,
   useSubscriptions,
   useSuspendBusiness,
 } from '../data/useAdminData';
+import { useAuth } from '../auth/AuthProvider';
 import type { Business, BusinessStatus, Subscription } from '../types/api';
 import { formatBusinessName, formatDate, formatMinor } from '../lib/format';
 import { reportingTimeZone } from '../lib/firebase';
@@ -28,6 +30,14 @@ import { EditBusinessModal, TransferBusinessModal } from '../components/Business
 import { CapabilityGate } from '../components/CapabilityGate';
 
 const PAGE_SIZE = 50;
+
+const BUSINESS_STATUS_TABS = [
+  { value: 'ALL', label: 'All' },
+  { value: 'ACTIVE', label: 'Active' },
+  { value: 'SUSPENDED', label: 'Suspended' },
+  { value: 'ARCHIVED', label: 'Archived' },
+  { value: 'TRASH', label: 'Trash' },
+] as const;
 
 function computeBusinessRowConnection(
   biz: Business,
@@ -78,10 +88,12 @@ export function Businesses(): React.JSX.Element {
   const [editing, setEditing] = useState<Business | null>(null);
   const [transferring, setTransferring] = useState<Business | null>(null);
 
+  const { admin } = useAuth();
   const toast = useToast();
   const confirmAction = useConfirm();
   const suspendBiz = useSuspendBusiness();
   const resumeBiz = useResumeBusiness();
+  const recoverBiz = useRecoverBusiness();
 
   const filterConfig: Filter[] = [
     { key: 'search', label: 'Search', type: 'text', placeholder: 'Search by business name or email' },
@@ -210,6 +222,38 @@ export function Businesses(): React.JSX.Element {
       businesses.reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to unblock business');
+    }
+  };
+
+  const handleUnarchive = async (biz: Business) => {
+    const ok = await confirmAction({
+      title: 'Unarchive business',
+      message: `Unarchive "${formatBusinessName(biz)}"? It will move to Suspended so you can review or click Unblock to restore POS access.`,
+      confirmLabel: 'Unarchive business',
+    });
+    if (!ok) return;
+    try {
+      await recoverBiz.mutate(biz.id, 'unarchive');
+      toast.success('Business unarchived (moved to Suspended — click Unblock to reactivate)');
+      businesses.reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to unarchive business');
+    }
+  };
+
+  const handleRestoreFromTrash = async (biz: Business) => {
+    const ok = await confirmAction({
+      title: 'Restore business from Trash',
+      message: `Restore "${formatBusinessName(biz)}" back to its previous status before it was moved to Trash?`,
+      confirmLabel: 'Restore business',
+    });
+    if (!ok) return;
+    try {
+      await recoverBiz.mutate(biz.id, 'restore');
+      toast.success('Business restored from Trash');
+      businesses.reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to restore business');
     }
   };
 
@@ -381,7 +425,29 @@ export function Businesses(): React.JSX.Element {
               Edit
             </button>
           </CapabilityGate>
-          {biz.status === 'ACTIVE' ? (
+          {biz.trash ? (
+            admin?.role === 'SUPER_ADMIN' && !biz.trash.purgingAt ? (
+              <CapabilityGate capability="biz.resume">
+                <button
+                  type="button"
+                  className="text-action text-success"
+                  onClick={() => void handleRestoreFromTrash(biz)}
+                >
+                  Restore
+                </button>
+              </CapabilityGate>
+            ) : null
+          ) : biz.status === 'ARCHIVED' ? (
+            <CapabilityGate capability="biz.resume">
+              <button
+                type="button"
+                className="text-action text-success"
+                onClick={() => void handleUnarchive(biz)}
+              >
+                Unarchive
+              </button>
+            </CapabilityGate>
+          ) : biz.status === 'ACTIVE' ? (
             <CapabilityGate capability="biz.suspend">
               <button type="button" className="text-action text-danger" onClick={() => void handleSuspend(biz)}>
                 Block
@@ -449,15 +515,47 @@ export function Businesses(): React.JSX.Element {
               : filteredItems.filter((b) => b.status === 'SUSPENDED').length}
           </strong>
         </div>
+        <div>
+          <span>{filterValues.status === 'TRASH' ? 'In Trash' : 'Archived'}</span>
+          <strong>
+            {businesses.loading
+              ? '—'
+              : filterValues.status === 'TRASH'
+                ? filteredItems.length
+                : filteredItems.filter((b) => b.status === 'ARCHIVED' && !b.trash).length}
+          </strong>
+        </div>
       </div>
 
       <article className="panel list-panel">
-        <FilterPanel
-          filters={filterConfig}
-          values={filterValues}
-          onChange={handleFilterChange}
-          onClear={handleClearFilters}
-        />
+        <div className="list-toolbar" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
+          <div className="tab-filters" role="tablist" aria-label="Business status views">
+            {BUSINESS_STATUS_TABS.map((tab) => {
+              const currentStatus = String(filterValues.status || 'ALL');
+              const isActive = currentStatus === tab.value;
+              return (
+                <button
+                  key={tab.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`filter-tab ${isActive ? 'active' : ''}`}
+                  onClick={() => handleFilterChange('status', tab.value)}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="toolbar-actions" style={{ flex: 1 }}>
+            <FilterPanel
+              filters={filterConfig}
+              values={filterValues}
+              onChange={handleFilterChange}
+              onClear={handleClearFilters}
+            />
+          </div>
+        </div>
 
         {selectedIds.length > 0 ? (
           <BulkActionsBar

@@ -504,6 +504,13 @@ export function archiveBusiness(businessId: string): Promise<Business> {
   return functionsApiClient.archiveBusiness(businessId);
 }
 
+export function recoverBusiness(
+  businessId: string,
+  action: 'trash' | 'restore' | 'unarchive' | 'restore-previous-owner',
+): Promise<Business> {
+  return functionsApiClient.recoverBusiness(businessId, action);
+}
+
 export function terminateBusiness(businessId: string): Promise<{
   businessId: string;
   deletedMembers: number;
@@ -663,6 +670,7 @@ export const apiClient = {
   enableAccount,
   resetAccountPassword,
   archiveBusiness,
+  recoverBusiness,
   terminateBusiness,
   getBusinessControls,
   getBusinessDiagnostics,

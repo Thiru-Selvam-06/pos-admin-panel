@@ -74,6 +74,7 @@ vi.mock('../lib/api-client', () => ({
   enableAccount: vi.fn(),
   resetAccountPassword: vi.fn(),
   archiveBusiness: vi.fn(),
+  recoverBusiness: vi.fn(),
   terminateBusiness: vi.fn(),
   getBusinessControls: vi.fn().mockResolvedValue({ members: [], devices: [], forceReauthAt: null }),
   getBusinessDiagnostics: vi.fn().mockResolvedValue({
@@ -1041,6 +1042,85 @@ describe('Admin action buttons and visible modals', () => {
         targetBusinessId: undefined,
         targetDeviceId: undefined,
       });
+    });
+  });
+
+  it('shows Archived and Trash tabs with Unarchive and Restore buttons on Businesses page', async () => {
+    const api = await import('../lib/api-client');
+    vi.mocked(api.listBusinesses).mockImplementation(async (params) => {
+      if (params?.status === 'ARCHIVED') {
+        return {
+          items: [
+            {
+              id: 'biz_arch_1',
+              name: 'Archived Store',
+              ownerEmail: 'arch@example.com',
+              status: 'ARCHIVED',
+              createdAt: '2026-12-01T00:00:00.000Z',
+              updatedAt: '2026-12-01T00:00:00.000Z',
+              createdBy: 'admin_1',
+            },
+          ],
+          hasMore: false,
+        };
+      }
+      if (params?.status === 'TRASH') {
+        return {
+          items: [
+            {
+              id: 'biz_trash_1',
+              name: 'Trashed Store',
+              ownerEmail: 'trash@example.com',
+              status: 'ARCHIVED',
+              trash: {
+                movedAt: '2026-12-05T00:00:00.000Z',
+                purgeAfter: '2027-01-04T00:00:00.000Z',
+                previousStatus: 'ACTIVE',
+              },
+              createdAt: '2026-12-01T00:00:00.000Z',
+              updatedAt: '2026-12-05T00:00:00.000Z',
+              createdBy: 'admin_1',
+            },
+          ],
+          hasMore: false,
+        };
+      }
+      return { items: [], hasMore: false };
+    });
+    vi.mocked(api.recoverBusiness).mockResolvedValue({
+      id: 'biz_arch_1',
+      name: 'Archived Store',
+      ownerEmail: 'arch@example.com',
+      status: 'SUSPENDED',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-11T00:00:00.000Z',
+      createdBy: 'admin_1',
+    });
+
+    renderWithProviders(<Businesses />);
+
+    const archivedTab = await screen.findByRole('tab', { name: 'Archived' });
+    fireEvent.click(archivedTab);
+    expect(await screen.findByText('Archived Store')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unarchive' }));
+    const unarchiveDialog = await screen.findByRole('dialog', { name: /Unarchive business/i });
+    fireEvent.click(within(unarchiveDialog).getByRole('button', { name: /Unarchive business/i }));
+
+    await waitFor(() => {
+      expect(api.recoverBusiness).toHaveBeenCalledWith('biz_arch_1', 'unarchive');
+    });
+
+    const trashTab = screen.getByRole('tab', { name: 'Trash' });
+    fireEvent.click(trashTab);
+    expect(await screen.findByText('Trashed Store')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    const restoreDialog = await screen.findByRole('dialog', { name: /Restore business from Trash/i });
+    fireEvent.click(within(restoreDialog).getByRole('button', { name: /Restore business/i }));
+
+    await waitFor(() => {
+      expect(api.recoverBusiness).toHaveBeenCalledWith('biz_trash_1', 'restore');
     });
   });
 });

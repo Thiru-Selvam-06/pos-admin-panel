@@ -197,6 +197,110 @@ export async function getBusiness(businessId: string): Promise<BusinessDoc | nul
   return normalizeBusiness(doc.id, raw, ownerContacts);
 }
 
+async function lookupAuthUserByEmail(email: string): Promise<import('firebase-admin/auth').UserRecord | null> {
+  const candidates = Array.from(new Set([email.trim(), email.trim().toLowerCase()].filter(Boolean)));
+  for (const candidate of candidates) {
+    try {
+      return await auth.getUserByEmail(candidate);
+    } catch (error: any) {
+      if (error?.code !== 'auth/user-not-found') {
+        console.warn('lookupAuthUserByEmail failed:', error);
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+async function linkOwnerToUnclaimedBusiness(
+  businessRef: FirebaseFirestore.DocumentReference,
+  displayName: string,
+  ownerEmail: string,
+  ownerUser: import('firebase-admin/auth').UserRecord,
+): Promise<void> {
+  const uid = ownerUser.uid;
+  const businessId = businessRef.id;
+  await db.runTransaction(async (tx) => {
+    const bizSnap = await tx.get(businessRef);
+    if (!bizSnap.exists) return;
+    const data = bizSnap.data() as any;
+    if (data?.ownerUserId || data?.ownerUid) return;
+
+    const outletsSnap = await tx.get(businessRef.collection('outlets'));
+    const memberRef = businessRef.collection('members').doc(uid);
+    const indexRef = db.collection('users').doc(uid).collection('businessMemberships').doc(businessId);
+    const [memberSnap, indexSnap] = await Promise.all([tx.get(memberRef), tx.get(indexRef)]);
+    if (memberSnap.exists && memberSnap.get('adminRevoked') === true) return;
+
+    const outlet = outletsSnap.docs.find((d) => d.get('status') === 'ACTIVE')?.ref || businessRef.collection('outlets').doc();
+    if (outletsSnap.empty) {
+      tx.set(outlet, {
+        businessId,
+        outletId: outlet.id,
+        ownerUserId: uid,
+        authorizedMemberUids: [uid],
+        status: 'ACTIVE',
+        name: 'Main Outlet',
+        code: 'MAIN',
+        timezone: 'Asia/Kolkata',
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    } else {
+      for (const existingOutlet of outletsSnap.docs) {
+        tx.update(existingOutlet.ref, {
+          ownerUserId: uid,
+          authorizedMemberUids: FieldValue.arrayUnion(uid),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+    }
+
+    tx.set(
+      memberRef,
+      {
+        businessId,
+        userId: uid,
+        role: 'OWNER',
+        status: 'ACTIVE',
+        outletScope: 'ALL_OUTLETS',
+        assignedOutletIds: [],
+        invitedByUserId: uid,
+        ...(memberSnap.exists ? {} : { createdAt: FieldValue.serverTimestamp() }),
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
+
+    tx.set(
+      indexRef,
+      {
+        businessId,
+        userId: uid,
+        businessDisplayName: displayName,
+        role: 'OWNER',
+        status: 'ACTIVE',
+        ...(indexSnap.exists ? {} : { createdAt: FieldValue.serverTimestamp() }),
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
+
+    tx.update(businessRef, {
+      businessId,
+      ownerUid: uid,
+      ownerUserId: uid,
+      ownerEmail,
+      businessEmail: ownerEmail,
+      primaryOutletId: data?.primaryOutletId || outlet.id,
+      currencyCode: data?.currencyCode || 'INR',
+      countryCode: data?.countryCode || 'IN',
+      planTier: data?.planTier || 'FREE',
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  });
+}
+
 /**
  * Create new business
  */
@@ -216,14 +320,18 @@ export async function createBusiness(
     throw new Error('Valid owner email is required');
   }
 
+  const trimmedName = name.trim();
+  const trimmedEmail = ownerEmail.trim();
+  const existingOwner = await lookupAuthUserByEmail(trimmedEmail);
   const businessRef = db.collection('businesses').doc();
   const now = new Date().toISOString();
 
   const business: BusinessDoc & { displayName?: string } = {
     id: businessRef.id,
-    name: name.trim(),
-    displayName: name.trim(),
-    ownerEmail: ownerEmail.trim(),
+    name: trimmedName,
+    displayName: trimmedName,
+    ownerEmail: trimmedEmail,
+    ...(existingOwner && !existingOwner.disabled ? { ownerUid: existingOwner.uid } : {}),
     status: 'ACTIVE',
     createdAt: now,
     updatedAt: now,
@@ -232,9 +340,19 @@ export async function createBusiness(
 
   await businessRef.set({
     ...business,
+    businessId: businessRef.id,
+    businessEmail: trimmedEmail,
+    currencyCode: 'INR',
+    countryCode: 'IN',
+    planTier: 'FREE',
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
   });
+
+  if (existingOwner && !existingOwner.disabled) {
+    await businessRef.update({ ownerUid: FieldValue.delete() });
+    await linkOwnerToUnclaimedBusiness(businessRef, trimmedName, trimmedEmail, existingOwner);
+  }
 
   // Write audit log
   await writeAuditLog({
@@ -284,11 +402,23 @@ export async function updateBusiness(
 
   const updates: Record<string, unknown> = {
     ...(trimmedName !== undefined && { name: trimmedName, displayName: trimmedName }),
-    ...(trimmedEmail !== undefined && trimmedEmail !== '' && { ownerEmail: trimmedEmail }),
+    ...(trimmedEmail !== undefined && trimmedEmail !== '' && { ownerEmail: trimmedEmail, businessEmail: trimmedEmail }),
     updatedAt: FieldValue.serverTimestamp(),
   };
 
   await businessRef.update(updates);
+
+  if (trimmedEmail && !before?.ownerUserId && !before?.ownerUid) {
+    const matchedOwner = await lookupAuthUserByEmail(trimmedEmail);
+    if (matchedOwner && !matchedOwner.disabled) {
+      await linkOwnerToUnclaimedBusiness(
+        businessRef,
+        trimmedName || before?.displayName || before?.name || businessId,
+        trimmedEmail,
+        matchedOwner,
+      );
+    }
+  }
 
   if (trimmedName !== undefined) {
     // Propagate updated displayName to member workspace switcher entries (preserving Firestore Timestamp)

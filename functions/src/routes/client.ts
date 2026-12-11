@@ -77,26 +77,92 @@ async function repairBusinessTimestampsIfString(businessId: string, uid: string,
     tasks.push(db.collection('businesses').doc(businessId).update(bizFix).catch(() => undefined));
   }
   if (uid) {
-    const idxRef = db.collection('users').doc(uid).collection('businessMemberships').doc(businessId);
-    tasks.push(
-      idxRef.get().then((snap) => {
-        if (!snap.exists) return;
-        const idx = snap.data() as any;
-        const idxFix: Record<string, unknown> = {};
-        if (typeof idx.updatedAt === 'string') {
-          const ms = Date.parse(idx.updatedAt);
-          idxFix.updatedAt = Number.isFinite(ms) ? Timestamp.fromMillis(ms) : FieldValue.serverTimestamp();
+    const fixTimestampDoc = (ref: FirebaseFirestore.DocumentReference) =>
+      ref.get().then((snap) => {
+        if (!snap.exists) return null;
+        const data = snap.data() as any;
+        const fix: Record<string, unknown> = {};
+        if (typeof data.updatedAt === 'string') {
+          const ms = Date.parse(data.updatedAt);
+          fix.updatedAt = Number.isFinite(ms) ? Timestamp.fromMillis(ms) : FieldValue.serverTimestamp();
         }
-        if (typeof idx.createdAt === 'string') {
-          const ms = Date.parse(idx.createdAt);
-          if (Number.isFinite(ms)) idxFix.createdAt = Timestamp.fromMillis(ms);
+        if (typeof data.createdAt === 'string') {
+          const ms = Date.parse(data.createdAt);
+          if (Number.isFinite(ms)) fix.createdAt = Timestamp.fromMillis(ms);
         }
-        if (Object.keys(idxFix).length > 0) return idxRef.update(idxFix);
+        if (Object.keys(fix).length > 0) return ref.update(fix);
         return null;
-      }).catch(() => undefined),
+      }).catch(() => undefined);
+
+    tasks.push(
+      fixTimestampDoc(db.collection('users').doc(uid).collection('businessMemberships').doc(businessId)),
+      fixTimestampDoc(db.collection('businesses').doc(businessId).collection('members').doc(uid)),
     );
   }
   if (tasks.length > 0) await Promise.all(tasks);
+}
+
+async function ensureOwnerWorkspaceLinks(businessId: string, uid: string, raw: any): Promise<any> {
+  if (!raw || typeof raw !== 'object') return raw;
+  const isOwner = raw.ownerUserId === uid || raw.ownerUid === uid;
+  const isUnclaimed = !raw.ownerUserId && !raw.ownerUid;
+  if (!isOwner && !isUnclaimed) return raw;
+
+  const businessRef = db.collection('businesses').doc(businessId);
+  const memberRef = businessRef.collection('members').doc(uid);
+  const indexRef = db.collection('users').doc(uid).collection('businessMemberships').doc(businessId);
+
+  const [memberSnap, indexSnap] = await Promise.all([memberRef.get(), indexRef.get()]);
+  if (memberSnap.exists && memberSnap.get('status') === 'REVOKED') return raw;
+
+  const displayName = raw.displayName || raw.name || raw.businessPhone || businessId;
+  const tasks: Promise<unknown>[] = [];
+  const bizPatch: Record<string, unknown> = {};
+  if (!raw.ownerUserId) bizPatch.ownerUserId = uid;
+  if (!raw.ownerUid) bizPatch.ownerUid = uid;
+  if (!raw.businessId) bizPatch.businessId = businessId;
+  if (Object.keys(bizPatch).length > 0) {
+    tasks.push(businessRef.update({ ...bizPatch, updatedAt: FieldValue.serverTimestamp() }).catch(() => undefined));
+  }
+  if (!memberSnap.exists) {
+    tasks.push(
+      memberRef.set(
+        {
+          businessId,
+          userId: uid,
+          role: 'OWNER',
+          status: 'ACTIVE',
+          outletScope: 'ALL_OUTLETS',
+          assignedOutletIds: [],
+          invitedByUserId: uid,
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      ).catch(() => undefined),
+    );
+  }
+  if (!indexSnap.exists) {
+    tasks.push(
+      indexRef.set(
+        {
+          businessId,
+          userId: uid,
+          businessDisplayName: displayName,
+          role: 'OWNER',
+          status: 'ACTIVE',
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      ).catch(() => undefined),
+    );
+  }
+  if (tasks.length > 0) {
+    await Promise.all(tasks);
+    return { ...raw, ...bizPatch };
+  }
+  return raw;
 }
 
 // Serialize new admissions on the business document. Known devices do not consume another slot.
@@ -249,10 +315,20 @@ router.get('/me', async (req: PosUserRequest, res) => {
         await login.set({ action: 'MarkOS signed in', at: new Date(authTime * 1000).toISOString() });
       }
     }
-    const [ownedSnap1, ownedSnap2, membershipSnap] = await Promise.all([
+    const authUser = await auth.getUser(uid).catch(() => null);
+    const verifiedEmails =
+      authUser?.email && authUser.emailVerified
+        ? Array.from(new Set([authUser.email.trim(), authUser.email.trim().toLowerCase()].filter(Boolean)))
+        : [];
+
+    const [ownedSnap1, ownedSnap2, membershipSnap, ...emailSnaps] = await Promise.all([
       db.collection('businesses').where('ownerUserId', '==', uid).get(),
       db.collection('businesses').where('ownerUid', '==', uid).get(),
       db.collection('users').doc(uid).collection('businessMemberships').get(),
+      ...verifiedEmails.flatMap((em) => [
+        db.collection('businesses').where('ownerEmail', '==', em).get(),
+        db.collection('businesses').where('businessEmail', '==', em).get(),
+      ]),
     ]);
 
     const businessIds = new Set<string>();
@@ -261,6 +337,15 @@ router.get('/me', async (req: PosUserRequest, res) => {
     for (const doc of [...ownedSnap1.docs, ...ownedSnap2.docs]) {
       businessIds.add(doc.id);
       rawMap.set(doc.id, doc.data());
+    }
+    for (const snap of emailSnaps) {
+      for (const doc of snap.docs) {
+        const d = doc.data() as any;
+        if (!d?.ownerUserId && !d?.ownerUid && !d?.trash && d?.status !== 'ARCHIVED') {
+          businessIds.add(doc.id);
+          rawMap.set(doc.id, d);
+        }
+      }
     }
     for (const mDoc of membershipSnap.docs) {
       const mData = mDoc.data() as any;
@@ -271,8 +356,10 @@ router.get('/me', async (req: PosUserRequest, res) => {
 
     const entries = await Promise.all(
       Array.from(businessIds).map(async (bizId) => {
-        const raw = rawMap.get(bizId) ?? (await db.collection('businesses').doc(bizId).get()).data();
-        if (!raw || raw.trash || !(await verifyPosBusinessAccess(bizId, uid))?.authorized) return null;
+        let raw = rawMap.get(bizId) ?? (await db.collection('businesses').doc(bizId).get()).data();
+        if (!raw || raw.trash) return null;
+        raw = await ensureOwnerWorkspaceLinks(bizId, uid, raw);
+        if (!(await verifyPosBusinessAccess(bizId, uid))?.authorized) return null;
         await repairBusinessTimestampsIfString(bizId, uid, raw);
         const sub = await getSubscription(bizId);
         return {
