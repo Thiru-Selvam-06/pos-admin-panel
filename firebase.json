@@ -2,7 +2,7 @@
   "functions": [
     {
       "source": "functions",
-      "codebase": "default",
+      "codebase": "admin-panel",
       "ignore": [
         "node_modules",
         ".git",
