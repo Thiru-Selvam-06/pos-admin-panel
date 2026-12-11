@@ -321,12 +321,12 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
       subscriptionStatus: signedTicket.state,
     });
 
-    const reportUpdateRequired = signedTicket.requiresReportPolicy && req.query.reportPolicySchema !== '1';
+    // Legacy APKs without reportPolicySchema remain unlocked unless explicit forceUpdate is active
     const deviceData = deviceSnap.data();
     const deviceRevoked = deviceData?.status === 'REVOKED';
     const versionBelowMin =
       compareSemver(appVersion || '0.0.0', appPolicy.minSupportedAppVersion) < 0;
-    const updateRequired = versionBelowMin || reportUpdateRequired;
+    const updateRequired = versionBelowMin;
 
     const planDoc = subscription?.planId && !subscription.isUnassignedTrial
       ? await getPlan(subscription.planId)
@@ -355,13 +355,11 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
       canRead = false;
       canWrite = false;
       blockReason = appPolicy.maintenanceMessage || 'Service is currently under scheduled maintenance.';
-    } else if (reportUpdateRequired || (appPolicy.forceUpdate && versionBelowMin)) {
+    } else if (appPolicy.forceUpdate && versionBelowMin) {
       accessMode = 'BLOCKED';
       canRead = false;
       canWrite = false;
-      blockReason = reportUpdateRequired
-        ? 'Update MarkOS to use this business’s report controls.'
-        : `App update required (minimum v${appPolicy.minSupportedAppVersion}). Please update to continue.`;
+      blockReason = `App update required (minimum v${appPolicy.minSupportedAppVersion}). Please update to continue.`;
     } else if (businessStatus === 'SUSPENDED' || businessStatus === 'ARCHIVED') {
       accessMode = 'BLOCKED';
       canRead = false;
@@ -480,9 +478,7 @@ router.post('/ticket', async (req: PosUserRequest, res) => {
       deviceId,
       subscriptionStatus: ticket.state,
     });
-    if (ticket.requiresReportPolicy && req.body.reportPolicySchema !== 1) {
-      res.status(426).json({ success: false, error: 'Update MarkOS to use business report controls' }); return;
-    }
+    // Keep legacy MarkOS APKs unlocked on assigned/paid plans until an explicit App Policy / Rollout forces update
     if (policy.maintenanceMode || (policy.forceUpdate && compareSemver(String(req.body.appVersion || '0'), policy.minSupportedAppVersion) < 0) ||
         ['SUSPENDED', 'ARCHIVED'].includes(access.businessData.status)) {
       res.status(403).json({ success: false, error: 'Business or application access blocked' }); return;

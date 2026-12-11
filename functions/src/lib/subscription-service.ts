@@ -100,7 +100,7 @@ export function buildBusinessRulePolicy(businessId: string, business: any, subsc
     subscriptionStatus: computeStatus(value), subscriptionExpiresAtMs: expires};
 }
 
-export async function ensureBusinessRulePolicy(businessId: string): Promise<void> {
+export async function ensureBusinessRulePolicy(businessId: string, forceTouchUpdatedAt = false): Promise<void> {
   const business = db.collection('businesses').doc(businessId);
   const subscription = db.collection('subscriptions').doc(businessId);
   await db.runTransaction(async tx => {
@@ -108,7 +108,12 @@ export async function ensureBusinessRulePolicy(businessId: string): Promise<void
     if (!biz.exists) throw new Error('Business not found');
     const raw = biz.data() as any;
     const policy = buildBusinessRulePolicy(businessId, raw, sub.exists ? sub.data() as SubscriptionDoc : null);
-    if (Object.entries(policy).some(([key, val]) => raw[key] !== val)) tx.update(business, policy);
+    if (forceTouchUpdatedAt || Object.entries(policy).some(([key, val]) => raw[key] !== val)) {
+      tx.update(business, {
+        ...policy,
+        ...(forceTouchUpdatedAt && { updatedAt: new Date().toISOString(), updatedAtMs: Date.now() }),
+      });
+    }
   });
 }
 
@@ -324,7 +329,7 @@ export async function assignSubscription(
   };
 
   await db.collection('subscriptions').doc(businessId).set({...subscription, ...await ruleReadySubscription(subscription)});
-  await ensureBusinessRulePolicy(businessId);
+  await ensureBusinessRulePolicy(businessId, true);
   invalidateStatsCache();
 
   // Write audit log
@@ -379,7 +384,7 @@ export async function suspendSubscription(
   };
 
   await subRef.update({...updates, ...await ruleReadySubscription({...before, ...updates})});
-  await ensureBusinessRulePolicy(businessId);
+  await ensureBusinessRulePolicy(businessId, true);
   invalidateStatsCache();
 
   const after = { ...before, ...updates };
@@ -427,7 +432,7 @@ export async function resumeSubscription(
   };
 
   await subRef.update({...updates, ...await ruleReadySubscription({...before, ...updates})});
-  await ensureBusinessRulePolicy(businessId);
+  await ensureBusinessRulePolicy(businessId, true);
   invalidateStatsCache();
 
   const after = { ...before, ...updates };
@@ -485,7 +490,7 @@ export async function renewSubscription(
   };
 
   await subRef.update({...updates, ...await ruleReadySubscription({...before, ...updates})});
-  await ensureBusinessRulePolicy(businessId);
+  await ensureBusinessRulePolicy(businessId, true);
   invalidateStatsCache();
 
   const after = { ...before, ...updates };
@@ -565,7 +570,7 @@ export async function changeSubscriptionPlan(
   };
 
   await subRef.update({...updates, ...await ruleReadySubscription({...before, ...updates})});
-  await ensureBusinessRulePolicy(businessId);
+  await ensureBusinessRulePolicy(businessId, true);
   invalidateStatsCache();
   const after = { ...before, ...updates };
 
