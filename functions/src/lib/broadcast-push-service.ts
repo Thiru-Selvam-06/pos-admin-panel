@@ -120,7 +120,7 @@ export async function dispatchDuePushJobs() {
 export async function sendBusinessSyncPush(businessId: string, reason: string): Promise<number> {
   if (!businessId || process.env.NODE_ENV === 'test') return 0;
   try {
-    const snap = await db.collection(DEVICES).where('businessId', '==', businessId).limit(50).get();
+    const snap = await db.collection(DEVICES).where('businessId', '==', businessId).get();
     if (snap.empty) return 0;
 
     const triggeredAt = new Date().toISOString();
@@ -128,6 +128,7 @@ export async function sendBusinessSyncPush(businessId: string, reason: string): 
     for (const doc of snap.docs) {
       const token = String(doc.get('token') || '').trim();
       const deviceId = String(doc.get('deviceId') || '').trim();
+      const uid = String(doc.get('uid') || '').trim();
       if (!token) continue;
       targets.push({
         ref: doc.ref,
@@ -137,6 +138,7 @@ export async function sendBusinessSyncPush(businessId: string, reason: string): 
             kind: 'markos_sync',
             businessId,
             deviceId,
+            ...(uid ? { uid } : {}),
             reason,
             triggeredAt,
           },
@@ -148,15 +150,20 @@ export async function sendBusinessSyncPush(businessId: string, reason: string): 
       });
     }
     if (targets.length === 0) return 0;
-    const res = await getMessaging().sendEach(targets.map((t) => t.message));
-    await Promise.all(
-      res.responses.map((r, i) =>
-        !r.success && r.error?.code === 'messaging/registration-token-not-registered'
-          ? targets[i].ref.delete().catch(() => undefined)
-          : Promise.resolve(),
-      ),
-    );
-    return res.successCount;
+    let totalSent = 0;
+    for (let i = 0; i < targets.length; i += 500) {
+      const chunk = targets.slice(i, i + 500);
+      const res = await getMessaging().sendEach(chunk.map((t) => t.message));
+      totalSent += res.successCount;
+      await Promise.all(
+        res.responses.map((r, idx) =>
+          !r.success && r.error?.code === 'messaging/registration-token-not-registered'
+            ? chunk[idx].ref.delete().catch(() => undefined)
+            : Promise.resolve(),
+        ),
+      );
+    }
+    return totalSent;
   } catch (err) {
     console.warn('Silent business sync push skipped/failed:', err);
     return 0;

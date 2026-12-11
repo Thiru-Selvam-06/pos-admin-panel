@@ -287,7 +287,7 @@ async function dispatchRolloutPush(rule: AppRolloutRuleDoc): Promise<number> {
     } else if (rule.targetBusinessId) {
       query = query.where('businessId', '==', rule.targetBusinessId);
     }
-    const snap = await query.limit(200).get();
+    const snap = await query.get();
     if (snap.empty) return 0;
 
     const uids = [...new Set(snap.docs.map((d) => String(d.get('uid') || '')).filter(Boolean))];
@@ -332,6 +332,9 @@ async function dispatchRolloutPush(rule: AppRolloutRuleDoc): Promise<number> {
           data: {
             kind: 'markos_rollout',
             rolloutId: rule.id,
+            businessId,
+            deviceId,
+            uid,
             versionName: rule.versionName,
             mode: rule.mode,
             ...(rule.downloadUrl && { downloadUrl: rule.downloadUrl }),

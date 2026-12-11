@@ -59,16 +59,16 @@ Returns the ECDSA P-256 (`ES256`) public verification keyset for `TicketVerifier
 ```
 
 ### B. `GET /client/me` *(Auth Required)*
-Returns the user's UID, email, and every business they own or actively belong to along with current status and plan name.
+Returns the user's UID, email, and every non-trash business they own or actively belong to along with `ownerUserId`, authoritative `role`, `memberStatus`, `outletScope`, `assignedOutletIds`, `permissions`, `permissionsCustomized`, `memberUpdatedAt`, status, and plan summary.
 
 ### C. `GET /client/entitlements?businessId=<businessId>&appVersion=<semver>&deviceId=<deviceId>` *(Auth Required — Main Boot & Sync Endpoint)*
 Call on app launch, foreground resume, login, and whenever a Firestore snapshot fires. Optional `appVersion` and `deviceId` enable remote force-update checks and per-device revocation enforcement.
 
 Response `data`:
-- `business`: `{ id, name, displayName, phone, status, planTier, updatedAt }`
-- `membership`: `{ uid, role, status }`
+- `business`: `{ id, name, displayName, phone, ownerUserId, status, planTier, updatedAt }`
+- `membership`: `{ uid, role, status, displayName, outletScope, assignedOutletIds, permissions, permissionsCustomized, updatedAt }`
 - `subscription`: `{ businessId, planId, planName, planVersion, status, isUnassignedTrial, startsAt, expiresAt, trialEndsAt, updatedAt }`
-- `plan`: `{ planId, name, currentVersion, visibility, capabilities, limits, hasCustomOverrides }`
+- `plan`: `{ planId, name, currentVersion, visibility, capabilities, limits, hasCustomOverrides, requiresReportPolicy, reportPolicyCompatible }`
   > **Important:** `plan.capabilities` & `plan.limits` already include per-business admin overrides (`accessOverrides`) merged on top of the assigned plan defaults. Always gate features like billing, reports, multi-outlet, or offline mode from `plan.capabilities`!
 - `enforcement`: `{ accessMode: "FULL" | "EXPIRING_WARNING" | "READ_ONLY" | "BLOCKED", canRead, canWrite, blockReason, daysUntilExpiry, updateRequired, deviceRevoked, forceReauthAt }`
 - `appPolicy`: `{ minSupportedAppVersion, latestAppVersion, forceUpdate, maintenanceMode, maintenanceMessage }`

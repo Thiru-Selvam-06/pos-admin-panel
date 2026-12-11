@@ -110,7 +110,7 @@ files changed and verification output for each item.
   - [ ] `SILENT_CONFIG`: apply `appPolicy.remoteFlags` silently (e.g., UI feature flags, festive/promo banners, pre-bundled `<activity-alias>` launcher icon switches) with no update dialog.
 
 ### 8. Broadcast Notifications & Error Telemetry
-- [ ] Register FCM token on sign-in and `onNewToken` via `POST /client/notifications/register` (`{ businessId, deviceId, token, ...deviceMetadata }`).
+- [ ] Register FCM token on sign-in and `onNewToken` via `POST /client/notifications/register` (`{ businessId, deviceId, token, ...deviceMetadata }`). Also verify `markos_sync` and `markos_rollout` recipient `uid` matches the active Firebase user before reacting.
 - [ ] Poll `GET /client/notifications?businessId=...&deviceId=...` on launch/resume and on `markos_sync` / broadcast push wakeup.
 - [ ] Render urgent/image notices cleanly using `showAsPopup`, `displaySeconds` (`1-300s`), `priority`, and `imageUrl`, and call `POST /client/notifications/{id}/dismiss` when dismissed/timed out (queuing retries if offline).
 - [ ] Forward uncaught crashes and sync/API failures via `POST /client/errors` (`businessId`, `deviceId`, `model`, `androidVersion`, `appVersion`, `appVersionCode`, `severity`, `code`, `screen`, `message`, `stackTrace`, `eventId`) so they appear in **Operations -> Errors**.

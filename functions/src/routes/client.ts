@@ -25,7 +25,22 @@ interface MembershipCheckResult {
   authorized: boolean;
   role: string;
   memberStatus: string;
+  ownerUserId: string | null;
+  displayName?: string;
+  outletScope: string;
+  assignedOutletIds: string[];
+  permissions: string[];
+  permissionsCustomized: boolean;
+  memberUpdatedAt: string | null;
   businessData: any;
+}
+
+function hasStaleForceReauth(bizData: any, userAuthTime?: number): boolean {
+  if (typeof bizData?.forceReauthAt !== 'string' || typeof userAuthTime !== 'number') {
+    return false;
+  }
+  const cutoffMs = Date.parse(bizData.forceReauthAt);
+  return Number.isFinite(cutoffMs) && cutoffMs > userAuthTime * 1000;
 }
 
 async function verifyPosBusinessAccess(
@@ -38,8 +53,13 @@ async function verifyPosBusinessAccess(
   }
   const businessData = bizSnap.data() as any;
 
-  const isOwner =
-    businessData?.ownerUserId === uid || businessData?.ownerUid === uid;
+  const ownerUserId =
+    typeof businessData?.ownerUserId === 'string' && businessData.ownerUserId.trim()
+      ? businessData.ownerUserId.trim()
+      : typeof businessData?.ownerUid === 'string' && businessData.ownerUid.trim()
+        ? businessData.ownerUid.trim()
+        : null;
+  const isOwner = ownerUserId === uid;
 
   const memberSnap = await db
     .collection('businesses')
@@ -50,13 +70,24 @@ async function verifyPosBusinessAccess(
 
   const memberData = memberSnap.exists ? (memberSnap.data() as any) : null;
   const memberStatus = memberData?.status || (isOwner ? 'ACTIVE' : 'NONE');
-  const role = memberData?.role || (isOwner ? 'OWNER' : 'NONE');
-  const authorized = memberSnap.exists ? memberData?.status === 'ACTIVE' : isOwner;
+  // Normalize member rows against authoritative business owner so stale OWNER labels never elevate staff
+  const rawRole = typeof memberData?.role === 'string' ? memberData.role : 'NONE';
+  const role = isOwner ? 'OWNER' : rawRole === 'OWNER' ? 'MANAGER' : rawRole || 'NONE';
+  const authorized = isOwner
+    ? !memberSnap.exists || memberData?.status === 'ACTIVE'
+    : Boolean(memberSnap.exists && memberData?.status === 'ACTIVE');
 
   return {
     authorized,
     role,
     memberStatus,
+    ownerUserId,
+    displayName: typeof memberData?.displayName === 'string' ? memberData.displayName : undefined,
+    outletScope: isOwner ? 'ALL_OUTLETS' : String(memberData?.outletScope || 'ALL_OUTLETS'),
+    assignedOutletIds: Array.isArray(memberData?.assignedOutletIds) ? memberData.assignedOutletIds : [],
+    permissions: Array.isArray(memberData?.permissions) ? memberData.permissions : [],
+    permissionsCustomized: Boolean(memberData?.permissionsCustomized),
+    memberUpdatedAt: memberData?.updatedAt ? toIsoString(memberData.updatedAt) : null,
     businessData,
   };
 }
@@ -170,20 +201,30 @@ async function admitDevice(
   businessId: string, uid: string, id: unknown,
   endpoint: 'entitlements' | 'ticket' | 'ack' | 'notifications' | 'push',
   metadata: Record<string, unknown> = {},
-) {
-  if (typeof id !== 'string' || !id.trim() || id.includes('/') || id.length > 140) return 'A valid device ID is required';
+): Promise<{ code: string; message: string } | null> {
+  if (typeof id !== 'string' || !id.trim() || id.includes('/') || id.length > 140) {
+    return { code: 'DEVICE_REQUIRED', message: 'A valid device ID is required' };
+  }
   const business = db.collection('businesses').doc(businessId);
   const device = business.collection('devices').doc(id.trim());
   return db.runTransaction(async tx => {
     const [biz, member, existing] = await Promise.all([tx.get(business), tx.get(business.collection('members').doc(uid)), tx.get(device)]);
     const owner = biz.get('ownerUserId') || biz.get('ownerUid');
-    if (!biz.exists || ['SUSPENDED', 'ARCHIVED'].includes(biz.get('status')) ||
-        (member.exists ? member.get('status') !== 'ACTIVE' : owner !== uid)) return 'Business access revoked';
-    if (existing.get('status') === 'REVOKED') return 'This device has been revoked';
+    if (!biz.exists || ['SUSPENDED', 'ARCHIVED'].includes(biz.get('status'))) {
+      return { code: 'BUSINESS_BLOCKED', message: 'Business access revoked' };
+    }
+    if (member.exists ? member.get('status') !== 'ACTIVE' : owner !== uid) {
+      return { code: 'MEMBER_REVOKED', message: 'Business access revoked' };
+    }
+    if (existing.get('status') === 'REVOKED') {
+      return { code: 'DEVICE_REVOKED', message: 'This device has been revoked' };
+    }
     if (existing.get('status') !== 'ACTIVE') {
       const limit = await getAdmissionLimit(tx, biz, 'deviceLimit');
       const active = await tx.get(business.collection('devices').where('status', '==', 'ACTIVE').limit(limit));
-      if (active.size >= limit) return 'Plan device limit reached';
+      if (active.size >= limit) {
+        return { code: 'DEVICE_LIMIT_REACHED', message: 'Plan device limit reached' };
+      }
       tx.update(business, { deviceAdmissionAt: new Date().toISOString() });
       tx.set(db.collection('users').doc(uid).collection('posActivity').doc(), {
         action: 'POS device registered', at: new Date().toISOString(),
@@ -359,7 +400,8 @@ router.get('/me', async (req: PosUserRequest, res) => {
         let raw = rawMap.get(bizId) ?? (await db.collection('businesses').doc(bizId).get()).data();
         if (!raw || raw.trash) return null;
         raw = await ensureOwnerWorkspaceLinks(bizId, uid, raw);
-        if (!(await verifyPosBusinessAccess(bizId, uid))?.authorized) return null;
+        const access = await verifyPosBusinessAccess(bizId, uid);
+        if (!access?.authorized) return null;
         await repairBusinessTimestampsIfString(bizId, uid, raw);
         const sub = await getSubscription(bizId);
         return {
@@ -367,6 +409,14 @@ router.get('/me', async (req: PosUserRequest, res) => {
           name: raw.displayName || raw.name || raw.businessPhone || bizId,
           status: raw.status || 'ACTIVE',
           planTier: raw.planTier || 'FREE',
+          ownerUserId: access.ownerUserId,
+          role: access.role,
+          memberStatus: access.memberStatus,
+          outletScope: access.outletScope,
+          assignedOutletIds: access.assignedOutletIds,
+          permissions: access.permissions,
+          permissionsCustomized: access.permissionsCustomized,
+          memberUpdatedAt: access.memberUpdatedAt,
           subscription: sub
             ? {
                 planId: sub.planId,
@@ -408,18 +458,19 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
     const uid = req.userUid!;
     const businessId = String(req.query.businessId || '').trim();
     if (!businessId) {
-      res.status(400).json({ success: false, error: 'businessId query parameter is required' });
+      res.status(400).json({ success: false, code: 'BUSINESS_ID_REQUIRED', error: 'businessId query parameter is required' });
       return;
     }
 
     const access = await verifyPosBusinessAccess(businessId, uid);
     if (!access) {
-      res.status(404).json({ success: false, error: 'Business not found' });
+      res.status(404).json({ success: false, code: 'BUSINESS_NOT_FOUND', error: 'Business not found' });
       return;
     }
     if (!access.authorized) {
       res.status(403).json({
         success: false,
+        code: 'MEMBER_REVOKED',
         error: 'Access revoked or not a member of this business',
         data: { memberStatus: access.memberStatus },
       });
@@ -432,7 +483,7 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
     const deviceId = typeof req.query.deviceId === 'string' ? req.query.deviceId.trim() : '';
     const appVersion = typeof req.query.appVersion === 'string' ? req.query.appVersion.trim() : '';
     if (!deviceId || deviceId.includes('/') || deviceId.length > 140) {
-      res.status(400).json({ success: false, error: 'A valid device ID is required' });
+      res.status(400).json({ success: false, code: 'DEVICE_REQUIRED', error: 'A valid device ID is required' });
       return;
     }
     await ensureBusinessRulePolicy(businessId);
@@ -472,11 +523,18 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
     let canWrite = true;
     let blockReason: string | null = null;
 
+    const staleReauth = hasStaleForceReauth(biz, req.userAuthTime);
+
     if (deviceRevoked) {
       accessMode = 'BLOCKED';
       canRead = false;
       canWrite = false;
       blockReason = 'This device has been revoked by administrator. Please sign in again on an authorized device.';
+    } else if (staleReauth) {
+      accessMode = 'BLOCKED';
+      canRead = false;
+      canWrite = false;
+      blockReason = 'Fresh sign-in required by administrator.';
     } else if (appPolicy.maintenanceMode) {
       accessMode = 'BLOCKED';
       canRead = false;
@@ -505,7 +563,7 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
 
     if (accessMode !== 'BLOCKED') {
       const denied = await admitDevice(businessId, uid, deviceId, 'entitlements', deviceMetadata(req.query));
-      if (denied) { res.status(403).json({ success: false, error: denied }); return; }
+      if (denied) { res.status(403).json({ success: false, code: denied.code, error: denied.message }); return; }
     }
     res.json({
       success: true,
@@ -515,6 +573,7 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
           name: biz.displayName || biz.name || biz.businessPhone || businessId,
           displayName: biz.displayName || biz.name || undefined,
           phone: biz.businessPhone || biz.phone || undefined,
+          ownerUserId: access.ownerUserId,
           status: businessStatus,
           planTier: biz.planTier || 'FREE',
           updatedAt: toIsoString(biz.updatedAt ?? biz.createdAt, biz.updatedAtMs ?? biz.createdAtMs),
@@ -523,6 +582,12 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
           uid,
           role: access.role,
           status: access.memberStatus,
+          displayName: access.displayName,
+          outletScope: access.outletScope,
+          assignedOutletIds: access.assignedOutletIds,
+          permissions: access.permissions,
+          permissionsCustomized: access.permissionsCustomized,
+          updatedAt: access.memberUpdatedAt,
         },
         subscription: subscription
           ? {
@@ -546,6 +611,8 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
           capabilities: signedTicket.capabilities,
           limits: signedTicket.limits,
           hasCustomOverrides: Boolean(activeAccessOverrides(biz.accessOverrides)),
+          requiresReportPolicy: Boolean(signedTicket.requiresReportPolicy),
+          reportPolicyCompatible: !signedTicket.requiresReportPolicy || req.query.reportPolicySchema === '1',
         },
         enforcement: {
           accessMode,
@@ -586,11 +653,20 @@ router.post('/ticket', async (req: PosUserRequest, res) => {
 
     const access = await verifyPosBusinessAccess(businessId, uid);
     if (!access) {
-      res.status(404).json({ success: false, error: 'Business not found' });
+      res.status(404).json({ success: false, code: 'BUSINESS_NOT_FOUND', error: 'Business not found' });
       return;
     }
     if (!access.authorized) {
-      res.status(403).json({ success: false, error: 'Access revoked or not authorized for this business' });
+      res.status(403).json({ success: false, code: 'MEMBER_REVOKED', error: 'Access revoked or not authorized for this business' });
+      return;
+    }
+    if (hasStaleForceReauth(access.businessData, req.userAuthTime)) {
+      res.status(401).json({
+        success: false,
+        code: 'FORCE_REAUTH_REQUIRED',
+        error: 'Fresh sign-in required by administrator',
+        data: { forceReauthAt: access.businessData.forceReauthAt },
+      });
       return;
     }
 
@@ -606,12 +682,17 @@ router.post('/ticket', async (req: PosUserRequest, res) => {
       subscriptionStatus: ticket.state,
     });
     // Keep legacy MarkOS APKs unlocked on assigned/paid plans until an explicit App Policy / Rollout forces update
-    if (policy.maintenanceMode || (policy.forceUpdate && compareSemver(String(req.body.appVersion || '0'), policy.minSupportedAppVersion) < 0) ||
-        ['SUSPENDED', 'ARCHIVED'].includes(access.businessData.status)) {
-      res.status(403).json({ success: false, error: 'Business or application access blocked' }); return;
+    if (policy.maintenanceMode) {
+      res.status(403).json({ success: false, code: 'MAINTENANCE_MODE', error: policy.maintenanceMessage || 'Service under maintenance' }); return;
+    }
+    if (policy.forceUpdate && compareSemver(String(req.body.appVersion || '0'), policy.minSupportedAppVersion) < 0) {
+      res.status(403).json({ success: false, code: 'UPDATE_REQUIRED', error: `App update required (minimum v${policy.minSupportedAppVersion})` }); return;
+    }
+    if (['SUSPENDED', 'ARCHIVED'].includes(access.businessData.status)) {
+      res.status(403).json({ success: false, code: 'BUSINESS_BLOCKED', error: 'Business or application access blocked' }); return;
     }
     const denial = await admitDevice(businessId, uid, deviceId, 'ticket', deviceMetadata(req.body || {}));
-    if (denial) { res.status(403).json({ success: false, error: denial }); return; }
+    if (denial) { res.status(403).json({ success: false, code: denial.code, error: denial.message }); return; }
     res.status(201).json({ success: true, data: ticket });
   } catch (error) {
     console.error('Client /ticket error:', error);
@@ -647,11 +728,20 @@ router.post('/ack', async (req: PosUserRequest, res) => {
 
     const access = await verifyPosBusinessAccess(trimmedBiz, uid);
     if (!access) {
-      res.status(404).json({ success: false, error: 'Business not found' });
+      res.status(404).json({ success: false, code: 'BUSINESS_NOT_FOUND', error: 'Business not found' });
       return;
     }
     if (!access.authorized) {
-      res.status(403).json({ success: false, error: 'Access revoked or not authorized for this business' });
+      res.status(403).json({ success: false, code: 'MEMBER_REVOKED', error: 'Access revoked or not authorized for this business' });
+      return;
+    }
+    if (hasStaleForceReauth(access.businessData, req.userAuthTime)) {
+      res.status(401).json({
+        success: false,
+        code: 'FORCE_REAUTH_REQUIRED',
+        error: 'Fresh sign-in required by administrator',
+        data: { forceReauthAt: access.businessData.forceReauthAt },
+      });
       return;
     }
 
@@ -681,7 +771,15 @@ router.post('/ack', async (req: PosUserRequest, res) => {
       appVersion: trimmedVersion, email: req.userEmail || '', lastSyncAt: ackAt, lastClientSync,
       acknowledgedPolicyVersion: lastClientSync.acknowledgedPolicyVersion,
     });
-    if (denied) { res.status(403).json({ success: false, error: denied }); return; }
+    if (denied) { res.status(403).json({ success: false, code: denied.code, error: denied.message }); return; }
+
+    let policyVersionMatched: boolean | undefined;
+    let expectedPolicyVersion: string | undefined;
+    if (lastClientSync.acknowledgedPolicyVersion) {
+      const currentTicket = await buildSignedTicketForBusiness(trimmedBiz, { writeAudit: false, uid, deviceId: trimmedDeviceId });
+      expectedPolicyVersion = currentTicket.policyVersion;
+      policyVersionMatched = currentTicket.policyVersion === lastClientSync.acknowledgedPolicyVersion;
+    }
 
     res.json({
       success: true,
@@ -689,6 +787,7 @@ router.post('/ack', async (req: PosUserRequest, res) => {
         acknowledged: true,
         businessId: trimmedBiz,
         lastClientSync,
+        ...(policyVersionMatched !== undefined && { policyVersionMatched, expectedPolicyVersion }),
         serverTime: ackAt,
       },
     });
@@ -715,8 +814,14 @@ router.post('/notifications/register', async (req: PosUserRequest, res) => {
   }
   try {
     const uid = req.userUid!;
+    const access = await verifyPosBusinessAccess(businessId, uid);
+    if (!access) { res.status(404).json({ success: false, code: 'BUSINESS_NOT_FOUND', error: 'Business not found' }); return; }
+    if (!access.authorized) { res.status(403).json({ success: false, code: 'MEMBER_REVOKED', error: 'Business access unavailable' }); return; }
+    if (hasStaleForceReauth(access.businessData, req.userAuthTime)) {
+      res.status(401).json({ success: false, code: 'FORCE_REAUTH_REQUIRED', error: 'Fresh sign-in required by administrator' }); return;
+    }
     const denial = await admitDevice(businessId, uid, deviceId, 'push', deviceMetadata(req.body || {}));
-    if (denial) { res.status(403).json({ success: false, error: denial }); return; }
+    if (denial) { res.status(403).json({ success: false, code: denial.code, error: denial.message }); return; }
     await registerPushDevice({ uid, businessId, deviceId, token });
     res.json({ success: true, data: { registered: true } });
   } catch {
@@ -732,12 +837,16 @@ router.get('/notifications', async (req: PosUserRequest, res) => {
     if (businessId) {
       const access = await verifyPosBusinessAccess(businessId, uid);
       if (!access?.authorized || ['SUSPENDED', 'ARCHIVED'].includes(access.businessData.status)) {
-        res.status(403).json({ success: false, error: 'Business access unavailable' });
+        res.status(403).json({ success: false, code: 'BUSINESS_BLOCKED', error: 'Business access unavailable' });
+        return;
+      }
+      if (hasStaleForceReauth(access.businessData, req.userAuthTime)) {
+        res.status(401).json({ success: false, code: 'FORCE_REAUTH_REQUIRED', error: 'Fresh sign-in required by administrator' });
         return;
       }
       if (req.query.deviceId) {
         const denied = await admitDevice(businessId, uid, req.query.deviceId, 'notifications', deviceMetadata(req.query));
-        if (denied) { res.status(403).json({ success: false, error: denied }); return; }
+        if (denied) { res.status(403).json({ success: false, code: denied.code, error: denied.message }); return; }
       }
       const sub = await getSubscription(businessId);
       subStatus = sub?.status;
@@ -798,11 +907,16 @@ async function deviceSupportRequest(req: PosUserRequest, res: import('express').
     return;
   }
   try {
+    const access = await verifyPosBusinessAccess(input.businessId, req.userUid!);
+    if (access && hasStaleForceReauth(access.businessData, req.userAuthTime)) {
+      res.status(401).json({ success: false, code: 'FORCE_REAUTH_REQUIRED', error: 'Fresh sign-in required by administrator' });
+      return;
+    }
     const data = await clientDeviceSupport(input.businessId, input.deviceId, req.userUid!, req.method === 'POST' ? {
       commandId: input.commandId, status: input.status, detail: input.detail, diagnostic: input.diagnostic,
     } : undefined);
     if (!data) {
-      res.status(403).json({ success: false, error: 'Device support requires the active workspace and registered user' });
+      res.status(403).json({ success: false, code: 'DEVICE_SUPPORT_DENIED', error: 'Device support requires the active workspace and registered user' });
       return;
     }
     res.json({ success: true, data });
@@ -819,18 +933,27 @@ router.post('/errors', async (req: PosUserRequest, res) => {
     const uid = req.userUid!;
     const businessId = String(req.body?.businessId || '').trim();
     if (!businessId) {
-      res.status(400).json({ success: false, error: 'businessId is required' });
+      res.status(400).json({ success: false, code: 'BUSINESS_ID_REQUIRED', error: 'businessId is required' });
       return;
     }
 
     const access = await verifyPosBusinessAccess(businessId, uid);
     if (!access) {
-      res.status(404).json({ success: false, error: 'Business not found' });
+      res.status(404).json({ success: false, code: 'BUSINESS_NOT_FOUND', error: 'Business not found' });
       return;
     }
     if (!access.authorized) {
-      res.status(403).json({ success: false, error: 'Access revoked or not authorized for this business' });
+      res.status(403).json({ success: false, code: 'MEMBER_REVOKED', error: 'Access revoked or not authorized for this business' });
       return;
+    }
+
+    const rawDevId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim() : '';
+    if (rawDevId && !rawDevId.includes('/') && rawDevId.length <= 140) {
+      const devSnap = await db.collection('businesses').doc(businessId).collection('devices').doc(rawDevId).get();
+      if (devSnap.exists && devSnap.get('status') === 'REVOKED') {
+        res.status(403).json({ success: false, code: 'DEVICE_REVOKED', error: 'This device has been revoked' });
+        return;
+      }
     }
 
     const bizName = String(

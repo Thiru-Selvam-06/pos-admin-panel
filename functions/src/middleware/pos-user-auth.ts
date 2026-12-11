@@ -23,20 +23,20 @@ export async function authenticatePosUser(
     if (process.env.ENFORCE_APP_CHECK === 'true') {
       const appCheckToken = req.header('X-Firebase-AppCheck');
       if (!appCheckToken) {
-        res.status(401).json({ success: false, error: 'Missing X-Firebase-AppCheck token' });
+        res.status(401).json({ success: false, code: 'APP_CHECK_MISSING', error: 'Missing X-Firebase-AppCheck token' });
         return;
       }
       try {
         await getAppCheck(getApps()[0]).verifyToken(appCheckToken);
       } catch {
-        res.status(401).json({ success: false, error: 'Invalid or expired App Check token' });
+        res.status(401).json({ success: false, code: 'APP_CHECK_INVALID', error: 'Invalid or expired App Check token' });
         return;
       }
     }
 
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      res.status(401).json({ success: false, error: 'Missing or invalid Authorization header' });
+      res.status(401).json({ success: false, code: 'AUTH_MISSING', error: 'Missing or invalid Authorization header' });
       return;
     }
 
@@ -50,9 +50,9 @@ export async function authenticatePosUser(
   } catch (error: any) {
     const code = error?.code || '';
     if (code === 'auth/id-token-revoked' || code === 'auth/user-disabled') {
-      res.status(403).json({ success: false, error: 'Session revoked or account disabled' });
+      res.status(403).json({ success: false, code: 'SESSION_REVOKED', error: 'Session revoked or account disabled' });
       return;
     }
-    res.status(401).json({ success: false, error: 'Invalid or expired authentication token' });
+    res.status(401).json({ success: false, code: 'AUTH_INVALID', error: 'Invalid or expired authentication token' });
   }
 }
