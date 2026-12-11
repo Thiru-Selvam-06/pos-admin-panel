@@ -218,10 +218,11 @@ export async function createBusiness(
   const businessRef = db.collection('businesses').doc();
   const now = new Date().toISOString();
 
-  const business: BusinessDoc = {
+  const business: BusinessDoc & { displayName?: string } = {
     id: businessRef.id,
-    name,
-    ownerEmail,
+    name: name.trim(),
+    displayName: name.trim(),
+    ownerEmail: ownerEmail.trim(),
     status: 'ACTIVE',
     createdAt: now,
     updatedAt: now,
@@ -259,30 +260,68 @@ export async function updateBusiness(
     throw new Error('Business not found');
   }
 
-  const before = doc.data() as BusinessDoc;
+  const before = doc.data() as any;
 
   // Validate
-  if (payload.name !== undefined) {
-    if (payload.name.length < 1 || payload.name.length > 100) {
+  const trimmedName = payload.name !== undefined ? payload.name.trim() : undefined;
+  if (trimmedName !== undefined) {
+    if (trimmedName.length < 1 || trimmedName.length > 100) {
       throw new Error('Business name must be 1-100 characters');
     }
   }
 
-  if (payload.ownerEmail !== undefined) {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.ownerEmail)) {
+  const trimmedEmail = payload.ownerEmail !== undefined ? payload.ownerEmail.trim() : undefined;
+  if (trimmedEmail !== undefined) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       throw new Error('Valid owner email is required');
     }
   }
 
-  const updates: Partial<BusinessDoc> = {
-    ...(payload.name !== undefined && { name: payload.name }),
-    ...(payload.ownerEmail !== undefined && { ownerEmail: payload.ownerEmail }),
-    updatedAt: new Date().toISOString(),
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const updates: Record<string, unknown> = {
+    ...(trimmedName !== undefined && { name: trimmedName, displayName: trimmedName }),
+    ...(trimmedEmail !== undefined && { ownerEmail: trimmedEmail }),
+    updatedAt: nowIso,
+    updatedAtMs: nowMs,
   };
 
   await businessRef.update(updates);
 
-  const after = { ...before, ...updates };
+  if (trimmedName !== undefined) {
+    // Propagate updated displayName to member workspace switcher entries
+    const membersSnap = await businessRef.collection('members').get();
+    const uids = new Set<string>(membersSnap.docs.map((d) => d.id));
+    const ownerUid = String(before?.ownerUserId || before?.ownerUid || '').trim();
+    if (ownerUid) uids.add(ownerUid);
+    if (uids.size > 0) {
+      const batch = db.batch();
+      let hasBatchWrites = false;
+      const membershipSnaps = await Promise.all(
+        Array.from(uids).map((uid) =>
+          db.collection('users').doc(uid).collection('businessMemberships').doc(businessId).get(),
+        ),
+      );
+      for (const mSnap of membershipSnaps) {
+        if (mSnap.exists) {
+          batch.update(mSnap.ref, {
+            businessDisplayName: trimmedName,
+            updatedAt: nowIso,
+          });
+          hasBatchWrites = true;
+        }
+      }
+      if (hasBatchWrites) {
+        await batch.commit();
+      }
+    }
+  }
+
+  const updatedSnap = await businessRef.get();
+  const updatedRaw = updatedSnap.data() as any;
+  const ownerUid = updatedRaw?.ownerUid || updatedRaw?.ownerUserId;
+  const contacts = ownerUid ? await resolveOwnerContacts([ownerUid]) : undefined;
+  const normalizedAfter = normalizeBusiness(updatedSnap.id, updatedRaw, contacts);
 
   // Write audit log
   await writeAuditLog({
@@ -292,10 +331,10 @@ export async function updateBusiness(
     resourceType: 'business',
     resourceId: businessId,
     before,
-    after,
+    after: normalizedAfter,
   });
 
-  return after as BusinessDoc;
+  return normalizedAfter;
 }
 
 /**

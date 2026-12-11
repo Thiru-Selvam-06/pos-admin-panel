@@ -324,6 +324,7 @@ export async function assignSubscription(
   };
 
   await db.collection('subscriptions').doc(businessId).set({...subscription, ...await ruleReadySubscription(subscription)});
+  await ensureBusinessRulePolicy(businessId);
   invalidateStatsCache();
 
   // Write audit log
@@ -378,6 +379,7 @@ export async function suspendSubscription(
   };
 
   await subRef.update({...updates, ...await ruleReadySubscription({...before, ...updates})});
+  await ensureBusinessRulePolicy(businessId);
   invalidateStatsCache();
 
   const after = { ...before, ...updates };
@@ -425,6 +427,7 @@ export async function resumeSubscription(
   };
 
   await subRef.update({...updates, ...await ruleReadySubscription({...before, ...updates})});
+  await ensureBusinessRulePolicy(businessId);
   invalidateStatsCache();
 
   const after = { ...before, ...updates };
@@ -482,6 +485,7 @@ export async function renewSubscription(
   };
 
   await subRef.update({...updates, ...await ruleReadySubscription({...before, ...updates})});
+  await ensureBusinessRulePolicy(businessId);
   invalidateStatsCache();
 
   const after = { ...before, ...updates };
@@ -561,6 +565,7 @@ export async function changeSubscriptionPlan(
   };
 
   await subRef.update({...updates, ...await ruleReadySubscription({...before, ...updates})});
+  await ensureBusinessRulePolicy(businessId);
   invalidateStatsCache();
   const after = { ...before, ...updates };
 
