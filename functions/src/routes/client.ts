@@ -1,4 +1,4 @@
-import { FieldValue } from 'firebase-admin/firestore';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { auth } from '../lib/firebase-admin';
 import { checkMemberCapacity, getAdmissionLimit } from '../lib/member-capacity';
 import { Router } from 'express';
@@ -59,6 +59,44 @@ async function verifyPosBusinessAccess(
     memberStatus,
     businessData,
   };
+}
+
+async function repairBusinessTimestampsIfString(businessId: string, uid: string, bizData: any) {
+  if (!bizData || typeof bizData !== 'object') return;
+  const bizFix: Record<string, unknown> = {};
+  if (typeof bizData.updatedAt === 'string') {
+    const ms = Date.parse(bizData.updatedAt);
+    bizFix.updatedAt = Number.isFinite(ms) ? Timestamp.fromMillis(ms) : FieldValue.serverTimestamp();
+  }
+  if (typeof bizData.createdAt === 'string') {
+    const ms = Date.parse(bizData.createdAt);
+    if (Number.isFinite(ms)) bizFix.createdAt = Timestamp.fromMillis(ms);
+  }
+  const tasks: Promise<unknown>[] = [];
+  if (Object.keys(bizFix).length > 0) {
+    tasks.push(db.collection('businesses').doc(businessId).update(bizFix).catch(() => undefined));
+  }
+  if (uid) {
+    const idxRef = db.collection('users').doc(uid).collection('businessMemberships').doc(businessId);
+    tasks.push(
+      idxRef.get().then((snap) => {
+        if (!snap.exists) return;
+        const idx = snap.data() as any;
+        const idxFix: Record<string, unknown> = {};
+        if (typeof idx.updatedAt === 'string') {
+          const ms = Date.parse(idx.updatedAt);
+          idxFix.updatedAt = Number.isFinite(ms) ? Timestamp.fromMillis(ms) : FieldValue.serverTimestamp();
+        }
+        if (typeof idx.createdAt === 'string') {
+          const ms = Date.parse(idx.createdAt);
+          if (Number.isFinite(ms)) idxFix.createdAt = Timestamp.fromMillis(ms);
+        }
+        if (Object.keys(idxFix).length > 0) return idxRef.update(idxFix);
+        return null;
+      }).catch(() => undefined),
+    );
+  }
+  if (tasks.length > 0) await Promise.all(tasks);
 }
 
 // Serialize new admissions on the business document. Known devices do not consume another slot.
@@ -235,6 +273,7 @@ router.get('/me', async (req: PosUserRequest, res) => {
       Array.from(businessIds).map(async (bizId) => {
         const raw = rawMap.get(bizId) ?? (await db.collection('businesses').doc(bizId).get()).data();
         if (!raw || raw.trash || !(await verifyPosBusinessAccess(bizId, uid))?.authorized) return null;
+        await repairBusinessTimestampsIfString(bizId, uid, raw);
         const sub = await getSubscription(bizId);
         return {
           businessId: bizId,
@@ -301,6 +340,7 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
     }
 
     const biz = access.businessData;
+    await repairBusinessTimestampsIfString(businessId, uid, biz);
     const businessStatus = (biz.status || 'ACTIVE') as 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
     const deviceId = typeof req.query.deviceId === 'string' ? req.query.deviceId.trim() : '';
     const appVersion = typeof req.query.appVersion === 'string' ? req.query.appVersion.trim() : '';

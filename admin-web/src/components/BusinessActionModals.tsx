@@ -32,7 +32,7 @@ export function EditBusinessModal({
       return;
     }
 
-    if (!EMAIL_REGEX.test(trimmedEmail)) {
+    if (trimmedEmail && !EMAIL_REGEX.test(trimmedEmail)) {
       setError('Valid owner email is required.');
       return;
     }
@@ -41,7 +41,7 @@ export function EditBusinessModal({
     try {
       const updated = await updateBusiness(business.id, {
         name: trimmedName,
-        ownerEmail: trimmedEmail,
+        ...(trimmedEmail && trimmedEmail !== business.ownerEmail ? { ownerEmail: trimmedEmail } : {}),
       });
       toast.success('Business updated successfully');
       onSaved(updated);

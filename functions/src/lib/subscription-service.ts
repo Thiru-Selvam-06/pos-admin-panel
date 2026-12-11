@@ -13,6 +13,7 @@ import { toIsoString } from './business-service';
 import { createAdminNotification } from './notification-service';
 import { assertPlanAccessibleForBusiness } from './plan-service';
 import { invalidateStatsCache } from './stats-cache';
+import { FieldValue } from 'firebase-admin/firestore';
 import { db } from './firebase-admin';
 import { sendBusinessSyncPush } from './broadcast-push-service';
 import { subscriptionRuleFields } from './subscription-rule-fields';
@@ -112,7 +113,7 @@ export async function ensureBusinessRulePolicy(businessId: string, forceTouchUpd
     if (forceTouchUpdatedAt || Object.entries(policy).some(([key, val]) => raw[key] !== val)) {
       tx.update(business, {
         ...policy,
-        ...(forceTouchUpdatedAt && { updatedAt: new Date().toISOString(), updatedAtMs: Date.now() }),
+        ...(forceTouchUpdatedAt && { updatedAt: FieldValue.serverTimestamp() }),
       });
     }
   });

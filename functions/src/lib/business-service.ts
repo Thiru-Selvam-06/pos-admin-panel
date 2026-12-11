@@ -230,7 +230,11 @@ export async function createBusiness(
     createdBy: adminUid,
   };
 
-  await businessRef.set(business);
+  await businessRef.set({
+    ...business,
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
 
   // Write audit log
   await writeAuditLog({
@@ -272,25 +276,22 @@ export async function updateBusiness(
   }
 
   const trimmedEmail = payload.ownerEmail !== undefined ? payload.ownerEmail.trim() : undefined;
-  if (trimmedEmail !== undefined) {
+  if (trimmedEmail !== undefined && trimmedEmail !== '') {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       throw new Error('Valid owner email is required');
     }
   }
 
-  const nowMs = Date.now();
-  const nowIso = new Date(nowMs).toISOString();
   const updates: Record<string, unknown> = {
     ...(trimmedName !== undefined && { name: trimmedName, displayName: trimmedName }),
-    ...(trimmedEmail !== undefined && { ownerEmail: trimmedEmail }),
-    updatedAt: nowIso,
-    updatedAtMs: nowMs,
+    ...(trimmedEmail !== undefined && trimmedEmail !== '' && { ownerEmail: trimmedEmail }),
+    updatedAt: FieldValue.serverTimestamp(),
   };
 
   await businessRef.update(updates);
 
   if (trimmedName !== undefined) {
-    // Propagate updated displayName to member workspace switcher entries
+    // Propagate updated displayName to member workspace switcher entries (preserving Firestore Timestamp)
     const membersSnap = await businessRef.collection('members').get();
     const uids = new Set<string>(membersSnap.docs.map((d) => d.id));
     const ownerUid = String(before?.ownerUserId || before?.ownerUid || '').trim();
@@ -307,7 +308,7 @@ export async function updateBusiness(
         if (mSnap.exists) {
           batch.update(mSnap.ref, {
             businessDisplayName: trimmedName,
-            updatedAt: nowIso,
+            updatedAt: FieldValue.serverTimestamp(),
           });
           hasBatchWrites = true;
         }
@@ -364,14 +365,13 @@ export async function suspendBusiness(
     throw new Error('Cannot suspend archived business');
   }
 
-  const updates = {
-    status: 'SUSPENDED' as const,
-    updatedAt: new Date().toISOString(),
-  };
+  const nowIso = new Date().toISOString();
+  await businessRef.update({
+    status: 'SUSPENDED',
+    updatedAt: FieldValue.serverTimestamp(),
+  });
 
-  await businessRef.update(updates);
-
-  const after = { ...before, ...updates };
+  const after = { ...before, status: 'SUSPENDED' as const, updatedAt: nowIso };
 
   // Write audit log
   await writeAuditLog({
@@ -409,14 +409,13 @@ export async function resumeBusiness(
     throw new Error('Business is not suspended');
   }
 
-  const updates = {
-    status: 'ACTIVE' as const,
-    updatedAt: new Date().toISOString(),
-  };
+  const nowIso = new Date().toISOString();
+  await businessRef.update({
+    status: 'ACTIVE',
+    updatedAt: FieldValue.serverTimestamp(),
+  });
 
-  await businessRef.update(updates);
-
-  const after = { ...before, ...updates };
+  const after = { ...before, status: 'ACTIVE' as const, updatedAt: nowIso };
 
   // Write audit log
   await writeAuditLog({
@@ -597,8 +596,7 @@ export async function updateBusinessAccessOverrides(
 
   await businessRef.update({
     accessOverrides: nextOverrides,
-    updatedAt: now,
-    updatedAtMs: Date.now(),
+    updatedAt: FieldValue.serverTimestamp(),
   });
 
   await writeAuditLog({
@@ -651,7 +649,7 @@ export async function archiveBusiness(
   await businessRef.update({
     status: 'ARCHIVED',
     forceReauthAt: now,
-    updatedAt: now,
+    updatedAt: FieldValue.serverTimestamp(),
   });
 
   await writeAuditLog({
@@ -704,7 +702,7 @@ export async function changeBusinessRecoveryState(
       after = { status: 'SUSPENDED', trash: null };
     }
     tx.update(ref, {
-      status: after.status, trash: after.trash || FieldValue.delete(), updatedAt,
+      status: after.status, trash: after.trash || FieldValue.delete(), updatedAt: FieldValue.serverTimestamp(),
       ...(action === 'trash' && { forceReauthAt: updatedAt }),
     });
     const audit = buildAuditLogEntry({
@@ -996,7 +994,7 @@ export async function forceLogoutBusiness(
   const forceReauthAt = new Date().toISOString();
   await bizRef.update({
     forceReauthAt,
-    updatedAt: forceReauthAt,
+    updatedAt: FieldValue.serverTimestamp(),
   });
 
   await writeAuditLog({
