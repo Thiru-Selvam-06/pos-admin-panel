@@ -7,13 +7,14 @@ const router = Router();
 
 router.get('/', requireCapability('biz.read'), async (req: AuthenticatedRequest, res) => {
   try {
-    const errors = await errorLogService.listBusinessErrors({
+    const data = await errorLogService.listBusinessErrors({
       businessId: req.query.businessId ? String(req.query.businessId) : undefined,
       severity: req.query.severity ? String(req.query.severity) : undefined,
       resolved: req.query.resolved ? String(req.query.resolved) : undefined,
       limit: req.query.limit ? parseInt(String(req.query.limit), 10) : 100,
+      cursor: typeof req.query.cursor === 'string' ? req.query.cursor : undefined,
     });
-    res.json({ success: true, data: { errors } });
+    res.json({ success: true, data });
   } catch (error) {
     console.error('List business errors failed:', error);
     res.status(500).json({
@@ -30,7 +31,8 @@ router.patch('/:id', requireCapability('biz.edit'), async (req: AuthenticatedReq
       return;
     }
     const resolved = req.body?.resolved !== false;
-    const updated = await errorLogService.resolveBusinessError(req.params.id, resolved, req.admin.email);
+    const note = typeof req.body?.resolutionNote === 'string' ? req.body.resolutionNote : undefined;
+    const updated = await errorLogService.resolveBusinessError(req.params.id, resolved, req.admin.email, note);
     res.json({ success: true, data: updated });
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Failed to update error status';

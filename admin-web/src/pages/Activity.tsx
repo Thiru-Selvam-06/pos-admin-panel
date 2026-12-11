@@ -15,6 +15,7 @@ import { reportingTimeZone } from '../lib/firebase';
 import { Badge, EmptyState, EnhancedPagination, ErrorState, LoadingRows, Modal, Notice, SortableTable, type Column } from '../components/ui';
 import { CapabilityGate } from '../components/CapabilityGate';
 import { FilterPanel, useFilters, type Filter } from '../components/FilterPanel';
+import { ErrorLogDetails, ErrorLogPager } from '../components/ErrorLogSupport';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmDialog';
 
@@ -111,7 +112,12 @@ export function Activity({
     cursor: cursorStack[pageIndex],
     action: filterValues.action !== 'ALL' ? String(filterValues.action) : undefined,
   });
-  const businessErrors = useBusinessErrors({ limit: 100 }, viewMode === 'errors');
+  const [errorSeverity, setErrorSeverity] = useState('');
+  const [errorStatus, setErrorStatus] = useState('');
+  const [errorPages, setErrorPages] = useState<string[]>([]);
+  const businessErrors = useBusinessErrors({
+    limit: 50, severity: errorSeverity, resolved: errorStatus, cursor: errorPages.at(-1),
+  }, viewMode === 'errors');
   const resolveErr = useResolveBusinessError();
   const deleteErr = useDeleteBusinessError();
   const clearErrs = useClearBusinessErrors();
@@ -282,6 +288,19 @@ export function Activity({
                 ) : null}
               </div>
             </div>
+            <div className="pos-support-actions">
+              <label>Severity <select value={errorSeverity} onChange={event => {
+                setErrorSeverity(event.target.value); setErrorPages([]);
+              }}>
+                <option value="">All</option><option value="FATAL">Fatal</option>
+                <option value="ERROR">Error</option><option value="WARN">Warning</option>
+              </select></label>
+              <label>Status <select value={errorStatus} onChange={event => {
+                setErrorStatus(event.target.value); setErrorPages([]);
+              }}>
+                <option value="">All</option><option value="false">Open</option><option value="true">Resolved</option>
+              </select></label>
+            </div>
             {businessErrors.loading ? (
               <LoadingRows count={5} />
             ) : businessErrors.error ? (
@@ -326,12 +345,16 @@ export function Activity({
                           {(errLog.code || errLog.screen) ? (
                             <div><small className="muted">{[errLog.code, errLog.screen].filter(Boolean).join(' · ')}</small></div>
                           ) : null}
+                          <ErrorLogDetails error={errLog} onSaveNote={async note => {
+                            await resolveErr.mutate(errLog.id, errLog.resolved, note);
+                            businessErrors.reload();
+                          }} />
                         </td>
                         <td>
-                          <div>{errLog.deviceId || '—'}</div>
-                          {errLog.appVersion ? <small className="muted">v{errLog.appVersion}</small> : null}
+                          <div>{errLog.model || errLog.deviceId || '—'}</div>
+                          {errLog.appVersion ? <small className="muted">v{errLog.appVersion}{errLog.appVersionCode && ` · build ${errLog.appVersionCode}`}</small> : null}
                         </td>
-                        <td>{formatDate(new Date(errLog.createdAt).getTime(), reportingTimeZone)}</td>
+                        <td>{formatDate(errLog.occurredAt || errLog.createdAt, reportingTimeZone)}</td>
                         <td>
                           <div style={{ display: 'flex', gap: '0.5rem' }}>
                             <button
@@ -364,6 +387,9 @@ export function Activity({
                 </table>
               </div>
             )}
+            <ErrorLogPager hasPrevious={errorPages.length > 0} hasNext={Boolean(businessErrors.data?.cursor)}
+              busy={businessErrors.loading} onPrevious={() => setErrorPages(pages => pages.slice(0, -1))}
+              onNext={() => { if (businessErrors.data?.cursor) setErrorPages([...errorPages, businessErrors.data.cursor]); }} />
           </div>
         ) : viewMode === 'table' ? (
           <div className="table-wrap">

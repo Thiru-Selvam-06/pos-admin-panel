@@ -76,7 +76,6 @@ import {
   type Business,
   type BusinessControlsResponse,
   type BusinessDiagnosticsResponse,
-  type BusinessErrorLog,
   type ChangeSubscriptionPlanPayload,
   type ClientAppPolicy,
   type CreateAccountPayload,
@@ -1136,22 +1135,22 @@ export function useClearAdminNotifications() {
 
 
 export function useBusinessErrors(
-  params?: { businessId?: string; severity?: string; resolved?: string; limit?: number },
+  params?: import('../types/api').BusinessErrorQuery,
   enabled = true,
-): ApiCallState<{ errors: BusinessErrorLog[] }> {
+): ApiCallState<import('../types/api').BusinessErrorPage> {
   return useApiCall(
     () => listBusinessErrors(params),
     enabled,
-    [params?.businessId, params?.severity, params?.resolved, params?.limit],
+    [params?.businessId, params?.severity, params?.resolved, params?.limit, params?.cursor],
   );
 }
 
 export function useResolveBusinessError() {
   const [loading, setLoading] = useState(false);
-  const mutate = useCallback(async (id: string, resolved = true) => {
+  const mutate = useCallback(async (id: string, resolved = true, note?: string) => {
     setLoading(true);
     try {
-      return await resolveBusinessError(id, resolved);
+      return await resolveBusinessError(id, resolved, note);
     } finally {
       setLoading(false);
     }

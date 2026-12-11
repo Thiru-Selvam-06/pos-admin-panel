@@ -93,6 +93,7 @@ export function Businesses(): React.JSX.Element {
         { value: 'ACTIVE', label: 'ACTIVE' },
         { value: 'SUSPENDED', label: 'SUSPENDED' },
         { value: 'ARCHIVED', label: 'ARCHIVED' },
+        { value: 'TRASH', label: 'Trash' },
       ],
     },
   ];
@@ -300,7 +301,7 @@ export function Businesses(): React.JSX.Element {
       key: 'status',
       label: 'STATUS',
       sortable: true,
-      render: (biz) => <Badge value={biz.status} />,
+      render: (biz) => <Badge value={biz.trash ? 'In Trash' : biz.status} />,
     },
     {
       key: 'connection',

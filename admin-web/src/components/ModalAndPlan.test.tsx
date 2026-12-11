@@ -456,6 +456,27 @@ describe('Admin action buttons and visible modals', () => {
     expect(screen.getByText('Feature Access & Limit Overrides')).toBeInTheDocument();
   });
 
+  it.each([
+    ['INFO', '', false],
+    ['WARNING', '', false],
+    ['URGENT', '', true],
+    ['INFO', 'https://example.com/banner.png', true],
+    ['WARNING', 'https://example.com/banner.png', true],
+  ] as const)('publishes %s with image "%s" and the selected duration', async (priority, image, popup) => {
+    const api = await import('../lib/api-client');
+    renderWithProviders(<BroadcastNotifications />);
+    fireEvent.change(screen.getByPlaceholderText(/Scheduled Maintenance/), { target: { value: 'Store update' } });
+    fireEvent.change(screen.getByPlaceholderText(/full popup announcement/), { target: { value: 'New opening hours' } });
+    fireEvent.change(screen.getByLabelText('Priority'), { target: { value: priority } });
+    fireEvent.change(screen.getByLabelText('Notification type'), { target: { value: 'REMINDER' } });
+    fireEvent.change(screen.getByLabelText('Notification image (optional URL or upload)'), { target: { value: image } });
+    fireEvent.change(screen.getByLabelText('Display duration on device (seconds)'), { target: { value: '17' } });
+    fireEvent.click(screen.getByRole('button', { name: /send notification now/i }));
+    expect(api.createBroadcast).toHaveBeenLastCalledWith(expect.objectContaining({
+      priority, kind: 'REMINDER', displaySeconds: 17, imageUrl: image || undefined, showAsPopup: popup,
+    }));
+  });
+
   it('supports notification image input and full popup viewer in BroadcastNotifications', async () => {
     const api = await import('../lib/api-client');
     vi.mocked(api.listBroadcasts).mockResolvedValueOnce({
@@ -791,6 +812,7 @@ describe('Admin action buttons and visible modals', () => {
       id: 'biz_sec_1',
       name: 'Security Mart',
       ownerEmail: 'owner@securitymart.com',
+      previousOwner: { uid: 'previous_owner', email: 'previous@securitymart.com', transferredAt: '2026-12-07T07:00:00.000Z' },
       status: 'ACTIVE',
       createdAt: '2026-12-01T00:00:00.000Z',
       updatedAt: '2026-12-01T00:00:00.000Z',
@@ -818,11 +840,25 @@ describe('Admin action buttons and visible modals', () => {
       devices: [
         {
           deviceId: 'android-pixel7-01',
+          model: 'Pixel 7',
+          endpointActivity: { entitlements: '2026-12-07T08:30:00.000Z' },
           uid: 'uid_cashier_1',
           email: 'cashier@securitymart.com',
           appVersion: '1.4.0',
           status: 'ACTIVE',
           lastSyncAt: '2026-12-07T08:30:00.000Z',
+          support: {
+            command: {
+              id: 'command-test', action: 'CHECK_CONNECTION', status: 'PENDING',
+              requestedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 900_000).toISOString(),
+            },
+            diagnostic: {
+              referenceId: 'support-case-719', occurredAt: '2026-12-07T08:00:00.000Z',
+              receivedAt: '2026-12-07T08:00:00.000Z',
+              checks: [{ id: 'ticket', status: 'FAILED', httpStatus: 403, detail: 'Device access denied' },
+                { id: 'push', status: 'SKIPPED', detail: 'Permission unavailable' }],
+            },
+          },
         },
       ],
       forceReauthAt: '2026-12-07T07:00:00.000Z',
@@ -838,15 +874,24 @@ describe('Admin action buttons and visible modals', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByText('Registered POS Devices & Team Access')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Connected devices' })).toBeInTheDocument();
     expect(await screen.findByText('Backend, Cloud & Operations Connection')).toBeInTheDocument();
     expect(screen.getByTestId('broken-connections-box')).toHaveTextContent('POS login account is DISABLED');
     expect(screen.getByTestId('missing-items-box')).toHaveTextContent('No /client/ack handshake');
-    expect(await screen.findByText('android-pixel7-01')).toBeInTheDocument();
+    expect(await screen.findByText('Pixel 7')).toBeInTheDocument();
+    expect(screen.queryByText('android-pixel7-01')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'View details' }));
+    expect(screen.getByText('GET /client/entitlements')).toBeVisible();
+    fireEvent.click(screen.getByText('Diagnostics and support actions'));
+    expect(screen.getByText(/Pending device confirmation/)).toBeVisible();
+    expect(screen.getByText('support-case-719')).toBeVisible();
+    expect(screen.getByText('Device access denied')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Run diagnostics' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Re-enable account' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reset password' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Archive business' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Remove & Terminate/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Move to Trash/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restore previous owner' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Revoke device' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Revoke access' })).toBeInTheDocument();
 
@@ -887,8 +932,13 @@ describe('Admin action buttons and visible modals', () => {
     expect(await screen.findByTestId('saved-overrides-banner')).toHaveTextContent(
       'Saved custom overrides are active for this business',
     );
-    expect(await screen.findByText('ALLOWED (EXTENDED)')).toBeInTheDocument();
-    expect(await screen.findByText('Saved in backend ✓')).toBeInTheDocument();
+    const reportAccess = await screen.findByRole('switch', { name: /^Reports$/ });
+    expect(reportAccess).toBeChecked();
+    const finance = screen.getByRole('switch', { name: 'Finance & Accounting' });
+    expect(finance).toBeChecked();
+    fireEvent.click(finance);
+    expect(finance).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Sales & Customers' })).toBeChecked();
 
     vi.mocked(api.listSubscriptions).mockResolvedValueOnce({
       items: [

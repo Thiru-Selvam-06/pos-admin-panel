@@ -9,6 +9,8 @@ import { db } from './lib/firebase-admin';
 import { computeStatus } from './lib/subscription-service';
 import { getCachedStats, setCachedStats } from './lib/stats-cache';
 import { getPublicTicketJwks } from './lib/ticket-service';
+import { dispatchDuePushJobs, dispatchPushJob, PUSH_JOBS } from './lib/broadcast-push-service';
+import usersRouter from './routes/users';
 import businessesRouter from './routes/businesses';
 import accountsRouter from './routes/accounts';
 import clientRouter from './routes/client';
@@ -198,6 +200,7 @@ app.use('/client', authenticatePosUser, rateLimit({ keyPrefix: 'client', maxRequ
 
 // Mount admin routers (all require admin authentication + per-group rate limiting)
 app.use('/businesses', authenticate, rateLimit({ keyPrefix: 'businesses', maxRequests: 60 }), businessesRouter);
+app.use('/users', authenticate, rateLimit({ keyPrefix: 'users', maxRequests: 30 }), usersRouter);
 app.use('/businesses', authenticate, rateLimit({ keyPrefix: 'accounts', maxRequests: 30 }), accountsRouter);
 app.use('/subscriptions', authenticate, rateLimit({ keyPrefix: 'subscriptions', maxRequests: 60 }), subscriptionsRouter);
 app.use('/subscriptions', authenticate, rateLimit({ keyPrefix: 'phone-search', maxRequests: 30 }), phoneSearchRouter);
@@ -226,6 +229,11 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
 
 const phoneHashSecret = defineSecret('PHONE_HASH_SECRET');
 const ticketEs256PrivateKey = defineSecret('TICKET_ES256_PRIVATE_KEY');
+
+export const sendPublishedPosBroadcast = functions.region('asia-south1').firestore
+  .document(PUSH_JOBS + '/{id}').onCreate((_snapshot, context) => dispatchPushJob(context.params.id));
+export const sendScheduledPosBroadcasts = functions.region('asia-south1').pubsub
+  .schedule('every 1 minutes').onRun(dispatchDuePushJobs);
 
 export const api = functions
   .runWith({

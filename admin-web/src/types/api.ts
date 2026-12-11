@@ -24,11 +24,13 @@ export interface BusinessAccessOverrides {
     userLimit?: number;
   };
   note?: string;
+  expiresAt?: string;
   updatedAt?: string;
   updatedBy?: string;
 }
 
 export interface UpdateBusinessAccessPayload {
+  expiresAt?: string;
   capabilities?: Record<string, boolean>;
   limits?: {
     businessLimit?: number;
@@ -56,11 +58,14 @@ export interface Business {
     deviceId: string;
     appVersion: string;
     acknowledgedPlanId?: string | null;
+    acknowledgedPolicyVersion?: string | null;
     acknowledgedPlanVersion?: number | null;
     acknowledgedState?: string | null;
     acknowledgedBusinessStatus?: string | null;
   };
   status: BusinessStatus;
+  trash?: { movedAt: string; purgeAfter: string; previousStatus: BusinessStatus; purgingAt?: string };
+  previousOwner?: { uid: string; email?: string; transferredAt: string };
   createdAt: string;
   updatedAt: string;
   createdBy: string;
@@ -331,15 +336,21 @@ export type BroadcastSendMode = 'IMMEDIATE' | 'SCHEDULED';
 export type BroadcastStatus = 'SENT' | 'SCHEDULED' | 'CANCELLED';
 
 export interface BroadcastNotification {
+  kind?: 'REMINDER' | 'ALERT';
   id: string;
   title: string;
   message: string;
   imageUrl?: string | null;
   priority: BroadcastPriority;
   targetAudience: BroadcastAudience;
+  targetBusinessId?: string;
+  targetBusinessName?: string;
+  targetDeviceId?: string;
+  targetDeviceName?: string;
   sendMode: BroadcastSendMode;
   scheduledFor: string;
   expiresAt?: string;
+  displaySeconds?: number;
   showAsPopup: boolean;
   status: BroadcastStatus;
   createdAt: string;
@@ -348,14 +359,18 @@ export interface BroadcastNotification {
 }
 
 export interface CreateBroadcastPayload {
+  kind?: 'REMINDER' | 'ALERT';
   title: string;
   message: string;
   imageUrl?: string;
   priority: BroadcastPriority;
   targetAudience: BroadcastAudience;
+  targetBusinessId?: string;
+  targetDeviceId?: string;
   sendMode: BroadcastSendMode;
   scheduledFor?: string;
   expiresAt?: string;
+  displaySeconds?: number;
   showAsPopup?: boolean;
 }
 
@@ -376,6 +391,12 @@ export interface BusinessErrorLog {
   businessName?: string;
   deviceId?: string;
   appVersion?: string;
+  model?: string;
+  androidVersion?: string;
+  appVersionCode?: number;
+  occurredAt?: string;
+  firstSeenAt?: string;
+  occurrences?: number;
   uid?: string;
   userEmail?: string;
   severity: 'WARN' | 'ERROR' | 'FATAL';
@@ -387,13 +408,28 @@ export interface BusinessErrorLog {
   resolved: boolean;
   resolvedBy?: string;
   resolvedAt?: string;
+  resolutionNote?: string;
   createdAt: string;
+}
+
+export interface BusinessErrorQuery {
+  businessId?: string;
+  severity?: string;
+  resolved?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+export interface BusinessErrorPage {
+  errors: BusinessErrorLog[];
+  cursor?: string;
 }
 
 export interface BusinessMember {
   uid: string;
   email: string;
   displayName?: string;
+  phone?: string;
   role: string;
   status: 'ACTIVE' | 'REVOKED' | string;
   joinedAt?: string;
@@ -401,6 +437,17 @@ export interface BusinessMember {
 }
 
 export interface BusinessDevice {
+  model?: string;
+  androidVersion?: string;
+  manufacturer?: string;
+  androidSdkInt?: number;
+  appVersionCode?: number;
+  support?: DeviceSupportState;
+  lastSeenAt?: string;
+  endpointActivity?: Record<string, string>;
+  assignedName?: string;
+  assignedPhone?: string;
+  acknowledgedPolicyVersion?: string;
   deviceId: string;
   uid: string;
   email: string;
@@ -412,10 +459,34 @@ export interface BusinessDevice {
   updatedAt?: string;
 }
 
+export type DeviceSupportAction = 'CHECK_CONNECTION' | 'REFRESH_ACCESS' | 'REGISTER_PUSH';
+
+export interface DeviceDiagnosticReport {
+  referenceId: string;
+  occurredAt: string;
+  receivedAt: string;
+  checks: { id: string; status: 'PASSED' | 'FAILED' | 'SKIPPED'; detail?: string; httpStatus?: number }[];
+}
+
+export interface DeviceSupportState {
+  command?: {
+    id: string;
+    action: DeviceSupportAction;
+    status: 'PENDING' | 'APPLIED' | 'FAILED';
+    requestedAt: string;
+    expiresAt: string;
+    completedAt?: string;
+    detail?: string;
+  };
+  diagnostic?: DeviceDiagnosticReport;
+  recentDiagnostics?: DeviceDiagnosticReport[];
+}
+
 export interface BusinessControlsResponse {
   members: BusinessMember[];
   devices: BusinessDevice[];
   forceReauthAt?: string | null;
+  reportPolicyVersion?: string;
 }
 
 export interface ClientAppPolicy {

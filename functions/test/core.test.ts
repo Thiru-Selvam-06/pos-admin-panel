@@ -4,14 +4,55 @@ import { buildUnassignedTrialSubscription, computeStatus } from '../src/lib/subs
 import { buildAuditLogEntry } from '../src/lib/audit-service';
 import { requireCapability, requireSuperAdmin } from '../src/middleware/auth';
 import { authenticatePosUser } from '../src/middleware/pos-user-auth';
-import { isDefaultSuperAdminDoc } from '../src/lib/admin-service';
+import { DEFAULT_SUPER_ADMIN_EMAIL, isDefaultSuperAdminDoc } from '../src/lib/admin-service';
+import { resolveReports } from '../src/lib/report-policy';
 import { getPublicTicketJwks } from '../src/lib/ticket-service';
 import * as crypto from 'crypto';
 import { rateLimit, resetRateLimiterForTests } from '../src/middleware/rate-limit';
 import { compareSemver, sanitizeInputs, securityHeaders } from '../src/middleware/sanitize';
 import { evaluateBusinessDiagnostics } from '../src/lib/business-diagnostics';
+import { activeAccessOverrides } from '../src/lib/access-overrides';
+import { canPurgeBusiness } from '../src/lib/business-service';
+import { matchesBroadcastTarget } from '../src/lib/broadcast-target';
+import { deviceMetadata, parseDiagnostic } from '../src/lib/device-support';
 
 describe('Functions Core Security & Logic', () => {
+  describe('admin recovery and device support', () => {
+    const now = new Date('2026-12-11T10:00:00.000Z');
+    it('keeps an exception active until its exact expiry and blocks purge before its recovery deadline', () => {
+      const exception = { limits: { deviceLimit: 7 }, expiresAt: now.toISOString() };
+      expect(activeAccessOverrides(exception, now.getTime() - 1)).to.equal(exception);
+      expect(activeAccessOverrides(exception, now.getTime())).to.equal(undefined);
+      const trash = { movedAt: '2026-11-11T10:00:00.000Z', purgeAfter: now.toISOString(), previousStatus: 'ACTIVE' as const };
+      expect(canPurgeBusiness(undefined, now.getTime())).to.equal(false);
+      expect(canPurgeBusiness(trash, now.getTime() - 1)).to.equal(false);
+      expect(canPurgeBusiness(trash, now.getTime())).to.equal(true);
+    });
+
+    it('keeps device-scoped broadcasts within the selected business, device and user', () => {
+      const target = { targetBusinessId: 'business', targetDeviceId: 'device', targetUid: 'operator' };
+      const recipient = { businessId: 'business', deviceId: 'device', uid: 'operator' };
+      expect(matchesBroadcastTarget(target, recipient)).to.equal(true);
+      expect(matchesBroadcastTarget(target, { ...recipient, businessId: 'other' })).to.equal(false);
+      expect(matchesBroadcastTarget(target, { ...recipient, deviceId: undefined })).to.equal(false);
+      expect(matchesBroadcastTarget(target, { ...recipient, uid: 'other' })).to.equal(false);
+    });
+
+    it('keeps diagnostic failure and skipped results distinct and validates device metadata', () => {
+      const diagnostic = {
+        referenceId: 'support-ref-1', occurredAt: now.toISOString(),
+        checks: [{ id: 'entitlements', status: 'FAILED', httpStatus: 403, detail: 'Workspace access denied' },
+          { id: 'push', status: 'SKIPPED', detail: 'Permission unavailable' }],
+      };
+      expect(parseDiagnostic(diagnostic, now).checks).to.deep.include(diagnostic.checks[0]);
+      expect(parseDiagnostic(diagnostic, now).checks[1].status).to.equal('SKIPPED');
+      expect(() => parseDiagnostic({ ...diagnostic, checks: [diagnostic.checks[0], diagnostic.checks[0]] }, now))
+        .to.throw('Invalid diagnostic check');
+      expect(deviceMetadata({ model: ' Test phone ', appVersionCode: '15', androidSdkInt: -2 }))
+        .to.include({ model: 'Test phone', appVersionCode: 15, androidSdkInt: undefined });
+    });
+  });
+
   describe('phone-hash', () => {
     it('validates E.164 numbers properly', () => {
       expect(isValidE164('+918072167070')).to.equal(true);
@@ -198,9 +239,26 @@ describe('Functions Core Security & Logic', () => {
 
   describe('default super admin protection', () => {
     it('identifies default super admin by flag or configured email', () => {
-      expect(isDefaultSuperAdminDoc({ email: 'AidHuntInformatics@gmail.com' })).to.equal(true);
+      if (DEFAULT_SUPER_ADMIN_EMAIL) {
+        expect(isDefaultSuperAdminDoc({ email: DEFAULT_SUPER_ADMIN_EMAIL.toUpperCase() })).to.equal(true);
+      }
       expect(isDefaultSuperAdminDoc({ email: 'other@example.com', isDefaultSuperAdmin: true })).to.equal(true);
       expect(isDefaultSuperAdminDoc({ email: 'secondary@example.com', isDefaultSuperAdmin: false })).to.equal(false);
+    });
+  });
+
+  describe('report access policy', () => {
+    it('keeps business overrides local and applies parent restrictions to all tax components', () => {
+      const tax = 'pos.reports.finance_accounting.tax_summary';
+      const plan = { 'pos.reports': true, [tax + '.gstr_3b']: false };
+      const restricted = resolveReports(plan, { [tax]: false, [tax + '.gstr_1']: true });
+      expect(restricted[tax + '.gstr_1'].allowed).to.equal(false);
+      expect(restricted[tax + '.export'].allowed).to.equal(false);
+      expect(restricted['pos.reports.sales_customers.sales_report'].allowed).to.equal(true);
+      const unchanged = resolveReports(plan);
+      expect(unchanged[tax + '.gstr_1'].allowed).to.equal(true);
+      expect(unchanged[tax + '.gstr_3b'].allowed).to.equal(false);
+      expect(resolveReports(plan, { 'pos.reports': false })[tax].allowed).to.equal(false);
     });
   });
 
@@ -242,6 +300,11 @@ describe('Functions Core Security & Logic', () => {
       expect(sub.planId).to.equal('FREE');
       expect(sub.isUnassignedTrial).to.equal(true);
       expect(sub.planName).to.include('Trial');
+    });
+
+    it('expires the unassigned trial seven days after business creation', () => {
+      const start = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
+      expect(buildUnassignedTrialSubscription('old_trial', { createdAt: start }).status).to.equal('FROZEN');
     });
   });
 

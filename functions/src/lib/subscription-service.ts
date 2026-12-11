@@ -128,13 +128,13 @@ export function computeStatus(sub: SubscriptionDoc): SubscriptionStatus {
   }
 
   // If trial period is active
-  if (trialEndsAt && now < trialEndsAt) {
-    return 'TRIAL';
+  // If subscription has expired
+  if (now >= expiresAt) {
+    return 'FROZEN';
   }
 
-  // If subscription has expired
-  if (now > expiresAt) {
-    return 'FROZEN';
+  if (trialEndsAt && now < trialEndsAt) {
+    return 'TRIAL';
   }
 
   // Standard 3-day EXPIRING window for normal plans; proportional last 25% window for short custom test schedules (< 6 days total)

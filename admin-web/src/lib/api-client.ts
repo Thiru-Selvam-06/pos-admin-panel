@@ -22,6 +22,8 @@ import type {
   BusinessDevice,
   BusinessDiagnosticsResponse,
   BusinessErrorLog,
+  BusinessErrorPage,
+  BusinessErrorQuery,
   BusinessMember,
   ChangeSubscriptionPlanPayload,
   ClientAppPolicy,
@@ -464,17 +466,12 @@ export function deleteBroadcast(id: string): Promise<void> {
   return functionsApiClient.deleteBroadcast(id);
 }
 
-export function listBusinessErrors(params?: {
-  businessId?: string;
-  severity?: string;
-  resolved?: string;
-  limit?: number;
-}): Promise<{ errors: BusinessErrorLog[] }> {
+export function listBusinessErrors(params?: BusinessErrorQuery): Promise<BusinessErrorPage> {
   return functionsApiClient.listBusinessErrors(params);
 }
 
-export function resolveBusinessError(id: string, resolved = true): Promise<BusinessErrorLog> {
-  return functionsApiClient.resolveBusinessError(id, resolved);
+export function resolveBusinessError(id: string, resolved = true, note?: string): Promise<BusinessErrorLog> {
+  return functionsApiClient.resolveBusinessError(id, resolved, note);
 }
 
 export function deleteBusinessError(id: string): Promise<void> {

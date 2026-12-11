@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Store,
   Sun,
+  UsersRound,
 } from 'lucide-react';
 import type { PageId } from '../lib/types';
 import { KeyboardShortcutsHelp, useGlobalShortcuts } from './KeyboardShortcutsHelp';
@@ -25,6 +26,7 @@ import { useAuth } from '../auth/AuthProvider';
 
 const NAV: { id: PageId; label: string; icon: ReactNode }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard size={17} strokeWidth={1.85} /> },
+  { id: 'users', label: 'Users', icon: <UsersRound size={17} strokeWidth={1.85} /> },
   { id: 'businesses', label: 'Businesses', icon: <Store size={17} strokeWidth={1.85} /> },
   { id: 'subscriptions', label: 'Subscriptions', icon: <CreditCard size={17} strokeWidth={1.85} /> },
   { id: 'phone-search', label: 'Phone Search', icon: <Search size={17} strokeWidth={1.85} /> },

@@ -1,3 +1,5 @@
+import { reportLabels, resolveReports } from './report-policy';
+import { activeAccessOverrides } from './access-overrides';
 import * as crypto from 'crypto';
 import * as functions from 'firebase-functions';
 import { OfflineTicketPayload, OfflineTicketResponse, PlanDoc } from '../types';
@@ -186,7 +188,9 @@ export async function buildSignedTicketForBusiness(
   }
 
   const subExpiryMs = subExpiryIso ? new Date(subExpiryIso).getTime() : NaN;
-  const maxAllowedMs = nowMs + MAX_OFFLINE_MS;
+  const overrides = activeAccessOverrides(bizData?.accessOverrides, nowMs);
+  const overrideExpiry = overrides?.expiresAt ? Date.parse(overrides.expiresAt) : Infinity;
+  const maxAllowedMs = Math.min(nowMs + MAX_OFFLINE_MS, overrideExpiry);
   const validUntilMs =
     isBusinessBlocked || state === 'FROZEN'
       ? nowMs
@@ -195,7 +199,6 @@ export async function buildSignedTicketForBusiness(
         : maxAllowedMs;
 
   // Apply per-business admin access overrides (extend or restrict features/limits)
-  const overrides = bizData?.accessOverrides;
   if (overrides && !isBusinessBlocked && state !== 'FROZEN') {
     if (overrides.capabilities && typeof overrides.capabilities === 'object') {
       capabilities = {
@@ -211,9 +214,21 @@ export async function buildSignedTicketForBusiness(
     }
   }
 
+  // Resolve descendants after merging settings for this business only.
+  const requiresReportPolicy = Object.keys(capabilities).some(key => Object.prototype.hasOwnProperty.call(reportLabels, key));
+  capabilities = { ...capabilities };
+  const resolved = resolveReports(capabilities);
+  for (const [key, setting] of Object.entries(resolved)) {
+    capabilities[key] = !isBusinessBlocked && state !== 'FROZEN' && setting.allowed;
+  }
+  const policyVersion = crypto.createHash('sha256').update(JSON.stringify(Object.keys(reportLabels).map(k => capabilities[k]))).digest('hex').slice(0, 16);
+  capabilities[`reportPolicy.v1.${policyVersion}`] = true;
+
   const { kid } = getTicketSigningConfig();
   const owner = options?.uid && (bizData?.ownerUserId === options.uid || bizData?.ownerUid === options.uid);
-  if (owner && !isBusinessBlocked && state !== 'FROZEN') capabilities = {...capabilities, 'pos.*':true};
+  if (owner && !isBusinessBlocked && state !== 'FROZEN' && capabilities['pos.*'] !== false) {
+    capabilities['pos.*'] = true;
+  }
   const issuedAt = new Date(nowMs).toISOString();
   const validUntil = new Date(validUntilMs).toISOString();
   const mustSyncBefore = validUntil;
@@ -263,6 +278,8 @@ export async function buildSignedTicketForBusiness(
 
   return {
     ticket,
+    policyVersion,
+    requiresReportPolicy,
     expiresAt: validUntil,
     mustSyncBefore,
     businessId: trimmedId,

@@ -1,8 +1,12 @@
+import '../components/pos-controls.css';
 import { useState, type ChangeEvent, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   useAdminNotifications,
   useBroadcasts,
+  useBusiness,
+  useBusinessControls,
+  useBusinesses,
   useClearAdminNotifications,
   useCreateBroadcast,
   useDeleteAdminNotification,
@@ -17,7 +21,7 @@ import type {
   BroadcastPriority,
   BroadcastSendMode,
 } from '../types/api';
-import { formatDate } from '../lib/format';
+import { formatBusinessName, formatDate } from '../lib/format';
 import { reportingTimeZone } from '../lib/firebase';
 import { Badge, EmptyState, ErrorState, LoadingRows, Modal, Notice, Panel } from '../components/ui';
 import { CapabilityGate } from '../components/CapabilityGate';
@@ -75,11 +79,26 @@ export function BroadcastNotifications(): React.JSX.Element {
   const [message, setMessage] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [priority, setPriority] = useState<BroadcastPriority>('INFO');
+  const [kind, setKind] = useState<'REMINDER' | 'ALERT'>('ALERT');
   const [targetAudience, setTargetAudience] = useState<BroadcastAudience>('ALL');
+  const [query] = useSearchParams();
+  const [targetBusinessId, setTargetBusinessId] = useState(query.get('businessId') || '');
+  const [targetDeviceId, setTargetDeviceId] = useState(query.get('deviceId') || '');
+  const [deliveryScope, setDeliveryScope] = useState<'ALL' | 'BUSINESS' | 'DEVICE'>(() =>
+    targetBusinessId ? (targetDeviceId ? 'DEVICE' : 'BUSINESS') : 'ALL');
+  const availableBusinesses = useBusinesses({ status: 'ACTIVE', limit: 100 });
+  const selectedBusiness = useBusiness(deliveryScope === 'ALL' ? undefined : targetBusinessId || undefined);
+  const selectedDevices = useBusinessControls(deliveryScope === 'DEVICE' ? targetBusinessId : undefined);
+  const activeDevices = selectedDevices.data?.devices.filter(device => device.status === 'ACTIVE') || [];
+  const selectedDevice = activeDevices.find(device => device.deviceId === targetDeviceId);
+  const businesses = availableBusinesses.data?.items || [];
+  const businessChoices = selectedBusiness.data && !businesses.some(item => item.id === selectedBusiness.data?.id)
+    ? [...businesses, selectedBusiness.data] : businesses;
   const [sendMode, setSendMode] = useState<BroadcastSendMode>('IMMEDIATE');
   const [scheduledFor, setScheduledFor] = useState('');
   const [expiresAt, setExpiresAt] = useState('');
-  const [showAsPopup, setShowAsPopup] = useState(true);
+  const [displaySeconds, setDisplaySeconds] = useState('10');
+  const showAsPopup = Boolean(imageUrl.trim()) || priority === 'URGENT';
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deletingAlertId, setDeletingAlertId] = useState<string | null>(null);
   const confirmAction = useConfirm();
@@ -175,17 +194,21 @@ export function BroadcastNotifications(): React.JSX.Element {
   const openDraftPreview = () => {
     setViewing({
       id: 'preview',
-      title: title.trim() || 'Sample Popup Notification',
-      message: message.trim() || 'Your full notification message will appear here in the popup viewer for users.',
+      title: title.trim() || 'Your notification title',
+      message: message.trim() || 'Your message appears here.',
       imageUrl: imageUrl.trim() || null,
       priority,
+      kind,
       targetAudience,
+      targetBusinessName: deliveryScope !== 'ALL' && selectedBusiness.data ? formatBusinessName(selectedBusiness.data) : undefined,
+      targetDeviceName: deliveryScope === 'DEVICE' && selectedDevice ? selectedDevice.model || 'Android device' : undefined,
       sendMode,
       scheduledFor:
         sendMode === 'SCHEDULED' && scheduledFor
           ? new Date(scheduledFor).toISOString()
           : new Date().toISOString(),
       expiresAt: expiresAt ? new Date(expiresAt).toISOString() : undefined,
+      displaySeconds: Number(displaySeconds),
       showAsPopup,
       status: sendMode === 'SCHEDULED' ? 'SCHEDULED' : 'SENT',
       createdAt: new Date().toISOString(),
@@ -198,6 +221,11 @@ export function BroadcastNotifications(): React.JSX.Element {
     e.preventDefault();
     if (!title.trim() || !message.trim()) {
       toast.warning('Title and message are required.');
+      return;
+    }
+    if (deliveryScope !== 'ALL' && (!targetBusinessId || selectedBusiness.data?.id !== targetBusinessId ||
+        selectedBusiness.data.status !== 'ACTIVE' || (deliveryScope === 'DEVICE' && !selectedDevice))) {
+      toast.warning('Choose an active business and device for the selected audience.');
       return;
     }
     if (sendMode === 'SCHEDULED' && !scheduledFor) {
@@ -217,27 +245,32 @@ export function BroadcastNotifications(): React.JSX.Element {
         message: message.trim(),
         imageUrl: imageUrl.trim() || undefined,
         priority,
+        kind,
         targetAudience,
+        ...(deliveryScope !== 'ALL' && { targetBusinessId }),
+        ...(deliveryScope === 'DEVICE' && { targetDeviceId }),
         sendMode,
         scheduledFor: scheduledIso,
         expiresAt: expiresIso,
+        displaySeconds: Number(displaySeconds),
         showAsPopup,
       });
 
       toast.success(
         sendMode === 'IMMEDIATE'
-          ? 'Broadcast notification sent to users.'
+          ? 'Broadcast published for matching POS users.'
           : 'Broadcast notification scheduled.',
       );
       setTitle('');
       setMessage('');
       setImageUrl('');
       setPriority('INFO');
+      setKind('ALERT');
       setTargetAudience('ALL');
       setSendMode('IMMEDIATE');
       setScheduledFor('');
       setExpiresAt('');
-      setShowAsPopup(true);
+      setDisplaySeconds('10');
       broadcastsQuery.reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to publish notification');
@@ -275,7 +308,7 @@ export function BroadcastNotifications(): React.JSX.Element {
           <div className="eyebrow">USER ANNOUNCEMENTS</div>
           <h1>Notifications</h1>
           <p>
-            Send immediate or scheduled popup announcements (with optional images) to POS app users across all, trial, or paid businesses.
+            Send immediate or scheduled announcements (with optional images) to POS app users across all, trial, or paid businesses.
           </p>
         </div>
         <div className="heading-actions">
@@ -291,12 +324,12 @@ export function BroadcastNotifications(): React.JSX.Element {
 
       <div style={{ marginBottom: 'var(--space-5)' }}>
         <Notice>
-          <strong>How user popups work:</strong> Immediate notifications become active right away for matching POS users. Scheduled notifications become active once the scheduled date &amp; time is reached, and open as a full popup with your message and optional image until dismissed or expired.
+          Text reminders and alerts use Android notifications. Urgent messages and any message with an image open as expanded cards, centered while MarkOS is active.
         </Notice>
       </div>
 
       <div className="dashboard-grid">
-        <Panel title="Send Notification" subtitle="Compose a user-wide announcement, popup, or image banner">
+        <Panel title="Send Notification" subtitle="Choose the audience, priority, and display duration">
           <CapabilityGate
             capability="biz.edit"
             fallback={
@@ -385,11 +418,39 @@ export function BroadcastNotifications(): React.JSX.Element {
                     />
                   </div>
                 ) : (
-                  <small className="muted">Paste any public image URL or upload an image file (up to ~450 KB) to send as part of the popup notification.</small>
+                  <small className="muted">Paste a public HTTPS image URL or upload an image file (up to ~450 KB) to send as part of the popup notification.</small>
                 )}
               </div>
 
               <div className="form-grid">
+                <div className="form-field">
+                  <label htmlFor="broadcast-scope">Send to</label>
+                  <select id="broadcast-scope" value={deliveryScope}
+                    onChange={event => setDeliveryScope(event.target.value as typeof deliveryScope)}>
+                    <option value="ALL">All businesses</option>
+                    <option value="BUSINESS">One business</option>
+                    <option value="DEVICE">One device</option>
+                  </select>
+                </div>
+                {deliveryScope !== 'ALL' && <div className="form-field">
+                  <label htmlFor="broadcast-business">Business</label>
+                  <select id="broadcast-business" value={targetBusinessId} onChange={event => {
+                    setTargetBusinessId(event.target.value);
+                    setTargetDeviceId('');
+                  }}>
+                    <option value="">Select a business</option>
+                    {businessChoices.map(business => <option key={business.id} value={business.id}>{formatBusinessName(business)}</option>)}
+                  </select>
+                </div>}
+                {deliveryScope === 'DEVICE' && <div className="form-field">
+                  <label htmlFor="broadcast-device">Device</label>
+                  <select id="broadcast-device" value={targetDeviceId} onChange={event => setTargetDeviceId(event.target.value)}>
+                    <option value="">Select a device</option>
+                    {activeDevices.map(device => <option key={device.deviceId} value={device.deviceId}>
+                      {device.model || 'Android device'} · {device.assignedName || device.email || device.deviceId.slice(-6)}
+                    </option>)}
+                  </select>
+                </div>}
                 <div className="form-field">
                   <label htmlFor="broadcast-audience">Target audience</label>
                   <select
@@ -403,6 +464,14 @@ export function BroadcastNotifications(): React.JSX.Element {
                   </select>
                 </div>
 
+                <div className="form-field">
+                  <label htmlFor="broadcast-kind">Notification type</label>
+                  <select id="broadcast-kind" value={kind} onChange={event =>
+                    setKind(event.target.value === 'REMINDER' ? 'REMINDER' : 'ALERT')}>
+                    <option value="ALERT">Alert</option>
+                    <option value="REMINDER">Reminder</option>
+                  </select>
+                </div>
                 <div className="form-field">
                   <label htmlFor="broadcast-priority">Priority</label>
                   <select
@@ -443,7 +512,7 @@ export function BroadcastNotifications(): React.JSX.Element {
                   </div>
                 ) : (
                   <div className="form-field">
-                    <label htmlFor="broadcast-expires-at">Auto-expire after (optional)</label>
+                    <label htmlFor="broadcast-expires-at">Stop delivering at (optional)</label>
                     <input
                       id="broadcast-expires-at"
                       type="datetime-local"
@@ -456,7 +525,7 @@ export function BroadcastNotifications(): React.JSX.Element {
 
               {sendMode === 'SCHEDULED' ? (
                 <div className="form-field">
-                  <label htmlFor="broadcast-expires-at-scheduled">Auto-expire after (optional)</label>
+                  <label htmlFor="broadcast-expires-at-scheduled">Stop delivering at (optional)</label>
                   <input
                     id="broadcast-expires-at-scheduled"
                     type="datetime-local"
@@ -466,14 +535,12 @@ export function BroadcastNotifications(): React.JSX.Element {
                 </div>
               ) : null}
 
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: 'var(--font-size-sm)' }}>
-                <input
-                  type="checkbox"
-                  checked={showAsPopup}
-                  onChange={(e) => setShowAsPopup(e.target.checked)}
-                />
-                <span>Show as full popup dialog to every matching app user</span>
-              </label>
+              <div className="form-field">
+                <label htmlFor="broadcast-duration">Display duration on device (seconds)</label>
+                <input id="broadcast-duration" type="number" min={1} max={300} step={1} required
+                  value={displaySeconds} onChange={(e) => setDisplaySeconds(e.target.value)} />
+                <small>{showAsPopup ? 'Expanded push card · Centered in MarkOS' : 'Standard Android push · Timer applies to the in-app fallback'}</small>
+              </div>
 
               <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
                 <button
@@ -481,7 +548,7 @@ export function BroadcastNotifications(): React.JSX.Element {
                   className="button button-secondary"
                   onClick={openDraftPreview}
                 >
-                  Preview full popup
+                  Preview notification
                 </button>
                 <button
                   type="submit"
@@ -501,7 +568,7 @@ export function BroadcastNotifications(): React.JSX.Element {
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
           <Panel
-            title="Sent & Scheduled Broadcasts"
+            title="Published & Scheduled Broadcasts"
             subtitle={`${items.length} announcement(s) — click Full view to open the full popup viewer`}
           >
             {broadcastsQuery.loading ? (
@@ -567,14 +634,15 @@ export function BroadcastNotifications(): React.JSX.Element {
                             {item.message}
                           </p>
                           <small className="muted">
-                            {item.priority} {item.showAsPopup ? '· Popup' : '· Banner'} · by {item.createdByEmail}
+                            {item.priority} · {item.displaySeconds ?? 10}s {item.imageUrl || item.priority === 'URGENT' || item.showAsPopup ? '· Popup' : '· Banner'} · by {item.createdByEmail}
                           </small>
                         </td>
                         <td>
                           <Badge value={item.targetAudience} />
+                  {item.targetBusinessName && <small>{item.targetBusinessName}{item.targetDeviceName && ' · ' + item.targetDeviceName}</small>}
                         </td>
                         <td>
-                          <Badge value={item.status} />
+                          <Badge value={item.status} label={item.status === 'SENT' ? 'Published' : item.status} />
                           <div style={{ marginTop: '0.25rem' }}>
                             <small className="muted">
                               {item.sendMode === 'SCHEDULED' ? 'Starts: ' : 'Sent: '}
@@ -743,7 +811,7 @@ export function BroadcastNotifications(): React.JSX.Element {
         <Modal
           title={viewing.title}
           onClose={() => setViewing(null)}
-          subtitle={`${viewing.showAsPopup ? 'Full Popup Dialog' : 'Banner Notification'} · Audience: ${viewing.targetAudience}`}
+          subtitle={`${viewing.imageUrl || viewing.priority === 'URGENT' || viewing.showAsPopup ? 'Full Popup Dialog' : 'Banner Notification'} · ${viewing.displaySeconds ?? 10}s � ${viewing.targetAudience}`}
           wide
           footer={
             <div style={{ display: 'flex', gap: '0.5rem' }}>
@@ -772,53 +840,23 @@ export function BroadcastNotifications(): React.JSX.Element {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
             <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center' }}>
               <Badge value={viewing.priority} />
-              <Badge value={viewing.status} />
+              <Badge value={viewing.status} label={viewing.id === 'preview' ? 'Preview' : viewing.status === 'SENT' ? 'Published' : viewing.status} />
               <Badge value={viewing.targetAudience} />
+                  {viewing.targetBusinessName && <small>{viewing.targetBusinessName}{viewing.targetDeviceName && ' · ' + viewing.targetDeviceName}</small>}
               <span className="muted" style={{ fontSize: 'var(--font-size-xs)', marginLeft: 'auto' }}>
-                {viewing.sendMode === 'SCHEDULED' ? 'Scheduled for ' : 'Sent '}
+                {viewing.sendMode === 'SCHEDULED' ? 'Scheduled for ' : 'Published '}
                 {formatDate(new Date(viewing.scheduledFor).getTime(), reportingTimeZone)}
               </span>
             </div>
 
-            {viewing.imageUrl ? (
-              <div
-                style={{
-                  border: '1px solid var(--color-border)',
-                  borderRadius: 'var(--radius-md)',
-                  backgroundColor: 'var(--color-canvas)',
-                  padding: 'var(--space-3)',
-                  textAlign: 'center',
-                }}
-              >
-                <img
-                  src={viewing.imageUrl}
-                  alt={viewing.title}
-                  style={{
-                    maxWidth: '100%',
-                    maxHeight: '420px',
-                    objectFit: 'contain',
-                    borderRadius: 'var(--radius-sm)',
-                  }}
-                />
+            <div className={'pos-notice-preview' + (viewing.imageUrl || viewing.priority === 'URGENT' ? ' expanded' : '')}>
+              <div className="pos-notice-preview-header">
+                <span>MarkOS · {viewing.kind === 'REMINDER' ? 'Reminder' : 'Alert'}</span>
+                <small>{viewing.imageUrl || viewing.priority === 'URGENT' ? (viewing.displaySeconds || 10) + 's' : 'Push'}</small>
               </div>
-            ) : null}
-
-            <div
-              data-testid="popup-full-message"
-              style={{
-                padding: 'var(--space-4)',
-                borderRadius: 'var(--radius-md)',
-                border: '1px solid var(--color-border)',
-                backgroundColor: 'var(--color-canvas)',
-                whiteSpace: 'pre-wrap',
-                wordBreak: 'break-word',
-                lineHeight: 1.65,
-                fontSize: 'var(--font-size-base)',
-                maxHeight: '50vh',
-                overflowY: 'auto',
-              }}
-            >
-              {viewing.message}
+              <strong>{viewing.title}</strong>
+              <p data-testid="popup-full-message">{viewing.message}</p>
+              {viewing.imageUrl && <img src={viewing.imageUrl} alt={viewing.title} />}
             </div>
 
             <small className="muted">

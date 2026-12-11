@@ -33,6 +33,7 @@ function lazyWithRetry<T extends ComponentType<any>>(
 
 // Lazy-load route components for code splitting with stale-chunk recovery
 const Dashboard = lazyWithRetry(() => import('./pages/Dashboard').then(m => ({ default: m.Dashboard })));
+const Users = lazyWithRetry(() => import('./pages/Users').then(m => ({ default: m.Users })));
 const Businesses = lazyWithRetry(() => import('./pages/Businesses').then(m => ({ default: m.Businesses })));
 const BusinessDetails = lazyWithRetry(() => import('./pages/BusinessDetails').then(m => ({ default: m.BusinessDetails })));
 const Subscriptions = lazyWithRetry(() => import('./pages/Subscriptions').then(m => ({ default: m.Subscriptions })));
@@ -47,6 +48,7 @@ const BroadcastNotifications = lazyWithRetry(() => import('./pages/BroadcastNoti
 function resolvePageId(pathname: string): PageId {
   if (pathname === '/' || pathname === '/dashboard') return 'dashboard';
   if (pathname.startsWith('/businesses')) return 'businesses';
+  if (pathname.startsWith('/users')) return 'users';
   if (pathname.startsWith('/subscriptions')) return 'subscriptions';
   if (pathname.startsWith('/phone-search')) return 'phone-search';
   if (pathname.startsWith('/payments')) return 'payments';
@@ -147,6 +149,7 @@ export function App(): React.JSX.Element {
             <Route index element={<Suspense fallback={<RouteLoadingFallback />}><Dashboard /></Suspense>} />
             <Route path="dashboard" element={<Suspense fallback={<RouteLoadingFallback />}><Dashboard /></Suspense>} />
             <Route path="businesses" element={<Suspense fallback={<RouteLoadingFallback />}><Businesses /></Suspense>} />
+            <Route path="users" element={<Suspense fallback={<RouteLoadingFallback />}><Users /></Suspense>} />
             <Route path="businesses/:id" element={<Suspense fallback={<RouteLoadingFallback />}><BusinessDetails /></Suspense>} />
             <Route path="subscriptions" element={<Suspense fallback={<RouteLoadingFallback />}><Subscriptions /></Suspense>} />
             <Route path="phone-search" element={<Suspense fallback={<RouteLoadingFallback />}><PhoneSearch /></Suspense>} />

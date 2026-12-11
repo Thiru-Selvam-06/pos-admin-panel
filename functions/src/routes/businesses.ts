@@ -1,9 +1,14 @@
+import { buildSignedTicketForBusiness } from '../lib/ticket-service';
+import { db } from '../lib/firebase-admin';
+import { writeAuditLog } from '../lib/audit-service';
 import { Router } from 'express';
 import { AuthenticatedRequest } from '../types';
 import { requireCapability, requireSuperAdmin } from '../middleware/auth';
 import * as businessService from '../lib/business-service';
 import { getBusinessDiagnostics } from '../lib/business-diagnostics';
 import { generateBusinessReport, ReportFormat, ReportType } from '../lib/report-service';
+import { getAdmissionLimit } from '../lib/member-capacity';
+import { requestDeviceSupport } from '../lib/device-support';
 
 const router = Router();
 
@@ -294,8 +299,11 @@ router.get('/:id/diagnostics', requireCapability('biz.read'), async (req: Authen
  */
 router.get('/:id/controls', requireCapability('biz.read'), async (req: AuthenticatedRequest, res) => {
   try {
-    const data = await businessService.listBusinessControls(req.params.id);
-    res.json({ success: true, data });
+    const [data, ticket] = await Promise.all([
+      businessService.listBusinessControls(req.params.id),
+      buildSignedTicketForBusiness(req.params.id).catch(() => null),
+    ]);
+    res.json({ success: true, data: { ...data, reportPolicyVersion: ticket?.policyVersion } });
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Failed to load business controls';
     res.status(msg === 'Business not found' ? 404 : 500).json({ success: false, error: msg });
@@ -328,9 +336,39 @@ router.patch('/:id/members/:uid', requireCapability('biz.edit'), async (req: Aut
 });
 
 /**
- * DELETE /businesses/:id/devices/:deviceId
- * Revoke a synced POS device and force token re-auth
+ * PATCH /businesses/:id/devices/:deviceId
+ * Restore a revoked POS device when there is a free slot.
  */
+router.patch('/:id/devices/:deviceId', requireCapability('biz.edit'), async (req: AuthenticatedRequest, res) => {
+  const businessId = req.params.id;
+  try {
+    const business = db.collection('businesses').doc(businessId);
+    const devices = business.collection('devices');
+    const device = devices.doc(req.params.deviceId);
+    await db.runTransaction(async tx => {
+      const [biz, existing] = await Promise.all([tx.get(business), tx.get(device)]);
+      if (!biz.exists || !existing.exists) throw new Error('Device not found');
+      if (existing.get('status') === 'ACTIVE') return;
+      const limit = await getAdmissionLimit(tx, biz, 'deviceLimit');
+      const active = await tx.get(devices.where('status', '==', 'ACTIVE').limit(limit));
+      if (active.size >= limit) throw new Error('Plan device limit reached');
+      tx.update(business, { deviceAdmissionAt: new Date().toISOString() });
+      tx.update(device, { status: 'ACTIVE', revokedAt: null, revokedBy: null });
+      const uid = existing.get('uid');
+      if (uid) tx.set(db.collection('users').doc(uid).collection('posActivity').doc(), {
+        action: 'Device restored', at: new Date().toISOString(), businessId, deviceId: device.id,
+      });
+    });
+    await writeAuditLog({
+      adminUid: req.adminUid!, adminEmail: req.admin!.email, action: 'pos.device.restore',
+      resourceType: 'business', resourceId: businessId, metadata: { deviceId: device.id },
+    });
+    res.json({ success: true, data: { restored: true } });
+  } catch (error) {
+    res.status(400).json({ success: false, error: error instanceof Error ? error.message : 'Device restore failed' });
+  }
+});
+
 router.delete('/:id/devices/:deviceId', requireCapability('biz.edit'), async (req: AuthenticatedRequest, res) => {
   try {
     if (!req.admin || !req.adminUid) {
@@ -372,11 +410,45 @@ router.post('/:id/force-logout', requireCapability('biz.edit'), async (req: Auth
   }
 });
 
-/**
- * DELETE /businesses/:id/terminate
- * Permanently remove & terminate a business and all its associated records (Super Admin only)
- */
-router.delete('/:id/terminate', requireCapability('biz.suspend'), requireSuperAdmin, async (req: AuthenticatedRequest, res) => {
+router.post('/:id/restore-previous-owner', requireCapability('biz.transfer'), async (req: AuthenticatedRequest, res) => {
+  try {
+    const data = await businessService.restorePreviousOwner(req.params.id, req.adminUid!, req.admin!.email);
+    res.json({ success: true, data });
+  } catch (error) {
+    res.status(400).json({ success: false, error: error instanceof Error ? error.message : 'Owner recovery failed' });
+  }
+});
+
+router.post('/:id/devices/:deviceId/support', requireCapability('biz.edit'), async (req: AuthenticatedRequest, res) => {
+  try {
+    const data = await requestDeviceSupport(req.params.id, req.params.deviceId, req.body?.action, req.adminUid!, req.admin!.email);
+    res.status(201).json({ success: true, data });
+  } catch (error) {
+    res.status(400).json({ success: false, error: error instanceof Error ? error.message : 'Device support request failed' });
+  }
+});
+
+function recoveryAction(action: 'trash' | 'restore' | 'unarchive') {
+  return async (req: AuthenticatedRequest, res: import('express').Response) => {
+    try {
+      const data = await businessService.changeBusinessRecoveryState(req.params.id, action, req.adminUid!, req.admin!.email);
+      res.json({ success: true, data });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Business recovery action failed';
+      res.status(message === 'Business not found' ? 404 : 400).json({ success: false, error: message });
+    }
+  };
+}
+
+router.post('/:id/trash', requireCapability('biz.suspend'), requireSuperAdmin, recoveryAction('trash'));
+router.post('/:id/restore', requireCapability('biz.resume'), requireSuperAdmin, recoveryAction('restore'));
+router.post('/:id/unarchive', requireCapability('biz.resume'), recoveryAction('unarchive'));
+
+router.delete('/:id/terminate', requireCapability('biz.suspend'), requireSuperAdmin, (_req, res) => {
+  res.status(409).json({ success: false, error: 'Reload the panel to move this business to Trash.' });
+});
+
+router.delete('/:id/purge', requireCapability('biz.suspend'), requireSuperAdmin, async (req: AuthenticatedRequest, res) => {
   try {
     if (!req.admin || !req.adminUid) {
       res.status(401).json({ success: false, error: 'Not authenticated' });

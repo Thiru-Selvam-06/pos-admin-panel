@@ -58,6 +58,20 @@ describe('Live owner tickets and account/device binding', () => {
     expect(result.capabilities['pos.*']).not.to.equal(true);
   });
 
+  it('enforces explicit report restrictions for an owner and limits an offline ticket to the exception expiry', async () => {
+    const expiresAt = new Date(Date.now() + 180_000).toISOString();
+    business.accessOverrides = { expiresAt, capabilities: { 'pos.reports': false } };
+    const result = await buildSignedTicketForBusiness('business', { uid: 'owner', deviceId: 'one' });
+    expect(result.requiresReportPolicy).to.equal(true);
+    expect(result.capabilities['pos.reports']).to.equal(false);
+    expect(result.capabilities['pos.reports.finance_accounting.tax_summary']).to.equal(false);
+    expect(result.mustSyncBefore).to.equal(expiresAt);
+    business.accessOverrides.expiresAt = new Date(Date.now() - 1).toISOString();
+    const refreshed = await buildSignedTicketForBusiness('business', { uid: 'owner', deviceId: 'one' });
+    expect(refreshed.requiresReportPolicy).to.equal(false);
+    expect(refreshed.capabilities['pos.reports']).to.equal(true);
+  });
+
   it('expires unassigned trials and never lets a future trial date override an expired subscription', () => {
     const trial = buildUnassignedTrialSubscription('business',{createdAt:new Date(Date.now()-8*86400000).toISOString()});
     expect(trial.status).to.equal('FROZEN');

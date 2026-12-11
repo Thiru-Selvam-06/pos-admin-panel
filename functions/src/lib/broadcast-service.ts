@@ -2,8 +2,9 @@ import crypto from 'crypto';
 import { BroadcastNotificationDoc } from '../types';
 import { writeAuditLog } from './audit-service';
 import { db, storage } from './firebase-admin';
-
-const COLLECTION = 'userBroadcastNotifications';
+import { PUSH_JOBS } from './broadcast-push-service';
+import { BROADCASTS, TARGETED_BROADCASTS, matchesBroadcastTarget } from './broadcast-target';
+import { supportId } from './device-support';
 
 function resolveDefaultBucketName(): string {
   const envBucket = process.env.FIREBASE_STORAGE_BUCKET;
@@ -82,7 +83,7 @@ async function getCachedRecentBroadcasts(): Promise<BroadcastNotificationDoc[]> 
     return broadcastCache.items;
   }
   const snap = await db
-    .collection(COLLECTION)
+    .collection(BROADCASTS)
     .orderBy('createdAt', 'desc')
     .limit(50)
     .get();
@@ -93,14 +94,12 @@ async function getCachedRecentBroadcasts(): Promise<BroadcastNotificationDoc[]> 
 
 export async function listBroadcasts(limit = 50): Promise<BroadcastNotificationDoc[]> {
   const safeLimit = Math.min(Math.max(1, limit), 100);
-  const snap = await db
-    .collection(COLLECTION)
-    .orderBy('createdAt', 'desc')
-    .limit(safeLimit)
-    .get();
+  const snapshots = await Promise.all([BROADCASTS, TARGETED_BROADCASTS].map(collection =>
+    db.collection(collection).orderBy('createdAt', 'desc').limit(safeLimit).get(),
+  ));
 
   const nowMs = Date.now();
-  return snap.docs.map((doc) => {
+  return snapshots.flatMap(snapshot => snapshot.docs).map((doc) => {
     const data = doc.data() as BroadcastNotificationDoc;
     const schedMs = new Date(data.scheduledFor).getTime();
     const effectiveStatus =
@@ -112,7 +111,7 @@ export async function listBroadcasts(limit = 50): Promise<BroadcastNotificationD
       id: doc.id,
       status: effectiveStatus,
     };
-  });
+  }).sort((left, right) => right.createdAt.localeCompare(left.createdAt)).slice(0, safeLimit);
 }
 
 export async function createBroadcast(
@@ -121,10 +120,14 @@ export async function createBroadcast(
     message: string;
     imageUrl?: string;
     priority?: 'INFO' | 'WARNING' | 'URGENT';
+    kind?: 'REMINDER' | 'ALERT';
     targetAudience?: 'ALL' | 'TRIAL' | 'PAID';
+    targetBusinessId?: string;
+    targetDeviceId?: string;
     sendMode?: 'IMMEDIATE' | 'SCHEDULED';
     scheduledFor?: string;
     expiresAt?: string;
+    displaySeconds?: number;
     showAsPopup?: boolean;
   },
   adminUid: string,
@@ -135,32 +138,31 @@ export async function createBroadcast(
   if (!title || !message) {
     throw new Error('Title and message are required');
   }
-
-  let imageUrl: string | null = null;
-  let imageStoragePath: string | null = null;
-  const ref = db.collection(COLLECTION).doc();
-
-  if (typeof payload.imageUrl === 'string' && payload.imageUrl.trim()) {
-    const trimmedImg = payload.imageUrl.trim();
-    const isHttp = /^https?:\/\//i.test(trimmedImg);
-    const isDataImage = /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(trimmedImg);
-    if (!isHttp && !isDataImage) {
-      throw new Error('Image must be an HTTP/HTTPS URL or a valid PNG/JPEG/WEBP/GIF image upload');
+  const { targetBusinessId, targetDeviceId } = payload;
+  let targetBusinessName: string | undefined;
+  let targetDeviceName: string | undefined;
+  let targetUid: string | undefined;
+  if ((targetBusinessId !== undefined && !supportId(targetBusinessId)) ||
+      (targetDeviceId !== undefined && (!targetBusinessId || !supportId(targetDeviceId)))) {
+    throw new Error('Choose a valid business and device for the notification');
+  }
+  if (targetBusinessId) {
+    const business = db.collection('businesses').doc(targetBusinessId);
+    const [biz, device] = await Promise.all([
+      business.get(), targetDeviceId ? business.collection('devices').doc(targetDeviceId).get() : null,
+    ]);
+    if (!biz.exists || ['ARCHIVED', 'SUSPENDED'].includes(biz.get('status'))) throw new Error('The target business is not active');
+    targetBusinessName = biz.get('displayName') || biz.get('name') || 'Selected business';
+    if (targetDeviceId) {
+      targetUid = device?.get('uid');
+      if (device?.get('status') !== 'ACTIVE' || !targetUid) throw new Error('The target device is not active');
+      targetDeviceName = device.get('model') || 'Android device';
     }
-    if (isDataImage) {
-      if (trimmedImg.length > 600_000) {
-        throw new Error('Uploaded notification image is too large (max ~450 KB). Please use a smaller image or an image URL.');
-      }
-      const uploaded = await tryUploadImageToStorage(ref.id, trimmedImg);
-      if (uploaded) {
-        imageUrl = uploaded.imageUrl;
-        imageStoragePath = uploaded.imageStoragePath;
-      } else {
-        imageUrl = trimmedImg;
-      }
-    } else {
-      imageUrl = trimmedImg;
-    }
+  }
+
+  const displaySeconds = payload.displaySeconds ?? 10;
+  if (!Number.isInteger(displaySeconds) || displaySeconds < 1 || displaySeconds > 300) {
+    throw new Error('Display duration must be a whole number from 1 to 300 seconds');
   }
 
   const nowMs = Date.now();
@@ -185,7 +187,37 @@ export async function createBroadcast(
     if (!Number.isFinite(expMs)) {
       throw new Error('Invalid expiresAt date/time');
     }
+    if (expMs <= Math.max(nowMs, Date.parse(scheduledFor))) {
+      throw new Error('Delivery cutoff must be after the notification becomes active');
+    }
     expiresAt = new Date(expMs).toISOString();
+  }
+
+  let imageUrl: string | null = null;
+  let imageStoragePath: string | null = null;
+  const ref = db.collection(targetBusinessId ? TARGETED_BROADCASTS : BROADCASTS).doc();
+
+  if (typeof payload.imageUrl === 'string' && payload.imageUrl.trim()) {
+    const trimmedImg = payload.imageUrl.trim();
+    const isHttps = /^https:\/\//i.test(trimmedImg);
+    const isDataImage = /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(trimmedImg);
+    if (!isHttps && !isDataImage) {
+      throw new Error('Image must be an HTTPS URL or a valid PNG/JPEG/WEBP/GIF image upload');
+    }
+    if (isDataImage) {
+      if (trimmedImg.length > 600_000) {
+        throw new Error('Uploaded notification image is too large (max ~450 KB). Please use a smaller image or an image URL.');
+      }
+      const uploaded = await tryUploadImageToStorage(ref.id, trimmedImg);
+      if (uploaded) {
+        imageUrl = uploaded.imageUrl;
+        imageStoragePath = uploaded.imageStoragePath;
+      } else {
+        imageUrl = trimmedImg;
+      }
+    } else {
+      imageUrl = trimmedImg;
+    }
   }
 
   const priority =
@@ -206,18 +238,24 @@ export async function createBroadcast(
     imageUrl,
     ...(imageStoragePath ? { imageStoragePath } : {}),
     priority,
+    kind: payload.kind === 'REMINDER' ? 'REMINDER' : 'ALERT',
     targetAudience,
+    targetBusinessId, targetBusinessName, targetDeviceId, targetDeviceName, targetUid,
     sendMode,
     scheduledFor,
     expiresAt,
-    showAsPopup: payload.showAsPopup !== false,
+    displaySeconds,
+    showAsPopup: Boolean(imageUrl) || priority === 'URGENT' || (payload.showAsPopup ?? false),
     status,
     createdAt: nowIso,
     createdByUid: adminUid,
     createdByEmail: adminEmail,
   };
 
-  await ref.set(doc);
+  const batch = db.batch();
+  batch.set(ref, doc);
+  batch.set(db.collection(PUSH_JOBS).doc(ref.id), { dueAt: scheduledFor, targeted: Boolean(targetBusinessId) });
+  await batch.commit();
   broadcastCache = null;
 
   await writeAuditLog({
@@ -230,6 +268,8 @@ export async function createBroadcast(
       id: doc.id,
       title: doc.title,
       targetAudience: doc.targetAudience,
+      targetBusinessId: doc.targetBusinessId || null,
+      targetDeviceId: doc.targetDeviceId || null,
       sendMode: doc.sendMode,
       imageStoragePath: imageStoragePath ?? null,
     },
@@ -243,8 +283,8 @@ export async function cancelBroadcast(
   adminUid: string,
   adminEmail: string,
 ): Promise<void> {
-  const ref = db.collection(COLLECTION).doc(id);
-  const snap = await ref.get();
+  const broadcast = await db.collection(BROADCASTS).doc(id).get();
+  const snap = broadcast.exists ? broadcast : await db.collection(TARGETED_BROADCASTS).doc(id).get();
   if (!snap.exists) {
     throw new Error('Notification not found');
   }
@@ -253,7 +293,8 @@ export async function cancelBroadcast(
   // Delete image object from Firebase Storage (if uploaded/stored) AND remove broadcast doc
   await Promise.all([
     deleteStorageObjectIfPresent(before),
-    ref.delete(),
+    snap.ref.delete(),
+    db.collection(PUSH_JOBS).doc(id).delete(),
   ]);
   broadcastCache = null;
 
@@ -272,19 +313,26 @@ export async function cancelBroadcast(
 
 export async function listActiveBroadcastsForUser(params: {
   uid: string;
+  businessId?: string;
+  deviceId?: string;
   subscriptionStatus?: 'TRIAL' | 'PAID' | 'EXPIRING' | 'FROZEN';
 }): Promise<BroadcastNotificationDoc[]> {
   const nowMs = Date.now();
-  const [recentBroadcasts, dismissedSnap] = await Promise.all([
+  const [recentBroadcasts, dismissedSnap, businessBroadcasts] = await Promise.all([
     getCachedRecentBroadcasts(),
     db.collection('users').doc(params.uid).collection('dismissedNotifications').get(),
+    params.businessId ? db.collection(TARGETED_BROADCASTS).where('targetBusinessId', '==', params.businessId)
+      .orderBy('createdAt', 'desc').limit(50).get() : null,
   ]);
 
   const dismissedIds = new Set(dismissedSnap.docs.map((d) => d.id));
   const isTrialUser = params.subscriptionStatus === 'TRIAL' || !params.subscriptionStatus;
 
-  return recentBroadcasts
+  const notices = new Map(recentBroadcasts.map(broadcast => [broadcast.id, broadcast]));
+  for (const doc of businessBroadcasts?.docs ?? []) notices.set(doc.id, doc.data() as BroadcastNotificationDoc);
+  return [...notices.values()]
     .filter((b) => {
+      if (!matchesBroadcastTarget(b, params)) return false;
       if (b.status === 'CANCELLED') return false;
       if (dismissedIds.has(b.id)) return false;
       const schedMs = new Date(b.scheduledFor).getTime();
@@ -294,7 +342,7 @@ export async function listActiveBroadcastsForUser(params: {
         if (Number.isFinite(expMs) && expMs < nowMs) return false;
       }
       if (b.targetAudience === 'TRIAL' && !isTrialUser) return false;
-      if (b.targetAudience === 'PAID' && isTrialUser) return false;
+      if (b.targetAudience === 'PAID' && !['PAID', 'EXPIRING'].includes(params.subscriptionStatus || '')) return false;
       return true;
     });
 }

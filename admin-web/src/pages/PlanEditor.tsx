@@ -1,3 +1,4 @@
+import { ReportAccessEditor } from '../components/ReportAccessEditor';
 import { useMemo, useState } from 'react';
 import {
   useBusinesses,
@@ -533,13 +534,14 @@ export function PlanEditor(): React.JSX.Element {
     setCaps: (next: Record<string, boolean | number | string>) => void,
   ) => (
     <div className="form-field full">
+      <ReportAccessEditor plan={{}} values={caps} onChange={setCaps} />
       <label>Plan Capabilities (from Entitlement Catalog)</label>
       <div style={{ display: 'grid', gap: '0.75rem' }}>
         {catalogGroups.map((group) => (
           <div key={group.id} style={{ border: '1px solid var(--color-border)', borderRadius: '8px', padding: '0.75rem' }}>
             <strong style={{ fontSize: '0.8rem', display: 'block', marginBottom: '0.5rem' }}>{group.label}</strong>
             <div className="capability-grid">
-              {group.capabilities.map((cap) => (
+              {group.capabilities.filter(cap => cap.key !== 'pos.reports' && !cap.key.startsWith('pos.reports.')).map((cap) => (
                 <label key={cap.key} className="cap-label">
                   <input
                     type="checkbox"

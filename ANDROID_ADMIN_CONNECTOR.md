@@ -23,7 +23,7 @@ This document is the single source of truth for connecting the **Android POS use
 | **Suspend / Resume Subscription** | Updates `subscriptions/{businessId}.expiresAt` (`FROZEN` or extended `PAID`) | If `FROZEN`: switch app to **Read-Only** (block new sales/inventory edits; allow upload of queued pre-expiry records). On resume: restore full billing. |
 | **Extend / Renew Subscription** | Extends `subscriptions/{businessId}.expiresAt` (note: `EXPIRING` warning triggers only within the last **3 days** before expiry, so 7-day weekly plans stay `PAID` on days 1–4) | Refresh entitlement + ticket and clear expiry warning banner. |
 | **Per-Business Access Override** | Writes `businesses/{businessId}.accessOverrides` (`capabilities`, `limits`) merged over plan defaults by `/client/entitlements` & `/client/ticket` | Refresh `/client/entitlements` when `businesses/{businessId}` updates so extended or restricted capabilities take effect immediately. |
-| **User-Wide Broadcast Notification** | Writes `userBroadcastNotifications/{id}` (immediate or scheduled delivery for `ALL` / `TRIAL` / `PAID` audiences) | Poll `GET /client/notifications?businessId=...` or watch `userBroadcastNotifications`; show popup when `showAsPopup = true` and call `POST /client/notifications/{id}/dismiss` when user dismisses it. |
+| **User-Wide Broadcast Notification** | Publishes or schedules an Android push for an `ALL`, `TRIAL`, or `PAID` audience | Register the current workspace for push and fetch active notices through `GET /client/notifications?businessId=...`. |
 | **Block / Suspend / Archive / Terminate Business** | `Suspend` sets `status = "SUSPENDED"` (keeps all data); `Archive` sets `status = "ARCHIVED"`; `Remove & Terminate` permanently deletes business, subscription, devices, members, and POS account (`404`) | If `SUSPENDED` / `ARCHIVED`: immediately lock POS workspace (`accessMode = BLOCKED`). If `404 Business not found`: wipe cached business state and route user to login/onboarding. |
 | **Disable / Re-enable / Reset Account** | Sets `accounts/{accountId}.status = "DISABLED"` / `"ACTIVE"` and revokes/disables Firebase Auth user (`disabled: true`) or issues password reset link | Force token refresh or `/client/entitlements` returns `403`; sign the user out cleanly and show "Account disabled by administrator". |
 | **Team Member Access & Device Revocation** | Sets `businesses/{businessId}/members/{uid}.status = "REVOKED"` or `devices/{deviceId}.status = "REVOKED"` | If `deviceRevoked = true` or `/client/ack` returns `403`, wipe local session/offline ticket and require fresh sign-in on an authorized device. |
@@ -93,10 +93,23 @@ Body:
 ```
 Writes `businesses/{businessId}.lastClientSync` and registers/updates `businesses/{businessId}/devices/{deviceId}` (`status = 'ACTIVE'`, `lastSyncAt`, `appVersion`). If an admin revoked that `deviceId`, `/client/ack` returns `403`.
 
-### F. `GET /client/notifications?businessId=<businessId>` *(Auth Required — Active User Popups)*
+### F. `GET /client/notifications?businessId=<businessId>` *(Auth Required)*
 Returns active broadcast notifications where `status != 'CANCELLED'`, `scheduledFor <= now`, not yet expired (`expiresAt`), matching the business subscription audience (`ALL`, `TRIAL`, or `PAID`), and not dismissed by this user (`users/{uid}/dismissedNotifications`).
-Response `data`: `{ notifications: [{ id, title, message, imageUrl, priority, targetAudience, sendMode, scheduledFor, expiresAt, showAsPopup, createdAt }] }`
-> Note: `imageUrl` (optional) may be an `https://` URL or a compressed `data:image/*` base64 URI ready to render inside the POS app's full-screen popup viewer.
+Response `data`: `{ notifications: [{ id, kind, title, message, imageUrl, priority, targetAudience, sendMode, scheduledFor, expiresAt, displaySeconds, showAsPopup, createdAt }] }`. Both reminders and alerts use Android notifications when permission is granted. Urgent notices and notices with images use expanded notifications when MarkOS is in the background and centered cards while it is open. MarkOS can show a compact in-app fallback for text when Android notifications are unavailable.
+
+MarkOS registers for Firebase Cloud Messaging through `POST /client/notifications/register` after a user opens an authorized workspace. Immediate and scheduled jobs send a broadcast ID to eligible devices. MarkOS fetches the message with the current user's Firebase token before displaying it. Live delivery requires the broadcast Functions and scheduler in the same Firebase project as the app.
+
+**Businesses → Connected devices** shows recent contact from successful requests. Expand a row to see the latest recorded time for each endpoint. MarkOS sends model and Android version during notification refresh. Legacy devices may only have a sync acknowledgment.
+
+### Report access and staff changes
+
+- Configure defaults in **Plans → Android report access**, then override a business in **Business details → Custom access**. Restrictions on a parent apply to all its descendants. Android combines the resolved grants with the signed-in member's permissions and outlet access.
+- Android sends `reportPolicySchema=1` for entitlements and tickets. The API includes resolved `pos.reports.*` capabilities and a signed `reportPolicy.v1.<version>` capability. Android refreshes the policy with its entitlement ticket and reports the applied version in `POST /client/ack`. Business Details shows the acknowledged version per device. While disconnected, a device may use its existing signed access up to the ticket's expiry.
+- The API marks online access as blocked and declines offline ticket requests from older builds when a business has explicit report-component settings. Use **Client app policy** to set the general supported version. Roll out the compatible Android build before applying component restrictions.
+- Invitation acceptance and owner-initiated restoration use the client API so seat limits can be checked in the same transaction as membership changes. Release the API and compatible Android build before switching Firestore rules to require these paths.
+The signed-in Android workspace checks on resume and every 15 seconds in the foreground. Images (HTTPS URLs or inline image data) and urgent notices open in a centered dialog. New info and warning text notices appear as top banners. Previously published notices retain their explicit popup setting.
+
+`displaySeconds` sets the expanded notification timeout (1–300 seconds, default 10). In the foreground, the timer starts when the image loads or finishes its loading window. The optional `expiresAt` is an absolute delivery cutoff. Closing or timing out an in-app card queues a per-user dismissal for retry after connection loss.
 
 ### G. `POST /client/notifications/{notificationId}/dismiss` *(Auth Required)*
 Marks `notificationId` dismissed for the authenticated Firebase Auth user so the popup does not appear again on subsequent syncs.
@@ -145,7 +158,7 @@ Attach these three Firestore `addSnapshotListener` streams as soon as the user o
    - Call `GET /client/me` (or read `/users/{uid}/businessMemberships`) to resolve `businessId`.
    - Call `GET /client/entitlements?businessId=...&appVersion=<semver>&deviceId=<deviceId>`.
    - Verify the returned JWT with `TicketVerifier` + `ClockDefense`, save to `TicketStorage`, apply `AdminPanelConnector.evaluateAccess(snapshot)` to UI/gates, and call `POST /client/ack` (registers hardware device & turns the Admin Panel connection indicator green **CONNECTED**).
-   - Fetch `GET /client/notifications?businessId=...` and show any `showAsPopup = true` announcements (display `imageUrl` if set), then call `POST /client/notifications/{id}/dismiss` on user dismiss.
+   - Fetch `GET /client/notifications?businessId=...` and display the notice using its priority and image. Call `POST /client/notifications/{id}/dismiss` when the in-app card closes.
 2. **While Online (Real-Time Monitoring & Crash Telemetry):**
    - Keep Firestore snapshot listeners attached on `businesses/{businessId}`, `businesses/{businessId}/members/{uid}`, `businesses/{businessId}/devices/{deviceId}`, `subscriptions/{businessId}`, and `platformConfig/clientPolicy`.
    - - Whenever any snapshot changes (`status`, `accessOverrides`, `forceReauthAt`, `planId`, `planVersion`, `expiresAt`, `updatedAt`), apply a randomized background jitter delay (`0–45s`, immediate on direct user actions), then:
@@ -171,7 +184,7 @@ Attach these three Firestore `addSnapshotListener` streams as soon as the user o
 - [ ] Always call **`POST /client/ack`** right after applying entitlements so devices & sync status appear green in Admin Panel.
 - [ ] Read feature gates from **`plan.capabilities`** (already includes per-business admin overrides `accessOverrides`).
 - [ ] Enforce **`enforcement.deviceRevoked`**, **`enforcement.updateRequired` + `appPolicy.forceUpdate`**, **`appPolicy.maintenanceMode`**, and **`enforcement.forceReauthAt`**.
-- [ ] Poll/display popup announcements from **`GET /client/notifications`** (supporting `imageUrl` HTTPS links and `data:image/*` base64 URIs) and dismiss via **`POST /client/notifications/{id}/dismiss`**.
+- [ ] Register for push, fetch announcements from **`GET /client/notifications`**, and dismiss in-app cards via **`POST /client/notifications/{id}/dismiss`**.
 - [ ] Forward uncaught crashes / sync failures with **`POST /client/errors`**.
 
 ---
@@ -183,5 +196,5 @@ Attach these three Firestore `addSnapshotListener` streams as soon as the user o
 - `GET /client/entitlements` — Full business/plan/override capabilities, app policy enforcement, and signed offline ticket.
 - `POST /client/ticket` — Refreshes ES256 offline entitlement JWT (`72h` max window).
 - `POST /client/ack` — Acknowledges applied plan/status and registers/updates active device record.
-- `GET /client/notifications` & `POST /client/notifications/{id}/dismiss` — Broadcast announcement popups and dismiss state.
+- `POST /client/notifications/register`, `GET /client/notifications`, and `POST /client/notifications/{id}/dismiss` — Push registration, active announcements, and dismissal.
 - `POST /client/errors` — Crash & sync error telemetry reporting.

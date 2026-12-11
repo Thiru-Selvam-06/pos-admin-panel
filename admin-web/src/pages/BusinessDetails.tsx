@@ -1,5 +1,8 @@
+import { functionsApiClient } from '../lib/functions-api-client';
+import { PosDeviceTable } from '../components/PosDeviceTable';
+import { ReportAccessEditor } from '../components/ReportAccessEditor';
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle, Check, KeyRound, Lock } from 'lucide-react';
 import {
   useAccount,
@@ -40,21 +43,33 @@ import { CreateAccountModal, UpdateAccountEmailModal } from '../components/Accou
 import { AddSubscriptionModal } from '../components/AddSubscriptionModal';
 import { ChangePlanModal } from '../components/ChangePlanModal';
 import { CapabilityGate } from '../components/CapabilityGate';
+import { useAuth } from '../auth/AuthProvider';
+import { ErrorLogDetails, ErrorLogPager } from '../components/ErrorLogSupport';
 
 export function BusinessDetails(): React.JSX.Element {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const toast = useToast();
   const confirmAction = useConfirm();
+  const { admin } = useAuth();
 
   const business = useBusiness(id);
   const account = useAccount(id);
   const subscription = useSubscription(id);
   const catalog = useEntitlementCatalog();
   const plans = usePlans();
-  const businessErrors = useBusinessErrors({ businessId: id, limit: 50 }, Boolean(id));
+  const [errorPages, setErrorPages] = useState<string[]>([]);
+  useEffect(() => setErrorPages([]), [id]);
+  const businessErrors = useBusinessErrors({ businessId: id, limit: 50, cursor: errorPages.at(-1) }, Boolean(id));
   const controls = useBusinessControls(id);
   const diagnostics = useBusinessDiagnostics(id);
+  const reloadControls = controls.reload;
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') reloadControls();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [reloadControls]);
 
   const suspendBiz = useSuspendBusiness();
   const resumeBiz = useResumeBusiness();
@@ -78,6 +93,7 @@ export function BusinessDetails(): React.JSX.Element {
   const [transferringBiz, setTransferringBiz] = useState(false);
   const [terminatingBiz, setTerminatingBiz] = useState(false);
   const [terminateConfirmText, setTerminateConfirmText] = useState('');
+  const [recoveringBusiness, setRecoveringBusiness] = useState(false);
   const [creatingAccount, setCreatingAccount] = useState(false);
   const [createdAccountBanner, setCreatedAccountBanner] = useState<Account | null>(null);
   const [resetLinkBanner, setResetLinkBanner] = useState<{ email: string; resetLink: string } | null>(null);
@@ -93,6 +109,7 @@ export function BusinessDetails(): React.JSX.Element {
   const [deviceLimitOverride, setDeviceLimitOverride] = useState('');
   const [userLimitOverride, setUserLimitOverride] = useState('');
   const [overrideNote, setOverrideNote] = useState('');
+  const [overrideExpiry, setOverrideExpiry] = useState('');
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
 
   if (!id) {
@@ -109,7 +126,9 @@ export function BusinessDetails(): React.JSX.Element {
   const hasAssignedPlan = Boolean(sub && !sub.isUnassignedTrial);
 
   useEffect(() => {
-    const ov = biz?.accessOverrides;
+    const saved = biz?.accessOverrides;
+    const expiry = saved?.expiresAt ? Date.parse(saved.expiresAt) : null;
+    const ov = expiry === null || expiry > Date.now() ? saved : undefined;
     const nextCaps: Record<string, 'inherit' | 'allow' | 'restrict'> = {};
     if (ov?.capabilities) {
       for (const [k, val] of Object.entries(ov.capabilities)) {
@@ -123,10 +142,14 @@ export function BusinessDetails(): React.JSX.Element {
     setDeviceLimitOverride(ov?.limits?.deviceLimit !== undefined ? String(ov.limits.deviceLimit) : '');
     setUserLimitOverride(ov?.limits?.userLimit !== undefined ? String(ov.limits.userLimit) : '');
     setOverrideNote(ov?.note ?? '');
+    const localExpiry = ov?.expiresAt ? new Date(ov.expiresAt) : null;
+    setOverrideExpiry(localExpiry
+      ? new Date(localExpiry.getTime() - localExpiry.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+      : '');
   }, [biz]);
 
   const assignedPlanCapabilities = useMemo(() => {
-    if (!sub || sub.isUnassignedTrial) return {} as Record<string, boolean | number | string>;
+    if (!sub || sub.isUnassignedTrial) return { 'pos.*': true } as Record<string, boolean | number | string>;
     const planDoc = (plans.data?.plans ?? []).find((p) => p.planId === sub.planId);
     const ver = planDoc?.versions.find((v) => v.version === sub.planVersion) ?? planDoc?.versions[0];
     return ver?.capabilities ?? {};
@@ -210,10 +233,16 @@ export function BusinessDetails(): React.JSX.Element {
     }
 
     try {
+      const expiration = overrideExpiry ? new Date(overrideExpiry) : null;
+      if (expiration && (!(expiration.getTime() > Date.now()) || !overrideNote.trim())) {
+        toast.warning('Choose a future expiry and enter a reason for this exception.');
+        return;
+      }
       await updateAccess.mutate(biz.id, {
         capabilities,
         limits,
         note: overrideNote.trim() || undefined,
+        expiresAt: expiration?.toISOString(),
       });
       toast.success('Business access overrides saved');
       business.reload();
@@ -351,11 +380,41 @@ export function BusinessDetails(): React.JSX.Element {
     }
   };
 
+  const recoverBusiness = async (action: 'trash' | 'restore' | 'unarchive' | 'restore-previous-owner') => {
+    if (!biz || recoveringBusiness) return;
+    const name = formatBusinessName(biz);
+    const details = {
+      trash: { title: 'Move to Trash', message: `Move ${name} to Trash? POS access will stop. The business can be restored from the Businesses status filter.` },
+      restore: { title: 'Restore business', message: `Restore ${name} to its status before it was moved to Trash?` },
+      unarchive: { title: 'Unarchive business', message: `Unarchive ${name}? It will be suspended until you resume it.` },
+      'restore-previous-owner': {
+        title: 'Restore previous owner',
+        message: `Restore ${biz.previousOwner?.email || 'the recorded previous owner'} as owner of ${name} and revoke the current owner’s business access?`,
+      },
+    }[action];
+    if (!await confirmAction({ ...details, confirmLabel: details.title, danger: action === 'trash' })) return;
+    setRecoveringBusiness(true);
+    try {
+      await functionsApiClient.recoverBusiness(biz.id, action);
+      toast.success({
+        trash: 'Business moved to Trash', restore: 'Business restored',
+        unarchive: 'Business unarchived', 'restore-previous-owner': 'Previous owner restored',
+      }[action]);
+      business.reload();
+      controls.reload();
+      diagnostics.reload();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Business recovery action failed');
+    } finally {
+      setRecoveringBusiness(false);
+    }
+  };
+
   const handleConfirmTerminate = async () => {
-    if (!biz || terminateConfirmText.trim().toUpperCase() !== 'TERMINATE') return;
+    if (!biz?.trash || terminateConfirmText.trim().toUpperCase() !== 'DELETE') return;
     try {
       await terminateBiz.mutate(biz.id);
-      toast.success(`"${formatBusinessName(biz)}" and all associated records were permanently removed.`);
+      toast.success(`"${formatBusinessName(biz)}" was permanently deleted.`);
       setTerminatingBiz(false);
       navigate('/businesses');
     } catch (err) {
@@ -386,10 +445,12 @@ export function BusinessDetails(): React.JSX.Element {
   const handleToggleMemberStatus = async (uid: string, currentStatus: string) => {
     if (!biz) return;
     const nextStatus = currentStatus === 'REVOKED' ? 'ACTIVE' : 'REVOKED';
+    const member = controls.data?.members.find(item => item.uid === uid);
+    const name = member?.displayName || member?.email || member?.phone || 'this team member';
     const verb = nextStatus === 'REVOKED' ? 'Revoke POS access' : 'Restore POS access';
     const ok = await confirmAction({
       title: verb,
-      message: `${verb} for team member ${uid}?`,
+      message: `${verb} for ${name}?`,
       confirmLabel: verb,
       danger: nextStatus === 'REVOKED',
     });
@@ -406,9 +467,11 @@ export function BusinessDetails(): React.JSX.Element {
 
   const handleRevokeDevice = async (deviceId: string) => {
     if (!biz) return;
+    const device = controls.data?.devices.find(item => item.deviceId === deviceId);
+    const description = device?.model || 'this Android device';
     const ok = await confirmAction({
       title: 'Revoke POS device',
-      message: `Revoke POS device "${deviceId}"? Sync attempts from this device will be blocked.`,
+      message: `Revoke access for ${description}? Sync attempts from this device will be blocked.`,
       confirmLabel: 'Revoke device',
       danger: true,
     });
@@ -501,9 +564,13 @@ export function BusinessDetails(): React.JSX.Element {
               </button>
             </CapabilityGate>
             <CapabilityGate capability="biz.transfer">
-              <button className="button button-secondary" onClick={() => setTransferringBiz(true)}>
-                Transfer ownership
-              </button>
+              {!biz.trash && <>
+                <button className="button button-secondary" onClick={() => setTransferringBiz(true)}>
+                  Transfer ownership
+                </button>
+                {biz.previousOwner && <button className="button button-secondary" disabled={recoveringBusiness}
+                  onClick={() => void recoverBusiness('restore-previous-owner')}>Restore previous owner</button>}
+              </>}
             </CapabilityGate>
             {biz.status === 'ACTIVE' ? (
               <CapabilityGate capability="biz.suspend">
@@ -549,21 +616,24 @@ export function BusinessDetails(): React.JSX.Element {
                 </button>
               </CapabilityGate>
             ) : null}
-            <CapabilityGate capability="biz.suspend">
-              <button
-                type="button"
-                className="button button-danger"
-                onClick={() => {
-                  setTerminateConfirmText('');
-                  setTerminatingBiz(true);
-                }}
-              >
-                Remove &amp; Terminate
-              </button>
-            </CapabilityGate>
+            {biz.status === 'ARCHIVED' && !biz.trash && <CapabilityGate capability="biz.resume">
+              <button className="button button-secondary" disabled={recoveringBusiness}
+                onClick={() => void recoverBusiness('unarchive')}>Unarchive</button>
+            </CapabilityGate>}
+            {admin?.role === 'SUPER_ADMIN' && (biz.trash ? <>
+              {!biz.trash.purgingAt && <button className="button button-secondary" disabled={recoveringBusiness}
+                onClick={() => void recoverBusiness('restore')}>Restore from Trash</button>}
+              {Date.parse(biz.trash.purgeAfter) <= Date.now() && <button className="button button-danger"
+                onClick={() => { setTerminateConfirmText(''); setTerminatingBiz(true); }}>Delete permanently</button>}
+            </> : <button className="button button-danger" disabled={recoveringBusiness}
+              onClick={() => void recoverBusiness('trash')}>Move to Trash</button>)}
           </div>
         ) : null}
       </div>
+      {biz?.trash && <p className="notice">
+        {biz.trash.purgingAt ? 'Permanent deletion started. Retry it if the previous attempt failed.'
+          : `This business is in Trash. Permanent deletion becomes available on ${formatDate(biz.trash.purgeAfter, reportingTimeZone)}.`}
+      </p>}
 
       {business.loading ? (
         <LoadingRows count={4} />
@@ -571,13 +641,14 @@ export function BusinessDetails(): React.JSX.Element {
         <ErrorState message={business.error} onRetry={business.reload} />
       ) : biz ? (
         <>
+        <nav className="pos-section-nav" aria-label="Business detail sections">
+          <a href="#business-report-access">Report access</a>
+          <a href="#business-team-access">Team access</a>
+          <a href="#business-devices">Connected devices</a>
+        </nav>
         <div className="dashboard-grid">
           <Panel title="Business Information" subtitle="Core registration details">
             <div className="form-grid" style={{ padding: 'var(--space-4)' }}>
-              <div className="form-field">
-                <label>Business ID</label>
-                <code>{biz.id}</code>
-              </div>
               <div className="form-field">
                 <label>Status</label>
                 <span><Badge value={biz.status} /></span>
@@ -595,14 +666,6 @@ export function BusinessDetails(): React.JSX.Element {
                 <span>{biz.ownerEmail || '—'}</span>
               </div>
               <div className="form-field">
-                <label>Owner UID</label>
-                <code>{biz.ownerUid || '—'}</code>
-              </div>
-              <div className="form-field">
-                <label>Account ID</label>
-                <code>{biz.accountId || '—'}</code>
-              </div>
-              <div className="form-field">
                 <label>Created At</label>
                 <span>{formatDate(new Date(biz.createdAt).getTime(), reportingTimeZone)}</span>
               </div>
@@ -610,19 +673,12 @@ export function BusinessDetails(): React.JSX.Element {
                 <label>Updated At</label>
                 <span>{formatDate(new Date(biz.updatedAt).getTime(), reportingTimeZone)}</span>
               </div>
-              <div className="form-field full">
-                <label>Last Android App Sync / Ack</label>
-                {biz.lastClientSync ? (
-                  <span>
-                    {formatDate(new Date(biz.lastClientSync.at).getTime(), reportingTimeZone)} ·{' '}
-                    <code>{biz.lastClientSync.deviceId}</code> ({biz.lastClientSync.appVersion}) ·{' '}
-                    <strong>{biz.lastClientSync.acknowledgedPlanId || '—'}</strong>{' '}
-                    <small className="muted">({biz.lastClientSync.acknowledgedState || 'SYNCED'})</small>
-                  </span>
-                ) : (
-                  <span className="muted">No Android client sync recorded yet</span>
-                )}
-              </div>
+              <details className="form-field full pos-technical pos-identity-detail">
+                <summary>Technical IDs</summary>
+                <div>Business ID <code>{biz.id}</code></div>
+                <div>Owner UID <code>{biz.ownerUid || '—'}</code></div>
+                <div>Account ID <code>{biz.accountId || '—'}</code></div>
+              </details>
             </div>
           </Panel>
 
@@ -681,8 +737,7 @@ export function BusinessDetails(): React.JSX.Element {
               <div className="notice" style={{ margin: 'var(--space-3)' }}>
                 <span><Check size={14} strokeWidth={2.2} /></span>
                 <p>
-                  POS Account created! Firebase UID:{' '}
-                  <strong><code>{createdAccountBanner.firebaseUid || createdAccountBanner.id}</code></strong>
+                  POS account created for <strong>{createdAccountBanner.email}</strong>
                 </p>
               </div>
             ) : null}
@@ -725,27 +780,11 @@ export function BusinessDetails(): React.JSX.Element {
                   <label>Status</label>
                   <span><Badge value={acc.status} /></span>
                 </div>
-                <div className="form-field full">
-                  <label>Firebase UID</label>
-                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                    <code>{acc.firebaseUid || '—'}</code>
-                    {acc.firebaseUid ? (
-                      <button
-                        className="text-action"
-                        onClick={() => {
-                          void navigator.clipboard.writeText(acc.firebaseUid!);
-                          toast.success('Firebase UID copied');
-                        }}
-                      >
-                        Copy
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-                <div className="form-field">
-                  <label>Account ID</label>
-                  <code>{acc.id}</code>
-                </div>
+                <details className="form-field full pos-technical pos-identity-detail">
+                  <summary>Technical account details</summary>
+                  <div>Firebase UID <code>{acc.firebaseUid || '—'}</code></div>
+                  <div>Account ID <code>{acc.id}</code></div>
+                </details>
                 <div className="form-field">
                   <label>Created At</label>
                   <span>{formatDate(new Date(acc.createdAt).getTime(), reportingTimeZone)}</span>
@@ -906,6 +945,7 @@ export function BusinessDetails(): React.JSX.Element {
           </Panel>
         </div>
 
+          <section id="business-report-access" className="pos-section-anchor">
           <Panel
             title="Feature Access & Limit Overrides"
             subtitle="Extend or restrict specific features regardless of the assigned plan allowances"
@@ -930,20 +970,19 @@ export function BusinessDetails(): React.JSX.Element {
                           {biz.accessOverrides.updatedBy ? ` by ${biz.accessOverrides.updatedBy}` : ''})
                         </span>
                       ) : null}
-                      <div style={{ fontSize: '0.84rem', marginTop: '0.25rem' }}>
-                        {Object.entries(biz.accessOverrides.capabilities ?? {}).map(([k, v]) => (
-                          <span key={k} style={{ marginRight: '0.65rem' }}>
-                            <code>{k}</code>: <strong>{v ? 'EXTENDED (ALLOWED)' : 'RESTRICTED'}</strong>
-                          </span>
-                        ))}
-                      </div>
                     </div>
                   </div>
                 ) : null}
 
-                {featureItems.length > 0 ? (
-                  <div className="table-wrap">
-                    <table>
+                <ReportAccessEditor business plan={assignedPlanCapabilities}
+                  values={Object.fromEntries(Object.entries(capOverrides).filter(([, mode]) => mode !== 'inherit').map(([k, mode]) => [k, mode === 'allow']))}
+                  onChange={next => setCapOverrides(Object.fromEntries(Object.entries(next).map(([k, v]) => [k, v === true ? 'allow' : 'restrict'])))} />
+
+                {featureItems.length > 0 && (
+                  <details className="pos-technical">
+                    <summary>Other POS features</summary>
+                    <div className="table-wrap">
+                  <table>
                       <thead>
                         <tr>
                           <th>FEATURE</th>
@@ -953,7 +992,7 @@ export function BusinessDetails(): React.JSX.Element {
                         </tr>
                       </thead>
                       <tbody>
-                        {featureItems.map((feat) => {
+                        {featureItems.filter(f => f.key !== 'pos.reports' && !f.key.startsWith('pos.reports.')).map((feat) => {
                           const planVal = assignedPlanCapabilities[feat.key];
                           const mode = capOverrides[feat.key] ?? 'inherit';
                           const savedCapVal = biz.accessOverrides?.capabilities?.[feat.key];
@@ -966,7 +1005,7 @@ export function BusinessDetails(): React.JSX.Element {
                             <tr key={feat.key}>
                               <td>
                                 <strong>{feat.label}</strong>
-                                <div><small className="muted"><code>{feat.key}</code> · {feat.category}</small></div>
+                                <div><small className="muted">{feat.category}</small></div>
                               </td>
                               <td>
                                 {hasAssignedPlan ? (
@@ -1020,9 +1059,8 @@ export function BusinessDetails(): React.JSX.Element {
                         })}
                       </tbody>
                     </table>
-                  </div>
-                ) : (
-                  <p className="muted">No entitlement catalog features loaded yet.</p>
+                    </div>
+                  </details>
                 )}
 
                 <div className="form-grid">
@@ -1062,6 +1100,16 @@ export function BusinessDetails(): React.JSX.Element {
                 </div>
 
                 <div className="form-field">
+                  <label htmlFor="override-expiry">Exception expiry (optional, local time)</label>
+                  <input id="override-expiry" type="datetime-local" value={overrideExpiry}
+                    onChange={event => setOverrideExpiry(event.target.value)} />
+                  {biz.accessOverrides?.expiresAt && <small>
+                    {Date.parse(biz.accessOverrides.expiresAt) > Date.now()
+                      ? `Saved exception expires ${formatDate(biz.accessOverrides.expiresAt, reportingTimeZone)}`
+                      : 'The saved exception expired. The assigned plan is in effect.'}
+                  </small>}
+                </div>
+                <div className="form-field">
                   <label htmlFor="override-note">Override note (audit reason)</label>
                   <input
                     id="override-note"
@@ -1093,6 +1141,8 @@ export function BusinessDetails(): React.JSX.Element {
               </div>
             </CapabilityGate>
           </Panel>
+
+          </section>
 
           <div id="diagnostics">
             <Panel
@@ -1308,9 +1358,9 @@ export function BusinessDetails(): React.JSX.Element {
             </Panel>
           </div>
 
-          <Panel
-            title="Registered POS Devices & Team Access"
-            subtitle="Inspect synced Android devices, revoke lost hardware, manage team member access, and force session sign-out"
+          <section id="business-team-access" className="pos-section-anchor">
+          <Panel title="Team access"
+            subtitle="Review who can open this business"
             action={
               <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                 <button
@@ -1333,7 +1383,7 @@ export function BusinessDetails(): React.JSX.Element {
               </div>
             }
           >
-            {controls.loading ? (
+            {controls.loading && !controls.data ? (
               <LoadingRows count={3} />
             ) : controls.error ? (
               <ErrorState message={controls.error} onRetry={controls.reload} />
@@ -1353,6 +1403,9 @@ export function BusinessDetails(): React.JSX.Element {
                   <h4 style={{ marginBottom: '0.5rem' }}>
                     Team Members ({controls.data?.members.length ?? 0})
                   </h4>
+                  <CapabilityGate capability="biz.edit">
+                    <Link to={`/users?business=${encodeURIComponent(id || '')}`}>Manage staff access</Link>
+                  </CapabilityGate>
                   {(controls.data?.members ?? []).length === 0 ? (
                     <p className="muted" style={{ fontSize: '0.875rem' }}>
                       No team member records found beyond owner metadata.
@@ -1373,8 +1426,9 @@ export function BusinessDetails(): React.JSX.Element {
                           {(controls.data?.members ?? []).map((member) => (
                             <tr key={member.uid}>
                               <td>
-                                <strong>{member.email || member.displayName || 'POS User'}</strong>
-                                <div className="table-sub"><code>{member.uid}</code></div>
+                                <strong>{member.displayName || member.email || member.phone || (member.role === 'OWNER' ? 'Business owner' : 'Staff member')}</strong>
+                                {member.displayName && <div className="table-sub">{member.email || member.phone}</div>}
+                                <details className="pos-technical pos-identity-detail"><summary>Account ID</summary><code>{member.uid}</code></details>
                               </td>
                               <td><Badge value={member.role} /></td>
                               <td><Badge value={member.status} /></td>
@@ -1399,61 +1453,37 @@ export function BusinessDetails(): React.JSX.Element {
                   )}
                 </div>
 
-                <div>
-                  <h4 style={{ marginBottom: '0.5rem' }}>
-                    Synced POS Devices ({controls.data?.devices.length ?? 0})
-                  </h4>
-                  {(controls.data?.devices ?? []).length === 0 ? (
-                    <p className="muted" style={{ fontSize: '0.875rem' }}>
-                      No synced devices recorded yet. Devices register automatically when POS calls POST /client/ack.
-                    </p>
-                  ) : (
-                    <div className="table-wrap">
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>DEVICE ID</th>
-                            <th>USER EMAIL</th>
-                            <th>APP VERSION</th>
-                            <th>STATUS</th>
-                            <th>LAST SYNC</th>
-                            <th>ACTIONS</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {(controls.data?.devices ?? []).map((device) => (
-                            <tr key={device.deviceId}>
-                              <td><code>{device.deviceId}</code></td>
-                              <td>{device.email || '—'}</td>
-                              <td>{device.appVersion || '—'}</td>
-                              <td><Badge value={device.status} /></td>
-                              <td>{formatDate(device.lastSyncAt || device.updatedAt, reportingTimeZone)}</td>
-                              <td>
-                                {device.status !== 'REVOKED' ? (
-                                  <CapabilityGate capability="biz.edit">
-                                    <button
-                                      type="button"
-                                      className="button button-danger"
-                                      disabled={revokeDevice.loading}
-                                      onClick={() => void handleRevokeDevice(device.deviceId)}
-                                    >
-                                      Revoke device
-                                    </button>
-                                  </CapabilityGate>
-                                ) : (
-                                  <span className="muted">Revoked</span>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
               </div>
             )}
           </Panel>
+          </section>
+
+          <section id="business-devices" className="pos-section-anchor">
+          <Panel title="Connected devices" subtitle="Recent Android activity and endpoint history"
+            action={<button type="button" className="button button-secondary" onClick={reloadControls}>Refresh devices</button>}>
+            <div style={{ padding: 'var(--space-4)' }}>
+              {controls.loading && !controls.data ? <LoadingRows count={3} /> :
+                controls.error ? <ErrorState message={controls.error} onRetry={reloadControls} /> :
+                <PosDeviceTable key={biz.id} devices={controls.data?.devices ?? []}
+                  currentVersion={controls.data?.reportPolicyVersion} busy={revokeDevice.loading}
+                  onRevoke={deviceId => void handleRevokeDevice(deviceId)}
+                  businessId={biz.id}
+                  onSupport={biz.status === 'ACTIVE' ? async (deviceId, action) => {
+                    try {
+                      await functionsApiClient.requestDeviceSupport(biz.id, deviceId, action);
+                      toast.success('Support action queued for this device');
+                      await controls.reload();
+                    } catch (error) {
+                      toast.error(error instanceof Error ? error.message : 'Could not queue the support action');
+                    }
+                  } : undefined}
+                  onRestore={deviceId => void functionsApiClient.restorePosDevice(biz.id, deviceId).then(() => {
+                    reloadControls();
+                    toast.success('POS device restored');
+                  }).catch(error => toast.error(error instanceof Error ? error.message : 'Device restore failed'))} />}
+            </div>
+          </Panel>
+          </section>
 
           <Panel
             title="Business Error & Crash Logs"
@@ -1533,20 +1563,16 @@ export function BusinessDetails(): React.JSX.Element {
                               </small>
                             </div>
                           ) : null}
-                          {errLog.stackTrace ? (
-                            <details style={{ marginTop: '0.25rem' }}>
-                              <summary className="text-action" style={{ display: 'inline', cursor: 'pointer' }}>
-                                Stack trace
-                              </summary>
-                              <pre className="json-diff-block" style={{ marginTop: '0.35rem' }}>{errLog.stackTrace}</pre>
-                            </details>
-                          ) : null}
+                          <ErrorLogDetails error={errLog} onSaveNote={async note => {
+                            await resolveErr.mutate(errLog.id, errLog.resolved, note);
+                            businessErrors.reload();
+                          }} />
                         </td>
                         <td>
-                          <div>{errLog.deviceId || '—'}</div>
-                          {errLog.appVersion ? <small className="muted">v{errLog.appVersion}</small> : null}
+                          <div>{errLog.model || errLog.deviceId || '—'}</div>
+                          {errLog.appVersion ? <small className="muted">v{errLog.appVersion}{errLog.appVersionCode && ` · build ${errLog.appVersionCode}`}</small> : null}
                         </td>
-                        <td>{formatDate(new Date(errLog.createdAt).getTime(), reportingTimeZone)}</td>
+                        <td>{formatDate(errLog.occurredAt || errLog.createdAt, reportingTimeZone)}</td>
                         <td>
                           <CapabilityGate capability="biz.edit">
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', alignItems: 'flex-start' }}>
@@ -1583,6 +1609,9 @@ export function BusinessDetails(): React.JSX.Element {
                 </table>
               </div>
             )}
+            <ErrorLogPager hasPrevious={errorPages.length > 0} hasNext={Boolean(businessErrors.data?.cursor)}
+              busy={businessErrors.loading} onPrevious={() => setErrorPages(pages => pages.slice(0, -1))}
+              onNext={() => { if (businessErrors.data?.cursor) setErrorPages([...errorPages, businessErrors.data.cursor]); }} />
           </Panel>
         </>
       ) : null}
@@ -1707,7 +1736,7 @@ export function BusinessDetails(): React.JSX.Element {
 
       {terminatingBiz && biz ? (
         <Modal
-          title="Remove & Terminate business"
+          title="Permanently delete business"
           subtitle={`Permanent deletion for ${formatBusinessName(biz)} (${biz.id})`}
           onClose={() => setTerminatingBiz(false)}
           footer={
@@ -1724,9 +1753,9 @@ export function BusinessDetails(): React.JSX.Element {
                 type="button"
                 className="button button-danger"
                 onClick={() => void handleConfirmTerminate()}
-                disabled={terminateBiz.loading || terminateConfirmText.trim().toUpperCase() !== 'TERMINATE'}
+                disabled={terminateBiz.loading || terminateConfirmText.trim().toUpperCase() !== 'DELETE'}
               >
-                {terminateBiz.loading ? 'Terminating…' : 'Remove & Terminate permanently'}
+                {terminateBiz.loading ? 'Deleting…' : 'Delete permanently'}
               </button>
             </div>
           }
@@ -1735,20 +1764,18 @@ export function BusinessDetails(): React.JSX.Element {
             <div className="notice">
               <span><AlertTriangle size={14} strokeWidth={2} /></span>
               <div>
-                <strong>Permanent Deletion:</strong> This removes the business, subscription, payment history,
-                POS account &amp; Firebase Auth user, registered devices, team members, and error telemetry permanently.
-                To only restrict access while keeping records, click <strong>Block / Suspend</strong> instead.
+                This permanently deletes this business and its records. Shared Firebase sign-in accounts are managed separately.
               </div>
             </div>
             <div className="form-field">
               <label htmlFor="confirm-terminate-input">
-                Type <code>TERMINATE</code> to confirm <b>*</b>
+                Type <code>DELETE</code> to confirm <b>*</b>
               </label>
               <input
                 id="confirm-terminate-input"
                 value={terminateConfirmText}
                 onChange={(e) => setTerminateConfirmText(e.target.value)}
-                placeholder="TERMINATE"
+                placeholder="DELETE"
               />
             </div>
           </div>

@@ -11,8 +11,10 @@ import {
   PaginationParams,
   FilterParams,
 } from '../types';
-import { writeAuditLog } from './audit-service';
+import { FieldValue } from 'firebase-admin/firestore';
+import { buildAuditLogEntry, writeAuditLog } from './audit-service';
 import { createAdminNotification } from './notification-service';
+import { checkMemberCapacity } from './member-capacity';
 import { auth, db } from './firebase-admin';
 
 export function toIsoString(value: any, fallbackMs?: any): string {
@@ -34,9 +36,9 @@ export function toIsoString(value: any, fallbackMs?: any): string {
 
 async function resolveOwnerContacts(
   uids: string[],
-): Promise<Map<string, { email?: string; phone?: string }>> {
+): Promise<Map<string, { email?: string; phone?: string; displayName?: string }>> {
   const unique = Array.from(new Set(uids.filter(Boolean)));
-  const result = new Map<string, { email?: string; phone?: string }>();
+  const result = new Map<string, { email?: string; phone?: string; displayName?: string }>();
   if (unique.length === 0) return result;
 
   // Batch fetch Firebase Auth records (100 per call)
@@ -48,6 +50,7 @@ async function resolveOwnerContacts(
         result.set(user.uid, {
           email: user.email || undefined,
           phone: user.phoneNumber || undefined,
+          displayName: user.displayName || undefined,
         });
       }
     } catch (err) {
@@ -75,6 +78,7 @@ async function resolveOwnerContacts(
             const c = contactSnap.data() as any;
             const prev = result.get(uid) ?? {};
             result.set(uid, {
+              ...prev,
               email: prev.email || c.email || undefined,
               phone: prev.phone || c.phone || undefined,
             });
@@ -139,26 +143,27 @@ function normalizeBusiness(
  */
 export async function listBusinesses(params: PaginationParams & FilterParams): Promise<ListResponse<BusinessDoc>> {
   const { limit = 50, cursor, status } = params;
-
-  let query = db.collection('businesses').orderBy('createdAt', 'desc');
-
-  // Apply status filter
-  if (status) {
-    query = query.where('status', '==', status) as any;
-  }
-
-  // Apply pagination
+  const pageSize = Number.isInteger(limit) ? Math.max(1, Math.min(200, limit)) : 50;
+  const inTrash = status === 'TRASH';
+  const businesses = db.collection('businesses');
+  let query = businesses.orderBy(inTrash ? 'trash.movedAt' : 'createdAt', 'desc');
+  if (status && !inTrash) query = query.where('status', '==', status);
   if (cursor) {
-    const cursorDoc = await db.collection('businesses').doc(cursor).get();
-    if (cursorDoc.exists) {
-      query = query.startAfter(cursorDoc) as any;
-    }
+    const cursorDoc = await businesses.doc(cursor).get();
+    if (cursorDoc.exists && (!inTrash || cursorDoc.get('trash.movedAt'))) query = query.startAfter(cursorDoc);
   }
 
-  query = query.limit(limit + 1) as any;
-
-  const snapshot = await query.get();
-  const rawDocs = snapshot.docs.slice(0, limit);
+  const docs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+  const batchSize = pageSize + 1;
+  // Legacy active/archived businesses have no trash field. Fill the requested page
+  // after excluding trash instead of returning a short or empty page.
+  while (docs.length < batchSize) {
+    const batch = await query.limit(batchSize).get();
+    docs.push(...batch.docs.filter(doc => inTrash || !doc.get('trash')));
+    if (batch.size < batchSize) break;
+    query = query.startAfter(batch.docs[batch.size - 1]);
+  }
+  const rawDocs = docs.slice(0, pageSize);
   const ownerUids = rawDocs
     .map((doc) => {
       const d = doc.data() as any;
@@ -169,8 +174,8 @@ export async function listBusinesses(params: PaginationParams & FilterParams): P
 
   const items = rawDocs.map((doc) => normalizeBusiness(doc.id, doc.data(), ownerContacts));
 
-  const hasMore = snapshot.docs.length > limit;
-  const nextCursor = hasMore ? snapshot.docs[limit - 1].id : undefined;
+  const hasMore = docs.length > pageSize;
+  const nextCursor = hasMore ? rawDocs[pageSize - 1].id : undefined;
 
   return { items, hasMore, cursor: nextCursor };
 }
@@ -270,7 +275,8 @@ export async function updateBusiness(
   }
 
   const updates: Partial<BusinessDoc> = {
-    ...payload,
+    ...(payload.name !== undefined && { name: payload.name }),
+    ...(payload.ownerEmail !== undefined && { ownerEmail: payload.ownerEmail }),
     updatedAt: new Date().toISOString(),
   };
 
@@ -400,45 +406,95 @@ export async function transferBusiness(
     throw new Error('Valid new owner email is required');
   }
 
+  return changeBusinessOwner(businessId, await auth.getUserByEmail(newOwnerEmail.trim()), adminUid, adminEmail);
+}
+
+export async function restorePreviousOwner(businessId: string, adminUid: string, adminEmail: string): Promise<BusinessDoc> {
+  const business = await db.collection('businesses').doc(businessId).get();
+  const previousOwner = business.get('previousOwner') as BusinessDoc['previousOwner'];
+  if (!previousOwner) throw new Error('No recorded previous owner is available for recovery');
+  const owner = await auth.getUser(previousOwner.uid);
+  return changeBusinessOwner(businessId, owner, adminUid, adminEmail, previousOwner.transferredAt);
+}
+
+async function changeBusinessOwner(
+  businessId: string,
+  newOwner: import('firebase-admin/auth').UserRecord,
+  adminUid: string,
+  adminEmail: string,
+  recoveryOf?: string,
+): Promise<BusinessDoc> {
+  if (newOwner.disabled) throw new Error('The new owner account is disabled');
   const businessRef = db.collection('businesses').doc(businessId);
-  const doc = await businessRef.get();
+  const ownerUid = newOwner.uid;
+  const now = new Date().toISOString();
 
-  if (!doc.exists) {
-    throw new Error('Business not found');
-  }
+  return db.runTransaction(async tx => {
+    const doc = await tx.get(businessRef);
+    if (!doc.exists) throw new Error('Business not found');
+    const before = doc.data()!;
+    if (before.trash) throw new Error('Restore the business from Trash before changing ownership');
+    if (recoveryOf && (before.previousOwner?.uid !== ownerUid || before.previousOwner?.transferredAt !== recoveryOf)) {
+      throw new Error('Ownership changed. Refresh the business before restoring its previous owner.');
+    }
+    const currentOwnerUid = before.ownerUserId || before.ownerUid;
+    if (currentOwnerUid === ownerUid && !recoveryOf) return normalizeBusiness(doc.id, before);
+    const previousUids = new Set([before.ownerUserId, before.ownerUid].filter(uid => typeof uid === 'string' && uid !== ownerUid));
+    const newMember = businessRef.collection('members').doc(ownerUid);
+    const [member, outlets, previousMembers] = await Promise.all([
+      tx.get(newMember), tx.get(businessRef.collection('outlets')),
+      Promise.all([...previousUids].map(uid => tx.get(businessRef.collection('members').doc(uid)))),
+    ]);
+    if (member.get('adminRevoked') === true && (!recoveryOf || member.get('ownerTransferRevocationAt') !== recoveryOf)) {
+      throw new Error('Restore the new owner’s business access before transfer');
+    }
+    const replacesSeat = previousMembers.some(previous => previous.get('status') === 'ACTIVE' ||
+      (!previous.exists && previous.id === (before.ownerUserId || before.ownerUid)));
+    if (!(member.get('status') === 'ACTIVE' || replacesSeat)) await checkMemberCapacity(tx, businessRef);
 
-  const before = doc.data() as BusinessDoc;
+    const previousOwner = currentOwnerUid ? { uid: currentOwnerUid, email: before.ownerEmail || '', transferredAt: now } : null;
+    const changes = { ownerEmail: newOwner.email || '', previousOwner, ownerUid, ownerUserId: ownerUid, updatedAt: now };
+    const membership = { role: 'OWNER', status: 'ACTIVE', updatedAt: FieldValue.serverTimestamp() };
+    tx.update(businessRef, { ...changes, updatedAt: FieldValue.serverTimestamp() });
+    tx.set(newMember, {
+      businessId, userId: ownerUid, ...membership, outletScope: 'ALL_OUTLETS', assignedOutletIds: [],
+      adminRevoked: false, ownerTransferRevocationAt: FieldValue.delete(),
+      invitedByUserId: ownerUid, ...(!member.exists && { createdAt: FieldValue.serverTimestamp() }),
+    }, { merge: true });
+    tx.set(db.collection('users').doc(ownerUid).collection('businessMemberships').doc(businessId), {
+      businessId, userId: ownerUid, businessDisplayName: before.displayName || before.name || businessId,
+      ...membership, createdAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
 
-  if (before.ownerEmail === newOwnerEmail) {
-    throw new Error('New owner is the same as current owner');
-  }
-
-  const updates = {
-    ownerEmail: newOwnerEmail,
-    ownerUid: undefined, // Clear UID, needs to be re-linked
-    updatedAt: new Date().toISOString(),
-  };
-
-  await businessRef.update(updates);
-
-  const after = { ...before, ...updates };
-
-  // Write audit log
-  await writeAuditLog({
-    adminUid,
-    adminEmail,
-    action: 'biz.transfer',
-    resourceType: 'business',
-    resourceId: businessId,
-    before,
-    after,
-    metadata: {
-      oldOwnerEmail: before.ownerEmail,
-      newOwnerEmail,
-    },
+    for (const oldUid of previousUids) {
+      const formerMember = {
+        businessId, userId: oldUid, role: 'MANAGER', status: 'REVOKED', updatedAt: FieldValue.serverTimestamp(),
+      };
+      tx.set(businessRef.collection('members').doc(oldUid), {
+        ...formerMember, adminRevoked: true,
+        ...(previousMembers.find(snapshot => snapshot.id === oldUid)?.get('adminRevoked') !== true
+          && { ownerTransferRevocationAt: now }),
+      }, { merge: true });
+      tx.set(db.collection('users').doc(oldUid).collection('businessMemberships').doc(businessId), {
+        ...formerMember, businessDisplayName: before.displayName || before.name || businessId,
+      }, { merge: true });
+    }
+    for (const outlet of outlets.docs) {
+      const members: string[] = outlet.get('authorizedMemberUids') || [];
+      tx.update(outlet.ref, {
+        ownerUserId: ownerUid,
+        authorizedMemberUids: [...new Set([ownerUid, ...members.filter(uid => !previousUids.has(uid))])],
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+    const audit = buildAuditLogEntry({
+      adminUid, adminEmail, action: recoveryOf ? 'biz.owner.restore' : 'biz.transfer', resourceType: 'business', resourceId: businessId,
+      before: { ownerUid: before.ownerUserId || before.ownerUid || null, ownerEmail: before.ownerEmail || null },
+      after: { ownerUid, ownerEmail: changes.ownerEmail },
+    });
+    tx.set(db.collection('adminAuditLogs').doc(audit.id), audit);
+    return normalizeBusiness(businessId, { ...before, ...changes });
   });
-
-  return after as BusinessDoc;
 }
 
 /**
@@ -479,10 +535,19 @@ export async function updateBusinessAccessOverrides(
     }
   }
 
+  const hasException = Object.keys(sanitizedCaps).length > 0 || Object.keys(sanitizedLimits).length > 0;
+  let expiresAt: string | undefined;
+  if (hasException && payload.expiresAt) {
+    const expiration = Date.parse(payload.expiresAt);
+    if (!Number.isFinite(expiration) || expiration <= Date.now()) throw new Error('Choose a future exception expiration');
+    if (typeof payload.note !== 'string' || !payload.note.trim()) throw new Error('Enter a reason for the timed access exception');
+    expiresAt = new Date(expiration).toISOString();
+  }
   const nextOverrides: BusinessAccessOverrides = {
     capabilities: sanitizedCaps,
     limits: sanitizedLimits,
     note: typeof payload.note === 'string' && payload.note.trim() ? payload.note.trim() : undefined,
+    expiresAt,
     updatedAt: now,
     updatedBy: adminEmail,
   };
@@ -558,6 +623,52 @@ export async function archiveBusiness(
   return normalizeBusiness(updatedSnap.id, updatedSnap.data());
 }
 
+const BUSINESS_TRASH_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
+export function canPurgeBusiness(trash: BusinessDoc['trash'], now = Date.now()): boolean {
+  return Boolean(trash && Date.parse(trash.purgeAfter) <= now);
+}
+
+export async function changeBusinessRecoveryState(
+  businessId: string,
+  action: 'trash' | 'restore' | 'unarchive',
+  adminUid: string,
+  adminEmail: string,
+): Promise<BusinessDoc> {
+  const ref = db.collection('businesses').doc(businessId);
+  return db.runTransaction(async tx => {
+    const snapshot = await tx.get(ref);
+    if (!snapshot.exists) throw new Error('Business not found');
+    const business = snapshot.data() as BusinessDoc;
+    const now = new Date();
+    const updatedAt = now.toISOString();
+    const before = { status: business.status || 'ACTIVE', trash: business.trash || null };
+    let after: typeof before;
+    if (action === 'trash') {
+      if (before.trash) return normalizeBusiness(businessId, business);
+      after = { status: 'ARCHIVED', trash: {
+        movedAt: updatedAt, purgeAfter: new Date(now.getTime() + BUSINESS_TRASH_WINDOW_MS).toISOString(),
+        previousStatus: before.status,
+      } };
+    } else if (action === 'restore') {
+      if (!before.trash || before.trash.purgingAt) throw new Error('This business is no longer available to restore');
+      after = { status: before.trash.previousStatus, trash: null };
+    } else {
+      if (before.status !== 'ARCHIVED' || before.trash) throw new Error('This business cannot be unarchived');
+      after = { status: 'SUSPENDED', trash: null };
+    }
+    tx.update(ref, {
+      status: after.status, trash: after.trash || FieldValue.delete(), updatedAt,
+      ...(action === 'trash' && { forceReauthAt: updatedAt }),
+    });
+    const audit = buildAuditLogEntry({
+      adminUid, adminEmail, action: 'biz.' + action, resourceType: 'business', resourceId: businessId, before, after,
+    });
+    tx.set(db.collection('adminAuditLogs').doc(audit.id), audit);
+    return normalizeBusiness(businessId, { ...business, ...after, updatedAt });
+  });
+}
+
 /**
  * List team members & synced/registered devices for a business
  */
@@ -573,33 +684,38 @@ export async function listBusinessControls(businessId: string): Promise<{
   }
 
   const bizRaw = bizSnap.data() as any;
-  const [membersSnap, devicesSnap] = await Promise.all([
+  const [membersSnap, devicesSnap, supportSnap] = await Promise.all([
     bizRef.collection('members').get(),
     bizRef.collection('devices').get(),
+    bizRef.collection('deviceSupport').get(),
   ]);
+  const deviceSupport = new Map(supportSnap.docs.map(doc => [doc.id, doc.data()]));
 
+  const ownerUid = String(bizRaw?.ownerUserId || bizRaw?.ownerUid || '').trim();
+  const contacts = await resolveOwnerContacts([
+    ownerUid, ...membersSnap.docs.map(doc => doc.id), ...devicesSnap.docs.map(doc => String(doc.get('uid') || '')),
+  ]);
   const members: BusinessMemberDoc[] = membersSnap.docs.map((d) => {
     const m = d.data() as any;
+    const contact = contacts.get(d.id);
     return {
       uid: d.id,
-      email: typeof m.email === 'string' ? m.email : undefined,
-      phone: typeof m.phone === 'string' ? m.phone : undefined,
-      displayName: typeof m.displayName === 'string' ? m.displayName : undefined,
+      email: m.email || contact?.email || (d.id === ownerUid ? bizRaw.ownerEmail : undefined),
+      phone: m.phone || contact?.phone || (d.id === ownerUid ? bizRaw.businessPhone : undefined),
+      displayName: m.displayName || contact?.displayName,
       role: String(m.role || 'STAFF'),
       status: m.status === 'REVOKED' ? 'REVOKED' : 'ACTIVE',
       joinedAt: m.createdAt ? toIsoString(m.createdAt) : undefined,
     };
   });
 
-  const ownerUid = String(bizRaw?.ownerUserId || bizRaw?.ownerUid || '').trim();
   if (ownerUid && !members.some((m) => m.uid === ownerUid)) {
-    const contacts = await resolveOwnerContacts([ownerUid]);
     const c = contacts.get(ownerUid);
     members.unshift({
       uid: ownerUid,
       email: c?.email || bizRaw?.ownerEmail || undefined,
       phone: c?.phone || bizRaw?.businessPhone || bizRaw?.phone || undefined,
-      displayName: bizRaw?.displayName || bizRaw?.name || 'Owner',
+      displayName: c?.displayName,
       role: 'OWNER',
       status: 'ACTIVE',
       joinedAt: toIsoString(bizRaw?.createdAt),
@@ -608,10 +724,28 @@ export async function listBusinessControls(businessId: string): Promise<{
 
   const devices: BusinessDeviceDoc[] = devicesSnap.docs.map((d) => {
     const dev = d.data() as any;
+    const contact = contacts.get(dev.uid);
+    const support = deviceSupport.get(d.id);
+    const { recipientUid: _recipientUid, ...command } = support?.command || {};
     return {
       deviceId: d.id,
+      acknowledgedPolicyVersion: dev.acknowledgedPolicyVersion || undefined,
       uid: String(dev.uid || ''),
-      email: typeof dev.email === 'string' ? dev.email : undefined,
+      email: dev.email || contact?.email,
+      assignedName: contact?.displayName,
+      assignedPhone: contact?.phone,
+      model: dev.model,
+      androidVersion: dev.androidVersion,
+      manufacturer: dev.manufacturer,
+      androidSdkInt: dev.androidSdkInt,
+      appVersionCode: dev.appVersionCode,
+      support: support ? {
+        diagnostic: support.diagnostic,
+        recentDiagnostics: support.recentDiagnostics,
+        command: support.command ? command as NonNullable<BusinessDeviceDoc['support']>['command'] : undefined,
+      } : undefined,
+      lastSeenAt: dev.lastSeenAt ? toIsoString(dev.lastSeenAt) : undefined,
+      endpointActivity: dev.endpointActivity,
       appVersion: typeof dev.appVersion === 'string' ? dev.appVersion : undefined,
       lastSyncAt: toIsoString(dev.lastSyncAt),
       status: dev.status === 'REVOKED' ? 'REVOKED' : 'ACTIVE',
@@ -644,7 +778,7 @@ export async function listBusinessControls(businessId: string): Promise<{
 }
 
 /**
- * Revoke or restore a business team member & immediately revoke Firebase Auth refresh tokens
+ * Revoke or restore membership for this business.
  */
 export async function setBusinessMemberStatus(
   businessId: string,
@@ -654,27 +788,40 @@ export async function setBusinessMemberStatus(
   adminEmail: string,
 ): Promise<BusinessMemberDoc> {
   const bizRef = db.collection('businesses').doc(businessId);
-  const bizSnap = await bizRef.get();
-  if (!bizSnap.exists) {
-    throw new Error('Business not found');
-  }
-
   const memberRef = bizRef.collection('members').doc(uid);
-  const memberSnap = await memberRef.get();
-  if (!memberSnap.exists) {
-    throw new Error('Member not found');
-  }
-
-  const before = memberSnap.data() as any;
-  const now = new Date().toISOString();
-  await memberRef.update({
-    status,
-    updatedAt: now,
+  const indexRef = db.collection('users').doc(uid).collection('businessMemberships').doc(businessId);
+  const before = await db.runTransaction(async tx => {
+    const [biz, member, index] = await Promise.all([tx.get(bizRef), tx.get(memberRef), tx.get(indexRef)]);
+    if (!biz.exists) throw new Error('Business not found');
+    const business = biz.data()!;
+    const isOwner = (business.ownerUserId || business.ownerUid) === uid;
+    if (!member.exists && !isOwner) throw new Error('Member not found');
+    if (status === 'ACTIVE' && member.exists && member.get('status') !== 'ACTIVE') {
+      await checkMemberCapacity(tx, bizRef);
+    }
+    const previous: FirebaseFirestore.DocumentData = member.data() || { role: 'OWNER', status: 'ACTIVE' };
+    const role = isOwner ? 'OWNER' : previous.role === 'OWNER' ? 'MANAGER' : previous.role;
+    tx.update(bizRef, { memberAdmissionAt: FieldValue.serverTimestamp() });
+    tx.set(memberRef, {
+      ...(!member.exists && {
+        businessId, userId: uid, role: 'OWNER', outletScope: 'ALL_OUTLETS', assignedOutletIds: [],
+        invitedByUserId: uid, createdAt: FieldValue.serverTimestamp(),
+      }),
+      role, status, adminRevoked: status === 'REVOKED', ownerTransferRevocationAt: FieldValue.delete(),
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    tx.set(indexRef, {
+      businessId, userId: uid, businessDisplayName: business.displayName || business.name || businessId,
+      role, status, updatedAt: FieldValue.serverTimestamp(),
+      ...(!index.exists && { createdAt: FieldValue.serverTimestamp() }),
+    }, { merge: true });
+    tx.set(db.collection('users').doc(uid).collection('posActivity').doc(), {
+      action: status === 'REVOKED' ? 'Business access revoked' : 'Business access restored',
+      at: new Date().toISOString(), businessId,
+    });
+    return { role, status: previous.status, email: previous.email, phone: previous.phone,
+      displayName: previous.displayName, createdAt: previous.createdAt };
   });
-
-  if (status === 'REVOKED') {
-    await auth.revokeRefreshTokens(uid).catch(() => undefined);
-  }
 
   await writeAuditLog({
     adminUid,
@@ -729,14 +876,10 @@ export async function revokeBusinessDevice(
     revokedBy: adminEmail,
   };
 
-  await Promise.all([
-    devRef.set(nextDoc, { merge: true }),
-    bizRef.update({ forceReauthAt: now, updatedAt: now }),
-  ]);
-
-  if (nextDoc.uid) {
-    await auth.revokeRefreshTokens(nextDoc.uid).catch(() => undefined);
-  }
+  await devRef.set(nextDoc, { merge: true });
+  if (nextDoc.uid) await db.collection('users').doc(nextDoc.uid).collection('posActivity').add({
+    action: 'Device revoked', at: now, businessId, deviceId: trimmedDev,
+  });
 
   await writeAuditLog({
     adminUid,
@@ -887,9 +1030,8 @@ export async function updateClientAppPolicy(
 }
 
 /**
- * Permanently Remove & Terminate a business and all its associated records
- * (business doc, members, devices, subscription, payments, error logs, linked POS account & memberships).
- * Separate from suspendBusiness (Block), which only restricts access and preserves all data.
+ * Permanently remove a business after its Trash recovery period. Firebase
+ * Auth identities may be shared across businesses and are managed separately.
  */
 export async function terminateBusiness(
   businessId: string,
@@ -904,11 +1046,15 @@ export async function terminateBusiness(
   deletedAccount: boolean;
 }> {
   const bizRef = db.collection('businesses').doc(businessId);
-  const bizSnap = await bizRef.get();
-  if (!bizSnap.exists) {
-    throw new Error('Business not found');
-  }
-  const before = bizSnap.data() as any;
+  const before = await db.runTransaction(async tx => {
+    const snapshot = await tx.get(bizRef);
+    if (!snapshot.exists) throw new Error('Business not found');
+    if (snapshot.get('status') !== 'ARCHIVED' || !canPurgeBusiness(snapshot.get('trash'))) {
+      throw new Error('This business is still in its Trash recovery period');
+    }
+    if (!snapshot.get('trash.purgingAt')) tx.update(bizRef, { 'trash.purgingAt': new Date().toISOString() });
+    return snapshot.data()!;
+  });
 
   const [membersSnap, devicesSnap, accSnap, paymentsSnap, errorsSnap] = await Promise.all([
     bizRef.collection('members').get(),
@@ -936,19 +1082,10 @@ export async function terminateBusiness(
   for (const p of paymentsSnap.docs) refsToDelete.push(p.ref);
   for (const e of errorsSnap.docs) refsToDelete.push(e.ref);
 
-  let deletedAccount = false;
-  for (const a of accSnap.docs) {
-    refsToDelete.push(a.ref);
-    deletedAccount = true;
-    const fuid = String((a.data() as any)?.firebaseUid || '').trim();
-    if (fuid) {
-      await auth.revokeRefreshTokens(fuid).catch(() => undefined);
-      await auth.deleteUser(fuid).catch(() => undefined);
-    }
-  }
+  const deletedAccount = !accSnap.empty;
+  for (const account of accSnap.docs) refsToDelete.push(account.ref);
 
   refsToDelete.push(db.collection('subscriptions').doc(businessId));
-  refsToDelete.push(bizRef);
 
   // Deduplicate refs by path and commit in batches of 200
   const uniqueRefs = Array.from(new Map(refsToDelete.map((r) => [r.path, r])).values());
@@ -960,6 +1097,7 @@ export async function terminateBusiness(
     await batch.commit();
   }
 
+  await db.recursiveDelete(bizRef);
   await writeAuditLog({
     adminUid,
     adminEmail,

@@ -1,417 +1,149 @@
-Live Demo : https://pos-development-7fa10.web.app/
+# MarkOS Admin Panel
 
+The MarkOS Admin Panel manages businesses, POS accounts, subscriptions, versioned plans, and payment records. Administrators can also review audit logs and device activity, manage access, and send announcements to POS users.
 
-# POS Admin Panel
+[Open the hosted admin panel](https://pos-development-7fa10.web.app/)
 
-**Production-ready admin control panel for POS system management.**
+## Architecture
 
-Free-tier architecture ($0/month at launch) with upgrade path to paid plans.
+- **Admin web** — [React, TypeScript, and Vite](admin-web/package.json). Firebase Hosting serves the compiled app from `admin-web/dist`. The main admin screens use the [Functions API client](admin-web/src/lib/functions-api-client.ts).
+- **Authentication** — Firebase Auth signs users in. The browser sends a Firebase ID token to the API. Administrator requests require the `admin: true` claim and an active Firestore admin profile. The API checks capabilities for individual operations.
+- **Backend and data** — [Express](functions/src/index.ts) runs as the Firebase HTTPS function `api` in `asia-south1`. It uses the Firebase Admin SDK and the default Firestore database for businesses, subscriptions, plans, payments, and audit logs. Cloud Storage handles broadcast images. [firebase.json](firebase.json) defines Hosting, Functions, Firestore rules and indexes, Storage rules, and emulators.
+- **Android POS integration** — The separate POS app uses the [client API](functions/src/routes/client.ts) for entitlements, device acknowledgments, notifications, and diagnostics. The API issues ES256-signed offline entitlement tickets with a maximum lifetime of 72 hours. See the [Android integration handoff](ANDROID_ADMIN_HANDOFF.md) and [connector reference](ANDROID_ADMIN_CONNECTOR.md).
 
----
+## Support and recovery
 
-## 🎯 Overview
+- **Businesses → Status → Trash** lists removed businesses. Super Admins can restore a business to its prior status. Permanent deletion is a separate action available after 30 days. Verify the project's [backup and restore procedure](docs/runbooks/restore.md) with a disposable business.
+- **Business details** includes **Restore previous owner** for transfers recorded by the current backend. **Unarchive** returns an archived business to suspended status so an admin can review it before resuming access.
+- **Connected devices → View details** shows accepted endpoint requests, diagnostic reports, and device support actions. Commands wait for an Android acknowledgment. **Error Logs** filters and pages reports and allows support notes.
+- Deploy the updated [Firestore indexes](firestore.indexes.json) and wait for them to be ready before deploying the Functions that query them. Follow the Android handoff before expecting remote diagnostics and automatic error reports from a physical device.
 
-Complete admin panel system with:
-- **Backend API:** Cloudflare Worker (free tier, <10ms CPU)
-- **Admin Web:** React + TypeScript UI
-- **Offline Tickets:** 72-hour entitlement system for Android POS
-- **Free Tier:** Firestore Spark + Worker Free = $0/month
+## Run locally
 
-### Key Features
+### Localhost with live Firebase
 
-- ✅ Multi-level admin hierarchy (Super Admin, Sub Admin, Worker)
-- ✅ Capability-based access control (14 capabilities)
-- ✅ Business & subscription management
-- ✅ Payment ledger with reversals
-- ✅ Versioned plan catalog
-- ✅ Atomic audit logging
-- ✅ Offline entitlement tickets (ES256 signed, 72-hour window)
-- ✅ Clock-rollback detection for Android
-- ✅ Derived subscription states (no cron needed)
-- ✅ Optimistic concurrency control
-- ✅ Client-generated IDs for idempotency
+Use Node.js 22 and npm. Run these commands from the repository root.
 
----
-
-## 📁 Repository Structure
-
-```
-pos-admin-panel/
-├── contract/              # API contract (Orchestrator owns)
-│   ├── openapi.yaml      # Complete API specification
-│   ├── capabilities.json # Admin & plan capabilities
-│   └── vectors/          # Test vectors (22 test cases)
-│
-├── packages/shared/       # Shared types (Orchestrator owns)
-│   ├── src/
-│   │   ├── types.ts       # TypeScript definitions
-│   │   ├── state.ts       # State computation
-│   │   ├── capabilities.ts # Capability utilities
-│   │   └── constants.ts   # System constants
-│   └── dist/             # Compiled package
-│
-├── apps/api/             # Cloudflare Worker (Agent A)
-│   ├── src/
-│   │   ├── index.ts       # Main Hono app
-│   │   ├── middleware/    # Auth, errors, tracing
-│   │   ├── routes/        # 28 endpoint handlers
-│   │   ├── services/      # Token verifier, Firestore, ticket signer
-│   │   └── utils/         # Validation, ID generation
-│   ├── test/             # Unit & integration tests
-│   └── wrangler.toml     # Worker configuration
-│
-├── apps/admin-web/       # React admin UI (Agent B)
-│   ├── src/
-│   │   ├── pages/         # Dashboard, businesses, etc.
-│   │   ├── components/    # UI components
-│   │   ├── lib/          # API client, utilities
-│   │   └── auth/         # Auth provider
-│   └── dist/             # Build output (served by Worker)
-│
-├── apps/android-kit/     # Android ticket verifier (Agent B)
-│   └── src/              # ES256 verification, offline logic
-│
-├── tests/e2e/            # Playwright tests
-│   └── specs/            # Critical flow tests
-│
-└── docs/                 # Documentation
-    ├── MASTER_BLUEPRINT_FINAL.md   # Complete design (V4.2)
-    ├── PROJECT_STATUS.md           # Current progress
-    └── API_REFERENCE.md            # API documentation
+```sh
+npm ci --prefix packages/shared
+npm run build --prefix packages/shared
+npm ci --prefix admin-web
 ```
 
----
+Copy the Firebase Web app configuration into `admin-web/.env.local`. Set the API URL to the deployed `api` function for the same Firebase project.
 
-## 🚀 Quick Start
-
-### Prerequisites
-
-- Node.js 20+
-- npm or pnpm
-- Cloudflare account (free tier)
-- Firebase account (Spark plan)
-- Wrangler CLI (`npm install -g wrangler`)
-
-### 1. Install Dependencies
-
-```bash
-# Install all packages
-npm install
-
-# Install shared types
-cd packages/shared
-npm install
-npm run build
-
-# Install API dependencies
-cd ../apps/api
-npm install
-
-# Install web app dependencies
-cd ../apps/admin-web
-npm install
+```dotenv
+VITE_FIREBASE_API_KEY=<web API key>
+VITE_FIREBASE_AUTH_DOMAIN=pos-development-7fa10.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=pos-development-7fa10
+VITE_FIREBASE_APP_ID=<Firebase Web app ID>
+VITE_USE_EMULATOR=false
+VITE_CF_API_URL=https://asia-south1-pos-development-7fa10.cloudfunctions.net/api
 ```
 
-### 2. Configure Firebase
-
-Create two Firebase projects:
-
-#### Identity Project (existing or new)
-- Firebase Auth enabled
-- Used by: Admin web + POS app + staff
-
-#### Control Project (new: `pos-control`)
-```bash
-firebase projects:create pos-control
+```sh
+npm run dev --prefix admin-web -- --host localhost --port 5173 --strictPort
 ```
 
-Set Firestore security rules (deny all):
-```javascript
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{db}/documents {
-    match /{document=**} { allow read, write: if false; }
-  }
-}
+Open [http://localhost:5173](http://localhost:5173) and sign in with an existing Firebase administrator. Changes you save use the selected project's live data. The local frontend loads your current web code and calls the deployed API. Changes to Functions and Firestore rules take effect when those changes are rolled out to the selected Firebase project.
+
+Set `DEFAULT_SUPER_ADMIN_EMAIL` in the Functions deployment environment if you use email-based bootstrap protection. The existing persisted `isDefaultSuperAdmin` flag also protects the designated administrator.
+
+### Run the Functions code on localhost
+
+To load the Functions from your checkout without an emulator or deployment, open a second PowerShell terminal at the repository root.
+
+```powershell
+npm ci --prefix functions
+npm run build --prefix functions
+$env:GCLOUD_PROJECT = 'pos-development-7fa10'
+node -e "require('node:http').createServer(require('./functions/lib/index.js').api).listen(5002, 'localhost')"
 ```
 
-Create service account:
-1. Go to Project Settings → Service Accounts
-2. Generate new private key
-3. Save JSON file (keep secure!)
+Open [http://localhost:5002/health](http://localhost:5002/health) to check the local API. To test authenticated features through this process, provide Google Application Default Credentials authorized for the selected project and the project’s Functions secrets through the process environment. Set `VITE_CF_API_URL=http://localhost:5002` and restart Vite to route the localhost panel to that process. Local Functions authenticate against the chosen Firebase project and can modify its live data.
 
-### 3. Configure Cloudflare Worker
+### Optional isolated environment
 
-```bash
-cd apps/api
+Use the Firebase Emulator Suite with the demo project `demo-mark-os-test` for isolated test data. You need Java 21 for the Firestore emulator and the [Firebase CLI](https://firebase.google.com/docs/cli).
 
-# Set secrets
-wrangler secret put FIREBASE_SERVICE_ACCOUNT_JSON
-# Paste the entire JSON content
+### 1. Install dependencies and build
 
-wrangler secret put FIREBASE_PROJECT_ID
-# Enter: pos-control
-
-wrangler secret put FIREBASE_IDENTITY_PROJECT_ID  
-# Enter: your-identity-project-id
-
-# Generate ES256 key pair for ticket signing
-node scripts/generate-signing-key.js
-
-wrangler secret put TICKET_SIGNING_PRIVATE_KEY_JWK
-# Paste the private key JWK
+```sh
+npm install -g firebase-tools
+npm ci
+npm ci --prefix packages/shared
+npm run build --prefix packages/shared
+npm ci --prefix functions
+npm run build --prefix functions
+npm ci --prefix admin-web
 ```
 
-### 4. Deploy
+The root dependencies are used by the emulator admin script. Build `packages/shared` before starting the web app and rebuild Functions after backend changes.
 
-#### Development
-```bash
-# API (dev mode)
-cd apps/api
-npm run dev
+### 2. Configure the web app and local secrets
 
-# Admin web (dev mode)
-cd apps/admin-web
-npm run dev
+Create or update `admin-web/.env.local` with these values. The Firebase web identifiers below are placeholders for the demo project.
+
+```dotenv
+VITE_FIREBASE_API_KEY=demo-api-key
+VITE_FIREBASE_AUTH_DOMAIN=demo-mark-os-test.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=demo-mark-os-test
+VITE_FIREBASE_APP_ID=1:123456789:web:demo
+VITE_USE_EMULATOR=true
+VITE_AUTH_EMULATOR_URL=http://127.0.0.1:9099
+VITE_FIRESTORE_EMULATOR_HOST=127.0.0.1
+VITE_FIRESTORE_EMULATOR_PORT=8080
+VITE_CF_API_URL=http://127.0.0.1:5001/demo-mark-os-test/asia-south1/api
 ```
 
-#### Production
-```bash
-# Build admin web
-cd apps/admin-web
-npm run build
+`VITE_USE_EMULATOR` routes the Auth and Firestore SDKs to the emulators. Set `VITE_CF_API_URL` as well because the REST client otherwise defaults to the hosted Functions API. Restart Vite after editing the file.
 
-# Deploy Worker (includes static assets)
-cd ../api
-npm run deploy
+Generate a development phone-hash secret and a P-256 ticket-signing key in `functions/.secret.local`. Run this once from the repository root. The command preserves an existing file by failing if it already exists. Keep the file out of version control. [Firebase Functions emulator configuration](https://firebase.google.com/docs/emulator-suite/connect_functions)
+
+```sh
+node -e "const fs = require('node:fs'); const crypto = require('node:crypto'); const { privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1', privateKeyEncoding: { format: 'pem', type: 'pkcs8' } }); fs.writeFileSync('functions/.secret.local', 'PHONE_HASH_SECRET=' + crypto.randomBytes(32).toString('hex') + '\nTICKET_ES256_PRIVATE_KEY=' + JSON.stringify(privateKey) + '\n', { flag: 'wx' });"
 ```
 
-### 5. Bootstrap First Super Admin
+### 3. Start the emulators and sign in
 
-```bash
-# Run bootstrap script
-node scripts/bootstrap-admin.js --uid="user-uid-from-firebase-auth" --email="admin@example.com"
+In the first terminal, start the local services.
+
+```sh
+firebase emulators:start --project demo-mark-os-test --only auth,firestore,functions
 ```
 
----
+Once the emulators are ready, use a second terminal to create the test admin and start Vite.
 
-## 🧪 Testing
-
-### Unit Tests
-```bash
-cd apps/api
-npm test
-
-cd ../admin-web
-npm test
+```sh
+node scripts/create-admin-emulator.js
+npm run dev --prefix admin-web -- --port 5173 --strictPort
 ```
 
-### Integration Tests
-```bash
-cd apps/api
-npm run test:integration
+Open [http://localhost:5173](http://localhost:5173) and sign in with the email and password printed by the script. Use the email/password form. On a fresh emulator, the first authenticated API request creates the Super Admin profile if the `admins` collection is empty. The dashboard starts with empty business data.
+
+The [Emulator Suite UI](http://127.0.0.1:4000) shows the local Auth users and Firestore data. To verify Functions is responding, open the [local API health endpoint](http://127.0.0.1:5001/demo-mark-os-test/asia-south1/api/health). Keep the browser on `localhost:5173`, which is an allowed origin in the API.
+
+## Tests and builds
+
+From the repository root:
+
+```sh
+npm test --prefix admin-web
+npm test --prefix functions
+npm run build --prefix admin-web
 ```
 
-### E2E Tests (Playwright)
-```bash
-cd tests/e2e
-npx playwright install
-npx playwright test
+The Firestore emulator may start with open rules because the deployment config declares multiple databases. The rules test suite explicitly loads [firestore.rules](firestore.rules). Run it with the demo Firestore emulator on port 8080:
+
+```sh
+npm ci --prefix tests
+npm run test:security --prefix tests
 ```
 
-### Performance Test
-```bash
-cd apps/api
-npm run deploy
+The [Playwright suite](tests/e2e) and its [emulator seed script](scripts/seed-e2e.mjs) are separate from the local smoke test above. The suite's [API helper](tests/e2e/helpers/api.ts) still defaults to the former Worker URL. Set `API_BASE_URL` to the local Functions URL when using that helper against the emulators.
 
-# Monitor CPU usage
-wrangler tail --format=pretty
-```
+## More documentation
 
----
-
-## 📚 Documentation
-
-### API Reference
-See [/contract/openapi.yaml](/contract/openapi.yaml) or visit `/api/v1/docs` when deployed.
-
-### Design Document
-Complete architecture in [MASTER_BLUEPRINT_FINAL.md](/docs/MASTER_BLUEPRINT_FINAL.md)
-
-### Project Status
-Current progress in [PROJECT_STATUS.md](/PROJECT_STATUS.md)
-
----
-
-## 🏗️ Architecture
-
-### Free-Tier Stack
-
-```
-Admin Web (React)
-        ↓ Bearer token
-Cloudflare Worker (Free)
-  - Verify Firebase token
-  - Check capabilities
-  - Rate limiting
-  - Sign tickets (ES256)
-        ↓ Service account
-Firebase "pos-control" (Spark)
-  - Admins, businesses
-  - Subscriptions, plans
-  - Payments, audit logs
-
-Firebase "identity" (Spark)
-  - Firebase Auth
-  - POS app data
-
-Android POS App
-  - Offline tickets (72h)
-  - Clock-rollback detection
-```
-
-### Key Concepts
-
-#### Subscription States
-Computed from timestamps (no cron):
-- **TRIAL:** Within 7-day trial period
-- **PAID:** More than 7 days before expiry
-- **EXPIRING:** Within 7 days of expiry (warning)
-- **FROZEN:** Expired or admin-suspended (read-only POS)
-
-#### Offline Tickets
-- ES256-signed entitlement payloads
-- Valid for 72 hours max
-- Clock-rollback detection (boot count + high-water mark)
-- FROZEN state = read-only POS (can upload pre-freeze records)
-
-#### Admin Capabilities
-14 fine-grained capabilities:
-- `business.read`, `business.write`, `business.transfer`
-- `subscription.read`, `subscription.assign`
-- `plan.read`, `plan.write`
-- `payment.read`, `payment.record`
-- `admin.read`, `admin.manage`
-- `audit.read`, `audit.delete`
-- `export.run`
-
-#### Last-Super-Admin Protection
-Transaction-based counter prevents deleting the last Super Admin.
-
-#### Atomic Audit Logging
-Every mutation writes an audit entry in the same Firestore commit.
-
----
-
-## 📊 Quotas & Limits (Free Tier)
-
-### Cloudflare Worker Free
-- 100,000 requests/day
-- 10ms CPU per request
-- 128MB memory
-- 50 subrequests per invocation
-
-**Estimated capacity:** 500 businesses, 6,000 ticket requests/day
-
-### Firebase Spark
-- 50,000 reads/day
-- 20,000 writes/day
-- 1 GiB storage
-
-**Estimated capacity:** 500 businesses, mixed admin + POS activity
-
-### Upgrade Path
-When limits are reached:
-- **Workers Paid:** $5/month base
-- **Firebase Blaze:** Pay-as-you-go (set budget alerts)
-
----
-
-## 🔒 Security
-
-- Firebase ID token verification (RS256)
-- Capability-based authorization
-- Recent auth requirement for sensitive actions (<5 min)
-- Rate limiting (60/min reads, 20/min writes)
-- Strict CSP headers
-- No CORS (same origin)
-- Input validation (Zod schemas)
-- Audit logging (append-only)
-- Service account authentication (Firestore)
-- ES256 ticket signing (private key in Worker secret)
-
----
-
-## 🛠️ Development
-
-### Code Style
-- TypeScript strict mode
-- ESLint + Prettier
-- Conventional commits
-
-### Git Workflow
-- `main` branch protected
-- Feature branches: `agent-a/<feature>` or `agent-b/<feature>`
-- Pull requests required (reviewed by orchestrator)
-- CODEOWNERS enforced
-
-### Testing Requirements
-- 80% unit test coverage
-- 100% coverage of critical flows
-- All contract test vectors passing
-- Performance: CPU p99 < 8ms
-
----
-
-## 📈 Monitoring
-
-### Cloudflare Dashboard
-- Request volume
-- CPU time (p50, p95, p99)
-- Error rates
-- Geographic distribution
-
-### Firebase Console
-- Firestore usage (reads/writes/storage)
-- Auth activity
-- Quota consumption
-
-### Custom Monitoring
-- `/health` endpoint (uptime)
-- Audit log review
-- Manual quota checks
-
----
-
-## 📝 License
-
-MIT License - see LICENSE file
-
----
-
-## 🤝 Contributing
-
-This project follows a structured two-agent build process:
-
-- **Agent A (Backend):** Owns `/apps/api`
-- **Agent B (Frontend+Android):** Owns `/apps/admin-web` and `/apps/android-kit`
-- **Orchestrator:** Owns `/contract`, `/packages/shared`, and `/docs`
-
-See [CODEOWNERS](/CODEOWNERS) for details.
-
----
-
-## 📞 Support
-
-For issues or questions:
-1. Check [PROJECT_STATUS.md](/PROJECT_STATUS.md) for current state
-2. Review [MASTER_BLUEPRINT_FINAL.md](/docs/MASTER_BLUEPRINT_FINAL.md) for design decisions
-3. Open an issue with logs and context
-
----
-
-**Built with:** Cloudflare Workers, Hono, Firebase, React, TypeScript, Vite, Playwright
-
-**Status:** Backend in progress (40%), Web pending, Android pending
-
-**Next:** Complete backend API, integrate admin web, test end-to-end
+- [Admin user guide](ADMIN_USER_GUIDE.md)
+- [Firebase Functions API notes](FUNCTIONS_API.md) and [route implementations](functions/src/routes)
+- [OpenAPI contract and test vectors](contract) for the original API design

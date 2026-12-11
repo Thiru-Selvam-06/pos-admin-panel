@@ -1,5 +1,6 @@
 export type PageId =
   | 'dashboard'
+  | 'users'
   | 'businesses'
   | 'subscriptions'
   | 'phone-search'

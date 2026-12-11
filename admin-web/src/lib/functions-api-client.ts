@@ -11,6 +11,10 @@ import type {
   BusinessDevice,
   BusinessDiagnosticsResponse,
   BusinessErrorLog,
+  BusinessErrorPage,
+  BusinessErrorQuery,
+  DeviceSupportAction,
+  DeviceSupportState,
   BusinessMember,
   ChangeSubscriptionPlanPayload,
   ClientAppPolicy,
@@ -40,6 +44,22 @@ import type {
 export const API_BASE_URL =
   import.meta.env.VITE_CF_API_URL ||
   'https://asia-south1-pos-development-7fa10.cloudfunctions.net/api';
+
+export interface PosUserDirectoryEntry {
+  uid: string;
+  name?: string;
+  email?: string;
+  phone?: string;
+  disabled: boolean;
+  lastLogin?: string;
+  activity: { action: string; at: string }[];
+  businesses: {
+    businessId: string; name: string; role: string; status: string;
+    permissions: string[]; permissionsCustomized: boolean; assignedOutletIds: string[];
+    outlets: { id: string; name: string }[];
+    devices: { id: string; status: string; model?: string; lastSeenAt?: string; lastSyncAt?: string }[];
+  }[];
+}
 
 export class ApiHttpError extends Error {
   constructor(
@@ -614,23 +634,12 @@ export const functionsApiClient = {
   },
 
   // Business Error & Crash Telemetry
-  listBusinessErrors(params?: {
-    businessId?: string;
-    severity?: string;
-    resolved?: string;
-    limit?: number;
-  }): Promise<{ errors: BusinessErrorLog[] }> {
-    const qs = buildQuery({
-      businessId: params?.businessId,
-      severity: params?.severity,
-      resolved: params?.resolved,
-      limit: params?.limit,
-    });
-    return apiGet<{ errors: BusinessErrorLog[] }>(`/errors${qs}`);
+  listBusinessErrors(params?: BusinessErrorQuery): Promise<BusinessErrorPage> {
+    return apiGet<BusinessErrorPage>(`/errors${buildQuery({ ...params })}`);
   },
 
-  resolveBusinessError(id: string, resolved = true): Promise<BusinessErrorLog> {
-    return apiPatch<BusinessErrorLog>(`/errors/${encodeURIComponent(id)}`, { resolved });
+  resolveBusinessError(id: string, resolved = true, resolutionNote?: string): Promise<BusinessErrorLog> {
+    return apiPatch<BusinessErrorLog>(`/errors/${encodeURIComponent(id)}`, { resolved, resolutionNote });
   },
 
   deleteBusinessError(id: string): Promise<void> {
@@ -656,6 +665,10 @@ export const functionsApiClient = {
     return apiPost<Business>(`/businesses/${encodeURIComponent(businessId)}/archive`);
   },
 
+  recoverBusiness(businessId: string, action: 'trash' | 'restore' | 'unarchive' | 'restore-previous-owner'): Promise<Business> {
+    return apiPost<Business>(`/businesses/${encodeURIComponent(businessId)}/${action}`);
+  },
+
   terminateBusiness(businessId: string): Promise<{
     businessId: string;
     deletedMembers: number;
@@ -664,11 +677,15 @@ export const functionsApiClient = {
     deletedErrors: number;
     deletedAccount: boolean;
   }> {
-    return apiDelete(`/businesses/${encodeURIComponent(businessId)}/terminate`);
+    return apiDelete(`/businesses/${encodeURIComponent(businessId)}/purge`);
   },
 
   getBusinessControls(businessId: string): Promise<BusinessControlsResponse> {
     return apiGet<BusinessControlsResponse>(`/businesses/${encodeURIComponent(businessId)}/controls`);
+  },
+
+  requestDeviceSupport(businessId: string, deviceId: string, action: DeviceSupportAction): Promise<DeviceSupportState['command']> {
+    return apiPost(`/businesses/${encodeURIComponent(businessId)}/devices/${encodeURIComponent(deviceId)}/support`, { action });
   },
 
   getBusinessDiagnostics(businessId: string): Promise<BusinessDiagnosticsResponse> {
@@ -686,6 +703,26 @@ export const functionsApiClient = {
       `/businesses/${encodeURIComponent(businessId)}/members/${encodeURIComponent(uid)}`,
       { status },
     );
+  },
+
+  findPosUser(query: string): Promise<PosUserDirectoryEntry | null> {
+    return apiGet('/users?q=' + encodeURIComponent(query));
+  },
+
+  updatePosUser(uid: string, action: 'block' | 'unblock' | 'logout') {
+    return apiPatch('/users/' + encodeURIComponent(uid), { action });
+  },
+
+  savePosStaff(payload: { businessId: string; uid?: string; phone?: string; role: string; assignedOutletIds: string[]; permissionKeys?: string[] }) {
+    return apiPost('/users/staff', payload);
+  },
+
+  getStaffOutlets(businessId: string) {
+    return apiGet<{ name: string; outlets: { id: string; name: string }[] }>(`/users/staff/outlets/${encodeURIComponent(businessId)}`);
+  },
+
+  restorePosDevice(businessId: string, deviceId: string) {
+    return apiPatch('/businesses/' + encodeURIComponent(businessId) + '/devices/' + encodeURIComponent(deviceId), {});
   },
 
   revokeBusinessDevice(businessId: string, deviceId: string): Promise<BusinessDevice> {

@@ -34,11 +34,13 @@ export interface BusinessAccessOverrides {
     userLimit?: number;
   };
   note?: string;
+  expiresAt?: string;
   updatedAt?: string;
   updatedBy?: string;
 }
 
 export interface BroadcastNotificationDoc {
+  kind?: 'REMINDER' | 'ALERT';
   id: string;
   title: string;
   message: string;
@@ -46,9 +48,15 @@ export interface BroadcastNotificationDoc {
   imageStoragePath?: string | null;
   priority: 'INFO' | 'WARNING' | 'URGENT';
   targetAudience: 'ALL' | 'TRIAL' | 'PAID';
+  targetBusinessId?: string;
+  targetBusinessName?: string;
+  targetDeviceId?: string;
+  targetDeviceName?: string;
+  targetUid?: string;
   sendMode: 'IMMEDIATE' | 'SCHEDULED';
   scheduledFor: string;
   expiresAt?: string | null;
+  displaySeconds?: number;
   showAsPopup: boolean;
   status: 'SENT' | 'SCHEDULED' | 'CANCELLED';
   createdAt: string;
@@ -74,11 +82,14 @@ export interface BusinessDoc {
     deviceId: string;
     appVersion: string;
     acknowledgedPlanId?: string | null;
+    acknowledgedPolicyVersion?: string | null;
     acknowledgedPlanVersion?: number | null;
     acknowledgedState?: string | null;
     acknowledgedBusinessStatus?: string | null;
   };
   status: 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
+  trash?: { movedAt: string; purgeAfter: string; previousStatus: BusinessDoc['status']; purgingAt?: string };
+  previousOwner?: { uid: string; email?: string; transferredAt: string };
   createdAt: string;
   updatedAt: string;
   createdBy: string;
@@ -268,6 +279,8 @@ export interface OfflineTicketPayload {
 }
 
 export interface OfflineTicketResponse {
+  policyVersion?: string;
+  requiresReportPolicy?: boolean;
   ticket: string;
   expiresAt: string;
   mustSyncBefore: string;
@@ -331,6 +344,12 @@ export interface BusinessErrorLogDoc {
   businessName?: string;
   deviceId?: string;
   appVersion?: string;
+  model?: string;
+  androidVersion?: string;
+  appVersionCode?: number;
+  occurredAt?: string;
+  firstSeenAt?: string;
+  occurrences?: number;
   uid?: string;
   userEmail?: string;
   severity: 'WARN' | 'ERROR' | 'FATAL';
@@ -342,6 +361,7 @@ export interface BusinessErrorLogDoc {
   resolved: boolean;
   resolvedBy?: string;
   resolvedAt?: string;
+  resolutionNote?: string;
   createdAt: string;
 }
 
@@ -356,6 +376,17 @@ export interface ClientAppPolicyDoc {
 }
 
 export interface BusinessDeviceDoc {
+  model?: string;
+  androidVersion?: string;
+  manufacturer?: string;
+  androidSdkInt?: number;
+  appVersionCode?: number;
+  support?: DeviceSupportState;
+  lastSeenAt?: string;
+  endpointActivity?: Record<string, string>;
+  assignedName?: string;
+  assignedPhone?: string;
+  acknowledgedPolicyVersion?: string;
   deviceId: string;
   uid: string;
   email?: string;
@@ -364,6 +395,32 @@ export interface BusinessDeviceDoc {
   status: 'ACTIVE' | 'REVOKED';
   revokedAt?: string;
   revokedBy?: string;
+}
+
+export type DeviceSupportAction = 'CHECK_CONNECTION' | 'REFRESH_ACCESS' | 'REGISTER_PUSH';
+export type DeviceCheckStatus = 'PASSED' | 'FAILED' | 'SKIPPED';
+
+export interface DeviceDiagnosticReport {
+  referenceId: string;
+  occurredAt: string;
+  receivedAt: string;
+  checks: { id: string; status: DeviceCheckStatus; detail?: string; httpStatus?: number }[];
+}
+
+export interface DeviceSupportCommand {
+  id: string;
+  action: DeviceSupportAction;
+  status: 'PENDING' | 'APPLIED' | 'FAILED';
+  requestedAt: string;
+  expiresAt: string;
+  completedAt?: string;
+  detail?: string;
+}
+
+export interface DeviceSupportState {
+  command?: DeviceSupportCommand;
+  diagnostic?: DeviceDiagnosticReport;
+  recentDiagnostics?: DeviceDiagnosticReport[];
 }
 
 export interface BusinessMemberDoc {

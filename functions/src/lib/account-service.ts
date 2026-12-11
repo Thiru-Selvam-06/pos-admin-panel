@@ -4,7 +4,10 @@ import {
   UpdateAccountPayload 
 } from '../types';
 import { writeAuditLog } from './audit-service';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
+import { checkMemberCapacity } from './member-capacity';
 import { db, auth } from './firebase-admin';
+import { updatePosLogin } from './pos-login-service';
 
 /**
  * Get account for a business
@@ -90,14 +93,64 @@ export async function createAccount(
     createdBy: adminUid,
   };
 
-  // Use transaction to create account and update business
-  await db.runTransaction(async (transaction) => {
-    transaction.set(accountRef, account);
-    transaction.update(db.collection('businesses').doc(businessId), {
-      accountId: account.id,
-      updatedAt: now,
+  const businessRef = businessDoc.ref;
+  try {
+    await db.runTransaction(async tx => {
+      const current = await tx.get(businessRef);
+      if (!current.exists) throw new Error('Business not found');
+      if (current.get('accountId')) throw new Error('Business already has an account');
+      await checkMemberCapacity(tx, businessRef);
+
+      const role = current.get('ownerUserId') || current.get('ownerUid') ? 'MANAGER' : 'OWNER';
+      const displayName = current.get('displayName') || current.get('name') || businessId;
+      const outlets = role === 'OWNER' ? await tx.get(businessRef.collection('outlets')) : null;
+      const ownerFields: Record<string, unknown> = {};
+      if (outlets) {
+        const primary = outlets.docs.find(outlet => outlet.get('status') === 'ACTIVE')?.ref;
+        const outlet = primary || businessRef.collection('outlets').doc();
+        Object.assign(ownerFields, {
+          businessId, displayName, primaryOutletId: outlet.id, ownerUid: authUser.uid,
+          ownerUserId: authUser.uid, ownerEmail: email, businessEmail: email,
+          currencyCode: current.get('currencyCode') || 'INR', countryCode: current.get('countryCode') || 'IN',
+          planTier: current.get('planTier') || 'FREE',
+        });
+        const createdAt = current.get('createdAt');
+        if (typeof createdAt === 'string' && Number.isFinite(Date.parse(createdAt))) {
+          ownerFields.createdAt = Timestamp.fromMillis(Date.parse(createdAt));
+        }
+        if (!primary) {
+          tx.set(outlet, {
+            businessId, outletId: outlet.id, ownerUserId: authUser.uid, authorizedMemberUids: [authUser.uid],
+            status: 'ACTIVE', name: 'Main Outlet', code: 'MAIN', timezone: 'Asia/Kolkata',
+            createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+        for (const existing of outlets.docs) {
+          tx.update(existing.ref, {
+            ownerUserId: authUser.uid, authorizedMemberUids: FieldValue.arrayUnion(authUser.uid),
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+      }
+      const member = { businessId, userId: authUser.uid, role, status: 'ACTIVE',
+        createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() };
+      tx.set(accountRef, account);
+      tx.set(businessRef.collection('members').doc(authUser.uid), {
+        ...member, outletScope: 'ALL_OUTLETS', assignedOutletIds: [],
+        invitedByUserId: current.get('ownerUserId') || current.get('ownerUid') || authUser.uid,
+      });
+      tx.set(db.collection('users').doc(authUser.uid).collection('businessMemberships').doc(businessId), {
+        ...member, businessDisplayName: displayName,
+      });
+      tx.update(businessRef, {
+        accountId: account.id, ...ownerFields, updatedAt: FieldValue.serverTimestamp(),
+      });
     });
-  });
+  } catch (error) {
+    // A failed link must not leave an orphan login that prevents a retry.
+    if (!(await accountRef.get()).exists) await auth.deleteUser(authUser.uid);
+    throw error;
+  }
 
   // Write audit log
   await writeAuditLog({
@@ -149,7 +202,7 @@ export async function updateAccount(
   }
 
   const updates: Partial<AccountDoc> = {
-    ...payload,
+    ...(payload.email !== undefined && { email: payload.email }),
     updatedAt: new Date().toISOString(),
   };
 
@@ -195,9 +248,7 @@ export async function disableAccount(
 
   // Disable Firebase Auth user
   if (before.firebaseUid) {
-    await auth.updateUser(before.firebaseUid, {
-      disabled: true,
-    });
+    await updatePosLogin(before.firebaseUid, 'block');
   }
 
   const updates = {
@@ -244,9 +295,7 @@ export async function enableAccount(
   }
 
   if (before.firebaseUid) {
-    await auth.updateUser(before.firebaseUid, {
-      disabled: false,
-    });
+    await updatePosLogin(before.firebaseUid, 'unblock');
   }
 
   const updates = {

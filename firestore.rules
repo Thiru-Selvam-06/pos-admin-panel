@@ -93,7 +93,15 @@ service cloud.firestore {
       return request.auth != null &&
         request.auth.uid is string &&
         request.auth.uid.size() >= 1 &&
-        request.auth.uid.size() <= 128;
+        request.auth.uid.size() <= 128 &&
+        hasValidPosSession(request.auth.uid);
+    }
+
+    function hasValidPosSession(uid) {
+      let path = /databases/$(database)/documents/posLoginControls/$(uid);
+      let control = exists(path) ? get(path).data : {};
+      return control.get('disabled', false) != true &&
+        request.auth.token.get('auth_time', 0) >= control.get('authValidSince', 0);
     }
 
     function isValidId(id) {
@@ -183,10 +191,6 @@ service cloud.firestore {
       return /databases/$(database)/documents/businessInvitations/$(invitationId);
     }
 
-    function invitationData(invitationId) {
-      return get(invitationDocPath(invitationId)).data;
-    }
-
     function businessData(businessId) {
       return get(businessDocPath(businessId)).data;
     }
@@ -202,6 +206,34 @@ service cloud.firestore {
     function isBusinessActive(businessId) {
       return exists(businessDocPath(businessId)) &&
         businessData(businessId).status == 'ACTIVE';
+    }
+
+    function subscriptionInstant(value) {
+      return value is timestamp ? value : value is int ? timestamp.value(value) :
+        value is string && value.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{3})?Z')
+          ? isoSubscriptionInstant(value) : timestamp.value(0);
+    }
+
+    function isoSubscriptionInstant(value) {
+      let fields = value.split('[-T:.Z]');
+      return timestamp.date(int(fields[0]), int(fields[1]), int(fields[2])) +
+        duration.value(int(fields[3]), 'h') + duration.value(int(fields[4]), 'm') +
+        duration.value(int(fields[5]), 's') +
+        duration.value(value.size() == 24 ? int(fields[6]) : 0, 'ms');
+    }
+
+    // Preserve read access to historical transactions at expiry.
+    function subscriptionAllowsWrites(businessId) {
+      let path = /databases/$(database)/documents/subscriptions/$(businessId);
+      let sub = exists(path) ? get(path).data : {};
+      let starts = subscriptionInstant(sub.get('startsAt', sub.get('startsAtMs', null)));
+      let expires = subscriptionInstant(sub.get('expiresAt', sub.get('expiresAtMs', null)));
+      let created = subscriptionInstant(businessData(businessId).get('createdAt', null));
+      let trialActive = created.toMillis() == 0 || created + duration.value(7, 'd') > request.time;
+      return !(sub.get('adminOverride', '') == 'SUSPENDED') &&
+        !(sub.get('status', '') in ['FROZEN', 'EXPIRED', 'CANCELLED', 'SUSPENDED']) &&
+        (starts.toMillis() == 0 || starts <= request.time) &&
+        (sub.size() == 0 ? trialActive : expires > request.time);
     }
 
     function isBusinessArchived(businessId) {
@@ -832,11 +864,8 @@ service cloud.firestore {
         allow create: if isSignedIn() &&
           isValidId(businessId) &&
           isValidId(memberId) &&
-          incoming().keys().hasAll(['businessId', 'userId', 'role', 'outletScope', 'assignedOutletIds', 'status', 'invitedByUserId', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['businessId', 'userId', 'role', 'outletScope', 'assignedOutletIds', 'status', 'invitedByUserId', 'invitationId', 'permissions', 'permissionsCustomized', 'createdAt', 'updatedAt']) &&
-          isValidBusinessMember(incoming(), businessId, memberId) && (
-            // Action A: Founding owner atomic bootstrap (ONLY when business does not exist yet)
-            (
+          incoming().keys().hasOnly(['businessId', 'userId', 'role', 'outletScope', 'assignedOutletIds', 'status', 'invitedByUserId', 'createdAt', 'updatedAt']) &&
+          isValidBusinessMember(incoming(), businessId, memberId) &&
               incoming().invitedByUserId == request.auth.uid &&
               memberId == request.auth.uid &&
               incoming().role == 'OWNER' &&
@@ -847,25 +876,7 @@ service cloud.firestore {
               existsAfter(businessDocPath(businessId)) &&
               getAfter(businessDocPath(businessId)).data.ownerUserId == request.auth.uid &&
               getAfter(businessDocPath(businessId)).data.status == 'ACTIVE' &&
-              existsAfter(userMembershipIndexPath(request.auth.uid, businessId))
-            ) ||
-            // Action B: Verified active OWNER adds non-owner staff on an ACTIVE business
-            (
-              incoming().invitedByUserId == request.auth.uid &&
-              memberId != request.auth.uid &&
-              incoming().role != 'OWNER' &&
-              isBusinessActive(businessId) &&
-              hasBusinessRole(businessId, ['OWNER'])
-            ) ||
-            // Action C: Verified invitee atomically accepts phone-bound PENDING invitation
-            (
-              memberId == request.auth.uid &&
-              'invitationId' in incoming() &&
-              incoming().invitationId is string &&
-              isValidInviteeMemberAcceptance(incoming().invitationId, businessId, request.auth.uid)
-            )
-          );
-
+              existsAfter(userMembershipIndexPath(request.auth.uid, businessId));
         allow update: if isSignedIn() &&
           isValidId(businessId) &&
           isValidId(memberId) &&
@@ -876,7 +887,9 @@ service cloud.firestore {
           incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
           existing().role != 'OWNER' &&
-          incoming().role != 'OWNER' && (
+          existing().get('adminRevoked', false) != true &&
+          incoming().role != 'OWNER' &&
+          (existing().status == 'ACTIVE' || incoming().status != 'ACTIVE') && (
             (
               memberId != request.auth.uid &&
               incoming().invitedByUserId == existing().invitedByUserId &&
@@ -915,6 +928,7 @@ service cloud.firestore {
           !isBusinessArchived(businessId) &&
           memberId != request.auth.uid &&
           existing().role != 'OWNER' &&
+          existing().get('adminRevoked', false) != true &&
           hasBusinessRole(businessId, ['OWNER']);
       }
 
@@ -1020,6 +1034,7 @@ service cloud.firestore {
             incoming().keys().hasOnly(['businessId', 'outletId', 'ownerUserId', 'authorizedMemberUids', 'entityType', 'localRecordKey', 'schemaVersion', 'revision', 'deletedFlag', 'updatedByUserId', 'deviceId', 'payloadJson', 'payloadHash', 'clientUpdatedAtMs', 'stockLedgerOperationId', 'createdAt', 'updatedAt']) &&
             isValidOutletRecord(incoming(), businessId, outletId) &&
             isBusinessActive(businessId) &&
+            subscriptionAllowsWrites(businessId) &&
             isOutletActive(businessId, outletId) &&
             hasOutletAccess(businessId, outletId) &&
             canMemberCreateRecordEntity(businessId, incoming().entityType) &&
@@ -1076,14 +1091,14 @@ service cloud.firestore {
             let isCustom = isMemberCustomPermissions(mem);
             return role == 'OWNER'
               ? (
-                  changedKeys.hasOnly(['authorizedMemberUids', 'schemaVersion', 'revision', 'deletedFlag', 'updatedByUserId', 'deviceId', 'payloadJson', 'payloadHash', 'clientUpdatedAtMs', 'stockLedgerOperationId', 'updatedAt']) &&
+                  changedKeys.hasOnly(['ownerUserId', 'authorizedMemberUids', 'schemaVersion', 'revision', 'deletedFlag', 'updatedByUserId', 'deviceId', 'payloadJson', 'payloadHash', 'clientUpdatedAtMs', 'stockLedgerOperationId', 'updatedAt']) &&
                   (inc.authorizedMemberUids == ex.authorizedMemberUids || inc.authorizedMemberUids == outletData(bizId, outId).authorizedMemberUids) &&
                   (inc.deletedFlag == ex.deletedFlag || isSoftDeletableByOwner(ex.entityType))
                 )
               : isCustom
                 ? (
                     inc.authorizedMemberUids == ex.authorizedMemberUids &&
-                    changedKeys.hasOnly(['schemaVersion', 'revision', 'deletedFlag', 'updatedByUserId', 'deviceId', 'payloadJson', 'payloadHash', 'clientUpdatedAtMs', 'stockLedgerOperationId', 'updatedAt']) &&
+                    changedKeys.hasOnly(['ownerUserId', 'schemaVersion', 'revision', 'deletedFlag', 'updatedByUserId', 'deviceId', 'payloadJson', 'payloadHash', 'clientUpdatedAtMs', 'stockLedgerOperationId', 'updatedAt']) &&
                     (
                       inc.deletedFlag != ex.deletedFlag
                         ? canCustomMemberSoftDeleteEntity(mem, ex.entityType)
@@ -1101,7 +1116,7 @@ service cloud.firestore {
                       role == 'MANAGER' &&
                       !(ex.entityType in ['SETTINGS', 'STAFF', 'STAFF_PAYROLL', 'LOYALTY_SETTINGS']) &&
                       inc.authorizedMemberUids == ex.authorizedMemberUids &&
-                      changedKeys.hasOnly(['schemaVersion', 'revision', 'deletedFlag', 'updatedByUserId', 'deviceId', 'payloadJson', 'payloadHash', 'clientUpdatedAtMs', 'stockLedgerOperationId', 'updatedAt']) &&
+                      changedKeys.hasOnly(['ownerUserId', 'schemaVersion', 'revision', 'deletedFlag', 'updatedByUserId', 'deviceId', 'payloadJson', 'payloadHash', 'clientUpdatedAtMs', 'stockLedgerOperationId', 'updatedAt']) &&
                       (inc.deletedFlag == ex.deletedFlag || isSoftDeletableByManager(ex.entityType))
                     ) ||
                     (
@@ -1130,11 +1145,12 @@ service cloud.firestore {
               inc.updatedAt <= request.time &&
               inc.updatedAt >= ex.updatedAt &&
               isBusinessActive(bizId) &&
+              subscriptionAllowsWrites(bizId) &&
               isOutletActive(bizId, outId) &&
               hasOutletAccess(bizId, outId) &&
               inc.businessId == ex.businessId &&
               inc.outletId == ex.outletId &&
-              inc.ownerUserId == ex.ownerUserId &&
+              (inc.ownerUserId == ex.ownerUserId || inc.ownerUserId == outletData(bizId, outId).ownerUserId) &&
               inc.entityType == ex.entityType &&
               inc.localRecordKey == ex.localRecordKey &&
               inc.createdAt == ex.createdAt &&
@@ -1189,6 +1205,7 @@ service cloud.firestore {
             incoming().keys().hasOnly(['businessId', 'outletId', 'ownerUserId', 'operationId', 'targetEntityType', 'targetRecordId', 'targetLocalKey', 'movementType', 'delta', 'unitCost', 'referenceId', 'actorUserId', 'deviceId', 'createdAt']) &&
             isValidStockLedgerEntry(incoming(), businessId, outletId, operationId) &&
             isBusinessActive(businessId) &&
+            subscriptionAllowsWrites(businessId) &&
             isOutletActive(businessId, outletId) &&
             hasOutletAccess(businessId, outletId) &&
             canMemberCreateStockLedger(businessId, incoming().movementType) &&
@@ -1222,6 +1239,7 @@ service cloud.firestore {
             incoming().keys().hasOnly(['businessId', 'outletId', 'ownerUserId', 'authorizedMemberUids', 'deviceId', 'lastActorUserId', 'lastSyncedRevision', 'appVersion', 'createdAt', 'updatedAt']) &&
             isValidSyncCheckpoint(incoming(), businessId, outletId, deviceId) &&
             isBusinessActive(businessId) &&
+            subscriptionAllowsWrites(businessId) &&
             isOutletActive(businessId, outletId) &&
             hasOutletAccess(businessId, outletId) &&
             hasBusinessRole(businessId, ['OWNER', 'MANAGER', 'CASHIER']) &&
@@ -1236,11 +1254,13 @@ service cloud.firestore {
             isValidSyncCheckpoint(incoming(), businessId, outletId, deviceId) &&
             isNonRegressingTimestamp() &&
             isBusinessActive(businessId) &&
+            subscriptionAllowsWrites(businessId) &&
             isOutletActive(businessId, outletId) &&
             hasOutletAccess(businessId, outletId) &&
             incoming().businessId == existing().businessId &&
             incoming().outletId == existing().outletId &&
-            incoming().ownerUserId == existing().ownerUserId &&
+            (incoming().ownerUserId == existing().ownerUserId ||
+              incoming().ownerUserId == outletData(businessId, outletId).ownerUserId) &&
             incoming().deviceId == existing().deviceId &&
             incoming().createdAt == existing().createdAt &&
             incoming().lastActorUserId == request.auth.uid &&
@@ -1248,7 +1268,7 @@ service cloud.firestore {
               // Tier 1: OWNER may advance checkpoint and optionally resync authorizedMemberUids to outlet's current list
               (
                 hasBusinessRole(businessId, ['OWNER']) &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['authorizedMemberUids', 'lastActorUserId', 'lastSyncedRevision', 'appVersion', 'updatedAt']) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['ownerUserId', 'authorizedMemberUids', 'lastActorUserId', 'lastSyncedRevision', 'appVersion', 'updatedAt']) &&
                 (
                   incoming().authorizedMemberUids == existing().authorizedMemberUids ||
                   incoming().authorizedMemberUids == outletData(businessId, outletId).authorizedMemberUids
@@ -1258,7 +1278,7 @@ service cloud.firestore {
               (
                 hasBusinessRole(businessId, ['MANAGER', 'CASHIER']) &&
                 incoming().authorizedMemberUids == existing().authorizedMemberUids &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['lastActorUserId', 'lastSyncedRevision', 'appVersion', 'updatedAt'])
+                incoming().diff(existing()).affectedKeys().hasOnly(['ownerUserId', 'lastActorUserId', 'lastSyncedRevision', 'appVersion', 'updatedAt'])
               )
             );
 
@@ -1268,6 +1288,7 @@ service cloud.firestore {
             isValidId(outletId) &&
             isValidId(deviceId) &&
             isBusinessActive(businessId) &&
+            subscriptionAllowsWrites(businessId) &&
             hasBusinessRole(businessId, ['OWNER']);
         }
       }

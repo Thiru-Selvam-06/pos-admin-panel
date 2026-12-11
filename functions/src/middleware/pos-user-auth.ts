@@ -6,6 +6,7 @@ import { auth } from '../lib/firebase-admin';
 export interface PosUserRequest extends Request {
   userUid?: string;
   userEmail?: string;
+  userAuthTime?: number;
 }
 
 /**
@@ -44,6 +45,7 @@ export async function authenticatePosUser(
 
     req.userUid = decodedToken.uid;
     req.userEmail = decodedToken.email || '';
+    req.userAuthTime = decodedToken.auth_time;
     next();
   } catch (error: any) {
     const code = error?.code || '';

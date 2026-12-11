@@ -3,13 +3,13 @@ import { writeAuditLog } from './audit-service';
 import { auth, db } from './firebase-admin';
 
 export const DEFAULT_SUPER_ADMIN_EMAIL = (
-  process.env.DEFAULT_SUPER_ADMIN_EMAIL || 'aidhuntinformatics@gmail.com'
+  process.env.DEFAULT_SUPER_ADMIN_EMAIL || ''
 ).toLowerCase();
 
 export function isDefaultSuperAdminDoc(admin: Partial<AdminDoc>): boolean {
   return (
     admin.isDefaultSuperAdmin === true ||
-    (typeof admin.email === 'string' &&
+    (Boolean(DEFAULT_SUPER_ADMIN_EMAIL) && typeof admin.email === 'string' &&
       admin.email.trim().toLowerCase() === DEFAULT_SUPER_ADMIN_EMAIL)
   );
 }
