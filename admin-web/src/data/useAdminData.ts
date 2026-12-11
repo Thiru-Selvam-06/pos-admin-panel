@@ -1291,11 +1291,11 @@ export function useTerminateBusiness() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const mutate = useCallback(async (businessId: string) => {
+  const mutate = useCallback(async (businessId: string, options?: { force?: boolean }) => {
     setLoading(true);
     setError(null);
     try {
-      return await terminateBusiness(businessId);
+      return await terminateBusiness(businessId, options);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to remove & terminate business';
       setError(msg);

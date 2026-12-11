@@ -511,7 +511,10 @@ export function recoverBusiness(
   return functionsApiClient.recoverBusiness(businessId, action);
 }
 
-export function terminateBusiness(businessId: string): Promise<{
+export function terminateBusiness(
+  businessId: string,
+  options?: { force?: boolean },
+): Promise<{
   businessId: string;
   deletedMembers: number;
   deletedDevices: number;
@@ -519,7 +522,7 @@ export function terminateBusiness(businessId: string): Promise<{
   deletedErrors: number;
   deletedAccount: boolean;
 }> {
-  return functionsApiClient.terminateBusiness(businessId);
+  return functionsApiClient.terminateBusiness(businessId, options);
 }
 
 export function getBusinessControls(businessId: string): Promise<BusinessControlsResponse> {

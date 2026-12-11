@@ -673,7 +673,10 @@ export const functionsApiClient = {
     return apiPost<Business>(`/businesses/${encodeURIComponent(businessId)}/${action}`);
   },
 
-  terminateBusiness(businessId: string): Promise<{
+  terminateBusiness(
+    businessId: string,
+    options?: { force?: boolean },
+  ): Promise<{
     businessId: string;
     deletedMembers: number;
     deletedDevices: number;
@@ -681,7 +684,8 @@ export const functionsApiClient = {
     deletedErrors: number;
     deletedAccount: boolean;
   }> {
-    return apiDelete(`/businesses/${encodeURIComponent(businessId)}/purge`);
+    const query = options?.force ? '?force=true' : '';
+    return apiDelete(`/businesses/${encodeURIComponent(businessId)}/purge${query}`);
   },
 
   getBusinessControls(businessId: string): Promise<BusinessControlsResponse> {

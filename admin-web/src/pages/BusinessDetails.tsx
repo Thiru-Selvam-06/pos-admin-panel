@@ -402,9 +402,9 @@ export function BusinessDetails(): React.JSX.Element {
   };
 
   const handleConfirmTerminate = async () => {
-    if (!biz?.trash || terminateConfirmText.trim().toUpperCase() !== 'DELETE') return;
+    if ((!biz?.trash && biz?.status !== 'ARCHIVED') || terminateConfirmText.trim().toUpperCase() !== 'DELETE') return;
     try {
-      await terminateBiz.mutate(biz.id);
+      await terminateBiz.mutate(biz.id, { force: true });
       toast.success(`"${formatBusinessName(biz)}" was permanently deleted.`);
       setTerminatingBiz(false);
       navigate('/businesses');
@@ -605,15 +605,20 @@ export function BusinessDetails(): React.JSX.Element {
                   <RotateCcw size={14} strokeWidth={2} /> Restore from Trash
                 </button>
               )}
-              {Date.parse(biz.trash.purgeAfter) <= Date.now() && (
-                <button
-                  className="button button-danger"
-                  onClick={() => { setTerminateConfirmText(''); setTerminatingBiz(true); }}
-                >
-                  <Trash2 size={14} strokeWidth={2} /> Delete permanently
-                </button>
-              )}
-            </> : (
+              <button
+                className="button button-danger"
+                onClick={() => { setTerminateConfirmText(''); setTerminatingBiz(true); }}
+              >
+                <Trash2 size={14} strokeWidth={2} /> Delete permanently
+              </button>
+            </> : biz.status === 'ARCHIVED' ? (
+              <button
+                className="button button-danger"
+                onClick={() => { setTerminateConfirmText(''); setTerminatingBiz(true); }}
+              >
+                <Trash2 size={14} strokeWidth={2} /> Delete permanently
+              </button>
+            ) : (
               <button
                 className="button button-danger"
                 disabled={recoveringBusiness}

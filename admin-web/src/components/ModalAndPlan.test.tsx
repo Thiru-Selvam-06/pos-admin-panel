@@ -1122,5 +1122,22 @@ describe('Admin action buttons and visible modals', () => {
     await waitFor(() => {
       expect(api.recoverBusiness).toHaveBeenCalledWith('biz_trash_1', 'restore');
     });
+
+    vi.mocked(api.terminateBusiness).mockResolvedValueOnce({
+      businessId: 'biz_trash_1',
+      deletedMembers: 1,
+      deletedDevices: 0,
+      deletedPayments: 0,
+      deletedErrors: 0,
+      deletedAccount: false,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete permanently' }));
+    const deleteDialog = await screen.findByRole('dialog', { name: /Permanently delete business/i });
+    fireEvent.change(within(deleteDialog).getByPlaceholderText('DELETE'), { target: { value: 'DELETE' } });
+    fireEvent.click(within(deleteDialog).getByRole('button', { name: 'Delete permanently' }));
+
+    await waitFor(() => {
+      expect(api.terminateBusiness).toHaveBeenCalledWith('biz_trash_1', { force: true });
+    });
   });
 });

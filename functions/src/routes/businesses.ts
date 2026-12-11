@@ -454,10 +454,12 @@ router.delete('/:id/purge', requireCapability('biz.suspend'), requireSuperAdmin,
       res.status(401).json({ success: false, error: 'Not authenticated' });
       return;
     }
+    const force = req.query.force === 'true' || req.body?.force === true;
     const result = await businessService.terminateBusiness(
       req.params.id,
       req.adminUid,
       req.admin.email,
+      { force },
     );
     res.json({ success: true, data: result });
   } catch (error) {

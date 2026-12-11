@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { AlertTriangle, Plus } from 'lucide-react';
 import {
   useBusinesses,
   usePayments,
@@ -8,6 +8,7 @@ import {
   useResumeBusiness,
   useSubscriptions,
   useSuspendBusiness,
+  useTerminateBusiness,
 } from '../data/useAdminData';
 import { useAuth } from '../auth/AuthProvider';
 import type { Business, BusinessStatus, Subscription } from '../types/api';
@@ -18,6 +19,7 @@ import {
   EnhancedPagination,
   ErrorState,
   LoadingRows,
+  Modal,
   SortableTable,
   type Column,
 } from '../components/ui';
@@ -87,6 +89,8 @@ export function Businesses(): React.JSX.Element {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Business | null>(null);
   const [transferring, setTransferring] = useState<Business | null>(null);
+  const [terminating, setTerminating] = useState<Business | null>(null);
+  const [terminateConfirmText, setTerminateConfirmText] = useState('');
 
   const { admin } = useAuth();
   const toast = useToast();
@@ -94,6 +98,7 @@ export function Businesses(): React.JSX.Element {
   const suspendBiz = useSuspendBusiness();
   const resumeBiz = useResumeBusiness();
   const recoverBiz = useRecoverBusiness();
+  const terminateBiz = useTerminateBusiness();
 
   const filterConfig: Filter[] = [
     { key: 'search', label: 'Search', type: 'text', placeholder: 'Search by business name or email' },
@@ -254,6 +259,19 @@ export function Businesses(): React.JSX.Element {
       businesses.reload();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to restore business');
+    }
+  };
+
+  const handleConfirmTerminate = async () => {
+    if (!terminating || terminateConfirmText.trim().toUpperCase() !== 'DELETE') return;
+    try {
+      await terminateBiz.mutate(terminating.id, { force: true });
+      toast.success(`"${formatBusinessName(terminating)}" permanently deleted.`);
+      setTerminating(null);
+      setTerminateConfirmText('');
+      businesses.reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to permanently delete business');
     }
   };
 
@@ -465,6 +483,20 @@ export function Businesses(): React.JSX.Element {
               Transfer
             </button>
           </CapabilityGate>
+          {(biz.status === 'ARCHIVED' || Boolean(biz.trash)) && admin?.role === 'SUPER_ADMIN' ? (
+            <CapabilityGate capability="biz.suspend">
+              <button
+                type="button"
+                className="text-action text-danger"
+                onClick={() => {
+                  setTerminateConfirmText('');
+                  setTerminating(biz);
+                }}
+              >
+                Delete permanently
+              </button>
+            </CapabilityGate>
+          ) : null}
         </div>
       ),
     },
@@ -639,6 +671,54 @@ export function Businesses(): React.JSX.Element {
             businesses.reload();
           }}
         />
+      ) : null}
+
+      {terminating ? (
+        <Modal
+          title="Permanently delete business"
+          subtitle={`Complete removal for ${formatBusinessName(terminating)} (${terminating.id})`}
+          onClose={() => setTerminating(null)}
+          footer={
+            <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => setTerminating(null)}
+                disabled={terminateBiz.loading}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="button button-danger"
+                onClick={() => void handleConfirmTerminate()}
+                disabled={terminateBiz.loading || terminateConfirmText.trim().toUpperCase() !== 'DELETE'}
+              >
+                {terminateBiz.loading ? 'Deleting…' : 'Delete permanently'}
+              </button>
+            </div>
+          }
+        >
+          <div style={{ display: 'grid', gap: '1rem' }}>
+            <div className="notice">
+              <span><AlertTriangle size={14} strokeWidth={2} /></span>
+              <div>
+                This permanently deletes this business, its members, devices, subscriptions, payments, and error logs from Firestore. Shared Firebase Auth logins are kept separate.
+              </div>
+            </div>
+            <div className="form-field">
+              <label htmlFor="businesses-confirm-terminate-input">
+                Type <code>DELETE</code> to confirm <b>*</b>
+              </label>
+              <input
+                id="businesses-confirm-terminate-input"
+                value={terminateConfirmText}
+                onChange={(e) => setTerminateConfirmText(e.target.value)}
+                placeholder="DELETE"
+              />
+            </div>
+          </div>
+        </Modal>
       ) : null}
     </section>
   );

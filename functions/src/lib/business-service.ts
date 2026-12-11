@@ -1225,6 +1225,7 @@ export async function terminateBusiness(
   businessId: string,
   adminUid: string,
   adminEmail: string,
+  options?: { force?: boolean },
 ): Promise<{
   businessId: string;
   deletedMembers: number;
@@ -1234,22 +1235,30 @@ export async function terminateBusiness(
   deletedAccount: boolean;
 }> {
   const bizRef = db.collection('businesses').doc(businessId);
+  const force = Boolean(options?.force);
   const before = await db.runTransaction(async tx => {
     const snapshot = await tx.get(bizRef);
     if (!snapshot.exists) throw new Error('Business not found');
-    if (snapshot.get('status') !== 'ARCHIVED' || !canPurgeBusiness(snapshot.get('trash'))) {
+    const isArchived = snapshot.get('status') === 'ARCHIVED' || Boolean(snapshot.get('trash'));
+    if (!isArchived) {
+      throw new Error('Archive or move this business to Trash before deleting it permanently');
+    }
+    if (!force && !canPurgeBusiness(snapshot.get('trash'))) {
       throw new Error('This business is still in its Trash recovery period');
     }
-    if (!snapshot.get('trash.purgingAt')) tx.update(bizRef, { 'trash.purgingAt': new Date().toISOString() });
+    if (snapshot.get('trash') && !snapshot.get('trash.purgingAt')) {
+      tx.update(bizRef, { 'trash.purgingAt': new Date().toISOString() });
+    }
     return snapshot.data()!;
   });
 
-  const [membersSnap, devicesSnap, accSnap, paymentsSnap, errorsSnap] = await Promise.all([
+  const [membersSnap, devicesSnap, accSnap, paymentsSnap, errorsSnap, invitesSnap] = await Promise.all([
     bizRef.collection('members').get(),
     bizRef.collection('devices').get(),
     db.collection('accounts').where('businessId', '==', businessId).get(),
     db.collection('subscriptionPayments').where('businessId', '==', businessId).get(),
     db.collection('businessErrors').where('businessId', '==', businessId).get(),
+    db.collection('businessInvitations').where('businessId', '==', businessId).get(),
   ]);
 
   const ownerUid = String(before?.ownerUid || before?.ownerUserId || '').trim();
@@ -1269,6 +1278,7 @@ export async function terminateBusiness(
   for (const d of devicesSnap.docs) refsToDelete.push(d.ref);
   for (const p of paymentsSnap.docs) refsToDelete.push(p.ref);
   for (const e of errorsSnap.docs) refsToDelete.push(e.ref);
+  for (const inv of invitesSnap.docs) refsToDelete.push(inv.ref);
 
   const deletedAccount = !accSnap.empty;
   for (const account of accSnap.docs) refsToDelete.push(account.ref);
