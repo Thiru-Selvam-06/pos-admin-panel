@@ -14,6 +14,7 @@ import { createAdminNotification } from './notification-service';
 import { assertPlanAccessibleForBusiness } from './plan-service';
 import { invalidateStatsCache } from './stats-cache';
 import { db } from './firebase-admin';
+import { sendBusinessSyncPush } from './broadcast-push-service';
 import { subscriptionRuleFields } from './subscription-rule-fields';
 
 async function ruleReadySubscription(value: SubscriptionDoc): Promise<Record<string, unknown>> {
@@ -331,6 +332,7 @@ export async function assignSubscription(
   await db.collection('subscriptions').doc(businessId).set({...subscription, ...await ruleReadySubscription(subscription)});
   await ensureBusinessRulePolicy(businessId, true);
   invalidateStatsCache();
+  void sendBusinessSyncPush(businessId, 'subscription_assigned');
 
   // Write audit log
   await writeAuditLog({
@@ -400,6 +402,7 @@ export async function suspendSubscription(
     after,
   });
 
+  void sendBusinessSyncPush(businessId, 'subscription_suspended');
   return {
     ...after,
     status: 'FROZEN',
@@ -451,6 +454,7 @@ export async function resumeSubscription(
     },
   });
 
+  void sendBusinessSyncPush(businessId, 'subscription_resumed');
   return {
     ...after,
     status: computeStatus(after),
@@ -510,6 +514,7 @@ export async function renewSubscription(
     },
   });
 
+  void sendBusinessSyncPush(businessId, 'subscription_renewed');
   return {
     ...after,
     status: computeStatus(after),
@@ -597,6 +602,7 @@ export async function changeSubscriptionPlan(
     metadata: { businessId, fromPlan: before.planId, toPlan: planId, planName, planVersion },
   });
 
+  void sendBusinessSyncPush(businessId, 'subscription_plan_changed');
   return {
     ...after,
     isUnassignedTrial: false,

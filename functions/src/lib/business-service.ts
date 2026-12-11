@@ -16,6 +16,7 @@ import { buildAuditLogEntry, writeAuditLog } from './audit-service';
 import { createAdminNotification } from './notification-service';
 import { checkMemberCapacity } from './member-capacity';
 import { auth, db } from './firebase-admin';
+import { sendBusinessSyncPush } from './broadcast-push-service';
 
 export function toIsoString(value: any, fallbackMs?: any): string {
   if (typeof value === 'string' && value.trim()) return value;
@@ -334,6 +335,7 @@ export async function updateBusiness(
     after: normalizedAfter,
   });
 
+  void sendBusinessSyncPush(businessId, 'business_updated');
   return normalizedAfter;
 }
 
@@ -382,6 +384,7 @@ export async function suspendBusiness(
     after,
   });
 
+  void sendBusinessSyncPush(businessId, 'business_suspended');
   return after as BusinessDoc;
 }
 
@@ -426,6 +429,7 @@ export async function resumeBusiness(
     after,
   });
 
+  void sendBusinessSyncPush(businessId, 'business_resumed');
   return after as BusinessDoc;
 }
 
@@ -594,6 +598,7 @@ export async function updateBusinessAccessOverrides(
   await businessRef.update({
     accessOverrides: nextOverrides,
     updatedAt: now,
+    updatedAtMs: Date.now(),
   });
 
   await writeAuditLog({
@@ -620,6 +625,7 @@ export async function updateBusinessAccessOverrides(
   const contacts = raw?.ownerUserId || raw?.ownerUid
     ? await resolveOwnerContacts([String(raw.ownerUserId || raw.ownerUid)])
     : undefined;
+  void sendBusinessSyncPush(businessId, 'access_overrides_updated');
   return normalizeBusiness(updatedSnap.id, updatedSnap.data(), contacts);
 }
 
@@ -659,6 +665,7 @@ export async function archiveBusiness(
   });
 
   const updatedSnap = await businessRef.get();
+  void sendBusinessSyncPush(businessId, 'business_archived');
   return normalizeBusiness(updatedSnap.id, updatedSnap.data());
 }
 
@@ -705,6 +712,9 @@ export async function changeBusinessRecoveryState(
     });
     tx.set(db.collection('adminAuditLogs').doc(audit.id), audit);
     return normalizeBusiness(businessId, { ...business, ...after, updatedAt });
+  }).then((normalized) => {
+    void sendBusinessSyncPush(businessId, `business_${action}`);
+    return normalized;
   });
 }
 
@@ -880,6 +890,7 @@ export async function setBusinessMemberStatus(
     after: { uid, status },
   });
 
+  void sendBusinessSyncPush(businessId, 'member_status_updated');
   return {
     uid,
     email: typeof before.email === 'string' ? before.email : undefined,
@@ -937,6 +948,7 @@ export async function revokeBusinessDevice(
     after: { deviceId: trimmedDev, revokedBy: adminEmail },
   });
 
+  void sendBusinessSyncPush(businessId, 'device_revoked');
   return nextDoc;
 }
 
@@ -996,6 +1008,7 @@ export async function forceLogoutBusiness(
     after: { revokedUidsCount, forceReauthAt },
   });
 
+  void sendBusinessSyncPush(businessId, 'force_logout');
   return { revokedUidsCount, forceReauthAt };
 }
 

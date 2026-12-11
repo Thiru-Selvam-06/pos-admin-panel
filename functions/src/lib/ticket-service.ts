@@ -226,8 +226,18 @@ export async function buildSignedTicketForBusiness(
 
   const { kid } = getTicketSigningConfig();
   const owner = options?.uid && (bizData?.ownerUserId === options.uid || bizData?.ownerUid === options.uid);
+  const hasExplicitFalseOverride = Boolean(
+    overrides?.capabilities && Object.values(overrides.capabilities).some((v) => v === false),
+  );
+  // Keep explicit false overrides authoritative so client wildcard checks cannot bypass admin restrictions
   if (owner && !isBusinessBlocked && state !== 'FROZEN' && capabilities['pos.*'] !== false) {
-    capabilities['pos.*'] = true;
+    if (hasExplicitFalseOverride) {
+      delete capabilities['pos.*'];
+      if (capabilities['pos.billing'] === undefined) capabilities['pos.billing'] = true;
+      if (capabilities['pos.offline'] === undefined) capabilities['pos.offline'] = true;
+    } else {
+      capabilities['pos.*'] = true;
+    }
   }
   const issuedAt = new Date(nowMs).toISOString();
   const validUntil = new Date(validUntilMs).toISOString();

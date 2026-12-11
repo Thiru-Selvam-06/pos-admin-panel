@@ -112,3 +112,53 @@ export async function dispatchDuePushJobs() {
     if (result.status === 'rejected') console.error('Broadcast push dispatch failed', result.reason?.code || 'unknown');
   }
 }
+
+/**
+ * Send a high-priority silent FCM data wakeup to all active registered POS devices for a business
+ * so admin edits (name, plan, access overrides, blocks, device/member revocations) reflect within seconds.
+ */
+export async function sendBusinessSyncPush(businessId: string, reason: string): Promise<number> {
+  if (!businessId || process.env.NODE_ENV === 'test') return 0;
+  try {
+    const snap = await db.collection(DEVICES).where('businessId', '==', businessId).limit(50).get();
+    if (snap.empty) return 0;
+
+    const triggeredAt = new Date().toISOString();
+    const targets: { ref: FirebaseFirestore.DocumentReference; message: Message }[] = [];
+    for (const doc of snap.docs) {
+      const token = String(doc.get('token') || '').trim();
+      const deviceId = String(doc.get('deviceId') || '').trim();
+      if (!token) continue;
+      targets.push({
+        ref: doc.ref,
+        message: {
+          token,
+          data: {
+            kind: 'markos_sync',
+            businessId,
+            deviceId,
+            reason,
+            triggeredAt,
+          },
+          android: {
+            priority: 'high',
+            ttl: 300_000,
+          },
+        },
+      });
+    }
+    if (targets.length === 0) return 0;
+    const res = await getMessaging().sendEach(targets.map((t) => t.message));
+    await Promise.all(
+      res.responses.map((r, i) =>
+        !r.success && r.error?.code === 'messaging/registration-token-not-registered'
+          ? targets[i].ref.delete().catch(() => undefined)
+          : Promise.resolve(),
+      ),
+    );
+    return res.successCount;
+  } catch (err) {
+    console.warn('Silent business sync push skipped/failed:', err);
+    return 0;
+  }
+}

@@ -12,6 +12,7 @@ const DEFAULT_CATALOG = {
       label: 'Core POS',
       capabilities: [
         { key: 'pos.billing', label: 'Billing & Invoices', type: 'boolean', defaultValue: true },
+        { key: 'pos.inventory', label: 'Inventory & Stock', type: 'boolean', defaultValue: true },
         { key: 'pos.offline', label: 'Offline Sync', type: 'boolean', defaultValue: true },
         { key: 'pos.reports', label: 'Analytics & GST Reports', type: 'boolean', defaultValue: false },
         { key: 'pos.multiOutlet', label: 'Multi-Outlet Management', type: 'boolean', defaultValue: false },

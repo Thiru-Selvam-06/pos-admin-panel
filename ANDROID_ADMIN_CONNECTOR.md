@@ -161,14 +161,16 @@ Attach these three Firestore `addSnapshotListener` streams as soon as the user o
    - Call `GET /client/entitlements?businessId=...&appVersion=<semver>&deviceId=<deviceId>`.
    - Verify the returned JWT with `TicketVerifier` + `ClockDefense`, save to `TicketStorage`, apply `AdminPanelConnector.evaluateAccess(snapshot)` to UI/gates, and call `POST /client/ack` (registers hardware device & turns the Admin Panel connection indicator green **CONNECTED**).
    - Fetch `GET /client/notifications?businessId=...` and display the notice using its priority and image. Call `POST /client/notifications/{id}/dismiss` when the in-app card closes.
-2. **While Online (Real-Time Monitoring & Crash Telemetry):**
+2. **While Online (< 5 Second Real-Time Sync & Crash Telemetry):**
    - Keep Firestore snapshot listeners attached on `businesses/{businessId}`, `businesses/{businessId}/members/{uid}`, `businesses/{businessId}/devices/{deviceId}`, `subscriptions/{businessId}`, and `platformConfig/clientPolicy`.
-   - - Whenever any snapshot changes (`status`, `accessOverrides`, `forceReauthAt`, `planId`, `planVersion`, `expiresAt`, `updatedAt`), apply a randomized background jitter delay (`0–45s`, immediate on direct user actions), then:
-     1. Re-fetch `GET /client/entitlements?businessId=...&appVersion=...&deviceId=...`
-     2. Refresh local UI banner / billing lock / plan badge
-     3. Save new offline ticket to `TicketStorage`
-     4. Send `POST /client/ack` so the Admin Panel confirms acknowledgment.
-   - Report fatal crashes or sync exceptions to `POST /client/errors` so admins can inspect them in **Business Error & Crash Logs**.
+   - Whenever any snapshot changes (`name`, `displayName`, `status`, `accessOverrides`, `forceReauthAt`, `planId`, `planVersion`, `expiresAt`, `updatedAt`, `updatedAtMs`) OR an FCM data message with `kind == "markos_sync"` / `"markos_rollout"` arrives, immediately (no 45s wait; 0–1s max):
+     1. Re-fetch `GET /client/entitlements?businessId=...&appVersion=...&deviceId=...&manufacturer=...&model=...&androidVersion=...&androidSdkInt=...&appVersionCode=...` (on app launch/foreground resume too!).
+     2. Refresh local UI visibility, capability gates, billing lock, business display name, and plan badge in memory & local store.
+     3. Save the new ES256 offline ticket to `TicketStorage`.
+     4. Send `POST /client/ack` with device hardware metadata so Admin Panel shows **Online · Active now**.
+   - **Important Capability Rule:** Evaluate explicit `false` restrictions BEFORE `pos.*` wildcard fallback:
+     `if (capabilities[key] == false) return false; if (capabilities[key] == true) return true; return capabilities["pos.*"] == true;`
+   - Report fatal crashes or sync exceptions to `POST /client/errors` so admins can inspect them in **Operations -> Errors**.
 3. **While Offline (Up to 72 Hours):**
    - Load cached ticket from `TicketStorage`, verify signature + `mustSyncBefore` + `ClockDefense`, and enforce `StateEnforcer`:
      - `TRIAL` / `PAID` → Full POS writes
@@ -200,3 +202,71 @@ Attach these three Firestore `addSnapshotListener` streams as soon as the user o
 - `POST /client/ack` — Acknowledges applied plan/status and registers/updates active device record.
 - `POST /client/notifications/register`, `GET /client/notifications`, and `POST /client/notifications/{id}/dismiss` — Push registration, active announcements, and dismissal.
 - `POST /client/errors` — Crash & sync error telemetry reporting.
+
+---
+
+## 7. Android Connector Prompt & Full Verification Checklist (All Admin Controls)
+
+Copy and paste this prompt directly to the Android POS developer/agent to verify every Admin Panel control is mounted, connected, and updates live (< 5s / on next restart):
+
+```text
+Audit our Android MarkOS POS codebase against the MarkOS Admin Panel backend
+(Base URL: https://asia-south1-pos-development-7fa10.cloudfunctions.net/api)
+and verify every checkbox below. For any missing or broken connection, implement it
+and report the file path + verification result for each item.
+
+### A. Real-Time Sync (< 5 Seconds While Open & On App Restart)
+- [ ] Call `GET /client/entitlements` immediately on cold app launch, login, workspace switch, and foreground `onResume`.
+- [ ] Attach Firestore snapshot listeners (no artificial delay) on:
+      1) `businesses/{businessId}` (watch `displayName`, `name`, `status`, `trash`, `accessOverrides`, `forceReauthAt`, `subscriptionStatus`, `subscriptionExpiresAtMs`, `updatedAt`, `updatedAtMs`)
+      2) `subscriptions/{businessId}` (watch `planId`, `planVersion`, `expiresAt`, `trialEndsAt`, `updatedAt`)
+      3) `businesses/{businessId}/members/{uid}` (watch `status`, `role`, `permissions`, `assignedOutletIds`)
+      4) `businesses/{businessId}/devices/{deviceId}` (watch `status`)
+      5) `platformConfig/clientPolicy` (watch `maintenanceMode`, `forceUpdate`, `minSupportedAppVersion`, `updatedAt`)
+- [ ] In `FirebaseMessagingService.onMessageReceived`: when `data["kind"]` is `"markos_sync"` or `"markos_rollout"`, immediately trigger background entitlement refresh (`GET /client/entitlements` + update UI state + `POST /client/ack`) without blocking on a user tap.
+- [ ] When `GET /client/entitlements` returns, replace local cached UI state (business name, subscription tier/dates, capability gates, report controls, limits) cleanly so switching Trial -> Monthly or turning off a section applies in <= 5s and persists across restart.
+
+### B. Feature & Report Capability Gating (Owner & Staff)
+- [ ] NEVER treat `"pos.*": true` as overriding an explicit `false` key. Implement helper:
+      `hasCapability(key): if (caps[key] == false) return false; if (caps[key] == true) return true; return caps["pos.*"] == true;`
+- [ ] Enforce core capability gates in UI & actions:
+      - `pos.billing` -> Billing / Checkout / Invoicing
+      - `pos.inventory` -> Inventory & Stock Management section
+      - `pos.offline` -> Offline Mode & Local Queueing
+      - `pos.multiOutlet` -> Multi-Outlet Switcher & Outlet Management
+      - `pos.reports` and granular `pos.reports.*` (`overview`, `sales_customers`, `finance_accounting`, `inventory_purchases`, `business_operations` + sub-reports) -> Hide/disable turned-off report sections immediately
+      - `pos.loyalty` / `pos.apiAccess` -> Conditional modules
+- [ ] Enforce numeric limits from `plan.limits` (`businessLimit`, `deviceLimit`, `userLimit`) returned by `/client/entitlements` and offline ticket.
+- [ ] On next major release, include `reportPolicySchema=1` on `GET /client/entitlements` and `reportPolicySchema: 1` in `POST /client/ticket`.
+
+### C. Business & Account Controls (Old + New Admin Controls)
+- [ ] Read updated business name from `business.displayName` / `business.name` (from `/client/entitlements` & `businesses/{businessId}` listener + `users/{uid}/businessMemberships/{businessId}.businessDisplayName`).
+- [ ] Business `SUSPENDED` / `ARCHIVED` / `Trash` (`enforcement.accessMode == "BLOCKED"` or `canRead == false`): lock POS workspace immediately and display `enforcement.blockReason`.
+- [ ] Subscription states (`TRIAL`, `PAID`, `EXPIRING`, `FROZEN`):
+      - `PAID` / `TRIAL` -> Full read/write
+      - `EXPIRING` -> Allow writes + show renewal warning banner with `daysUntilExpiry`
+      - `FROZEN` -> Read-only mode (`canRead = true`, `canWrite = false`, block new invoices/writes)
+- [ ] Offline ES256 Tickets: Fetch `GET /pos/jwks`, refresh via `POST /client/ticket` with `{ businessId, deviceId, appVersion, reportPolicySchema: 1 }`, verify signature + `mustSyncBefore` + `deviceId` + `sub` locally, enforce up to 72h offline window with `ClockDefense`.
+- [ ] Force Logout & Disabled Account: Watch `enforcement.forceReauthAt` and handle `401`/`403` by calling `currentUser.getIdToken(true)`; if revoked/disabled or `forceReauthAt` > local sign-in timestamp, clear offline ticket and sign out cleanly.
+- [ ] Staff & Memberships: Handle `POST /client/invitations/{id}/accept`, outlet scoping (`assignedOutletIds`), custom permissions (`permissionsCustomized`), and `REVOKED` member removal.
+- [ ] Owner Login / 2FA & Checkout Callables (if enabled in POS repo): ensure `requestTwoFactorSms`, `verifyTwoFactorSms`, `commitAtomicCheckout`, `reviewAtomicCheckout` are deployed in the POS repo under its own Firebase codebase (`default` or `pos-app`, separate from `admin-panel`).
+
+### D. Device Identity, Online Status & Remote Support
+- [ ] Send real device hardware metadata on `GET /client/entitlements`, `POST /client/ticket`, `POST /client/ack`, and `POST /client/notifications/register`:
+      `deviceId` (stable per install), `manufacturer` (`Build.MANUFACTURER`), `model` (`Build.MODEL`), `androidVersion` (`Build.VERSION.RELEASE`), `androidSdkInt` (`Build.VERSION.SDK_INT`), `appVersion` (`BuildConfig.VERSION_NAME`), `appVersionCode` (`BuildConfig.VERSION_CODE`).
+- [ ] Call `POST /client/ack` right after applying entitlements so Operations -> Connected Devices shows live **Online · Active now** status & `Policy synced`.
+- [ ] Handle `deviceRevoked` (`status == "REVOKED"` / 403): wipe local ticket and route user back to login.
+- [ ] Poll / handle `GET /client/support` & `POST /client/support` when notified to execute remote admin support actions (`CHECK_CONNECTION`, `REFRESH_ACCESS`, `REGISTER_PUSH`).
+
+### E. App Policy, Targeted Rollouts & Silent UI/Icon Flags
+- [ ] Enforce `appPolicy.maintenanceMode` (`maintenanceMessage` full-screen gate).
+- [ ] Handle `appPolicy.updateMode` (`SILENT_CONFIG`, `OPTIONAL`, `FORCE`), `appPolicy.minSupportedAppVersion`, `appPolicy.latestAppVersion`, `appPolicy.forceUpdate`, `appPolicy.downloadUrl`, `appPolicy.releaseNotes`:
+      - `FORCE` or `updateRequired`: block billing until updated via `downloadUrl` / Play Store
+      - `OPTIONAL`: show dismissible update banner
+      - `SILENT_CONFIG`: apply `appPolicy.remoteFlags` silently (feature toggles, banners, pre-bundled `<activity-alias>` app icons) with no prompt.
+
+### F. Broadcast Popups, Push Notifications & Error Telemetry
+- [ ] Register FCM token via `POST /client/notifications/register` after login and on `onNewToken`.
+- [ ] Fetch active announcements via `GET /client/notifications?businessId=...&deviceId=...`, render priority + optional `imageUrl`, and call `POST /client/notifications/{id}/dismiss` on close.
+- [ ] Forward uncaught crashes and sync/API errors to `POST /client/errors` (include `businessId`, `deviceId`, `model`, `androidVersion`, `appVersion`, `appVersionCode`, `severity`, `code`, `screen`, `message`, `stackTrace`, `eventId`).
+```

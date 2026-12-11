@@ -63,6 +63,7 @@ describe('Live owner tickets and account/device binding', () => {
     business.accessOverrides = { expiresAt, capabilities: { 'pos.reports': false } };
     const result = await buildSignedTicketForBusiness('business', { uid: 'owner', deviceId: 'one' });
     expect(result.requiresReportPolicy).to.equal(true);
+    expect(result.capabilities['pos.*']).to.equal(undefined);
     expect(result.capabilities['pos.reports']).to.equal(false);
     expect(result.capabilities['pos.reports.finance_accounting.tax_summary']).to.equal(false);
     expect(result.mustSyncBefore).to.equal(expiresAt);
