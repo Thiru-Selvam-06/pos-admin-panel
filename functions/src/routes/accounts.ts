@@ -15,12 +15,9 @@ router.get('/:businessId/account', requireCapability('account.read'), async (req
 
     const account = await accountService.getAccount(businessId);
 
-    if (!account) {
-      res.status(404).json({ success: false, error: 'Account not found' });
-      return;
-    }
-
-    res.json({ success: true, data: account });
+    // Return 200 with data: null when a business has no separate POS account doc
+    // so the browser console doesn't log noisy 404s for self-serve businesses.
+    res.json({ success: true, data: account ?? null });
   } catch (error) {
     console.error('Get account error:', error);
     res.status(500).json({ 
