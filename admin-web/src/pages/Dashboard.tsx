@@ -910,7 +910,7 @@ export function Dashboard(): React.JSX.Element {
           )}
         </Panel>
 
-        <Panel title="Recent collections by currency" subtitle="Confirmed payments from latest records">
+        <Panel icon={<Wallet size={16} strokeWidth={2} className="muted" />} title="Recent collections by currency" subtitle="Confirmed payments from latest records">
           {payments.loading ? (
             <LoadingRows count={4} />
           ) : revenueByCurrency.length > 0 ? (
