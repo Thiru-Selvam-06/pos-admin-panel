@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -57,9 +57,28 @@ export function AppShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement | null>(null);
   const { theme, toggleTheme } = useTheme();
   const { adminProfile } = useAuth();
   const title = NAV.find((item) => item.id === page)?.label ?? 'Dashboard';
+
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setUserMenuOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setUserMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [userMenuOpen]);
 
   const navigate = (id: PageId) => {
     setMobileOpen(false);
@@ -123,14 +142,22 @@ export function AppShell({
               <span>{email || 'Admin access'}</span>
             </div>
           </div>
-          <div className="support-card">
+          <button
+            type="button"
+            className="support-card"
+            onClick={() => {
+              setMobileOpen(false);
+              setShowShortcutsHelp(true);
+            }}
+            title="View keyboard shortcuts (?)"
+          >
             <div className="support-icon"><HelpCircle size={16} strokeWidth={2} /></div>
             <div>
               <strong>Need a hand?</strong>
-              <span>Contact project owner</span>
+              <span>Shortcuts &amp; quick help (?)</span>
             </div>
             <span className="arrow"><ArrowUpRight size={14} /></span>
-          </div>
+          </button>
         </div>
       </aside>
       {mobileOpen ? <button className="mobile-nav-backdrop" aria-label="Close navigation" onClick={() => setMobileOpen(false)} /> : null}
@@ -155,26 +182,28 @@ export function AppShell({
             >
               {theme === 'light' ? <Moon size={16} strokeWidth={1.9} /> : <Sun size={16} strokeWidth={1.9} />}
             </button>
-            <button className="button button-secondary" onClick={onSignOut} data-testid="logout-button">Sign out</button>
-            <div className="notification-wrapper">
+            <div className="notification-wrapper" ref={userMenuRef}>
               <button
+                type="button"
                 className="top-avatar"
                 data-testid="user-menu"
                 aria-label="User menu"
+                aria-expanded={userMenuOpen}
                 onClick={() => setUserMenuOpen((prev) => !prev)}
               >
                 {(email || 'A').charAt(0).toUpperCase()}
               </button>
               {userMenuOpen ? (
                 <div className="notification-dropdown" style={{ width: '240px', padding: '0.75rem' }}>
-                  <div style={{ marginBottom: '0.5rem' }}>
-                    <strong style={{ display: 'block', fontSize: '0.85rem' }}>{email || 'Admin'}</strong>
-                    <small className="muted">{adminProfile?.role || 'ADMIN'}</small>
+                  <div style={{ marginBottom: '0.6rem' }}>
+                    <strong style={{ display: 'block', fontSize: '0.85rem', wordBreak: 'break-all' }}>{email || 'Admin'}</strong>
+                    <small className="muted">{adminProfile?.role ? adminProfile.role.replace(/_/g, ' ') : 'ADMIN'}</small>
                   </div>
                   <button
                     type="button"
                     className="button button-secondary"
                     style={{ width: '100%' }}
+                    data-testid="logout-button"
                     onClick={() => {
                       setUserMenuOpen(false);
                       onSignOut();

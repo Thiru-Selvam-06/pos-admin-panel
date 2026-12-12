@@ -183,11 +183,21 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
+  width: 100%;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
   padding: var(--space-3) var(--space-4);
   background: linear-gradient(145deg, #161822 0%, #0F1118 100%);
   color: #FFFFFF;
   border-radius: 16px;
   box-shadow: 0 8px 20px rgba(15, 17, 24, 0.14);
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.support-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(15, 17, 24, 0.22);
 }
 
 .support-icon {

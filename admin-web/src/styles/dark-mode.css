@@ -1,6 +1,7 @@
 /* Dark Mode Styles */
 
 [data-theme='dark'] {
+  color-scheme: dark;
   /* Color tokens - True Neutral Obsidian Dark Mode */
   --color-navy-sidebar: #0B0C10;
   --color-sidebar-selected: #171923;
@@ -574,22 +575,28 @@
   }
 }
 
-/* Theme transition */
-[data-theme] {
-  transition: background-color var(--transition-normal), color var(--transition-normal);
-}
-
-[data-theme] * {
+/* Theme transition on layout surfaces (avoids wildcard thrashing during table filtering) */
+[data-theme] .app-shell,
+[data-theme] .sidebar,
+[data-theme] .topbar,
+[data-theme] .panel,
+[data-theme] .metric-card,
+[data-theme] .button,
+[data-theme] .nav-item,
+[data-theme] .auth-card {
   transition: background-color var(--transition-normal), border-color var(--transition-normal), color var(--transition-normal);
 }
 
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
-  [data-theme] {
-    transition: none;
-  }
-
-  [data-theme] * {
+  [data-theme] .app-shell,
+  [data-theme] .sidebar,
+  [data-theme] .topbar,
+  [data-theme] .panel,
+  [data-theme] .metric-card,
+  [data-theme] .button,
+  [data-theme] .nav-item,
+  [data-theme] .auth-card {
     transition: none;
   }
 }

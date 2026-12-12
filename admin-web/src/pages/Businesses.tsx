@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, Plus } from 'lucide-react';
+import { AlertTriangle, Plus, Search } from 'lucide-react';
 import {
   useBusinesses,
   usePayments,
@@ -25,7 +25,7 @@ import {
 } from '../components/ui';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmDialog';
-import { FilterPanel, useFilters, type Filter } from '../components/FilterPanel';
+import { useFilters } from '../components/FilterPanel';
 import { BulkActionsBar, useBulkSelection, type BulkAction } from '../components/BulkActions';
 import { CreateBusinessModal } from '../components/CreateBusinessModal';
 import { EditBusinessModal, TransferBusinessModal } from '../components/BusinessActionModals';
@@ -99,22 +99,6 @@ export function Businesses(): React.JSX.Element {
   const resumeBiz = useResumeBusiness();
   const recoverBiz = useRecoverBusiness();
   const terminateBiz = useTerminateBusiness();
-
-  const filterConfig: Filter[] = [
-    { key: 'search', label: 'Search', type: 'text', placeholder: 'Search by business name or email' },
-    {
-      key: 'status',
-      label: 'Status',
-      type: 'select',
-      options: [
-        { value: 'ALL', label: 'All statuses' },
-        { value: 'ACTIVE', label: 'ACTIVE' },
-        { value: 'SUSPENDED', label: 'SUSPENDED' },
-        { value: 'ARCHIVED', label: 'ARCHIVED' },
-        { value: 'TRASH', label: 'Trash' },
-      ],
-    },
-  ];
 
   const { values: filterValues, setFilter, clearFilters } = useFilters({
     search: '',
@@ -579,13 +563,26 @@ export function Businesses(): React.JSX.Element {
               );
             })}
           </div>
-          <div className="toolbar-actions" style={{ flex: 1 }}>
-            <FilterPanel
-              filters={filterConfig}
-              values={filterValues}
-              onChange={handleFilterChange}
-              onClear={handleClearFilters}
-            />
+          <div className="toolbar-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+            <div className="search-box" style={{ minWidth: '240px', maxWidth: '420px' }}>
+              <span><Search size={14} strokeWidth={2} /></span>
+              <input
+                type="text"
+                value={String(filterValues.search || '')}
+                onChange={(e) => handleFilterChange('search', e.target.value)}
+                placeholder="Search by business name, phone, email, or ID"
+                aria-label="Search businesses"
+              />
+            </div>
+            {String(filterValues.search || '').trim() || String(filterValues.status || 'ALL') !== 'ALL' ? (
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={handleClearFilters}
+              >
+                Reset view
+              </button>
+            ) : null}
           </div>
         </div>
 
