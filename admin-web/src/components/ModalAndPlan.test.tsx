@@ -167,6 +167,15 @@ vi.mock('../lib/api-client', () => ({
   updateClientAppPolicy: vi.fn(),
   getSubscription: vi.fn().mockResolvedValue(null),
   updateBusinessAccess: vi.fn(),
+  updateBusiness: vi.fn(),
+  repairBusinessLinks: vi.fn().mockResolvedValue({
+    businessId: 'biz_sec_1',
+    ownerUid: 'owner_1',
+    syncedMembers: 2,
+    demotedExtraOwners: 0,
+    createdMainOutlet: false,
+  }),
+  sendBusinessSyncPush: vi.fn().mockResolvedValue({ businessId: 'biz_sec_1', pushedAt: '2026-12-07T09:30:00.000Z' }),
   downloadBusinessReport: vi.fn(),
   searchSubscriptionByPhone: vi.fn().mockResolvedValue(null),
   deleteSingleAuditLog: vi.fn().mockResolvedValue(undefined),
@@ -190,6 +199,7 @@ vi.mock('../lib/api-client', () => ({
 import { ToastProvider } from './Toast';
 import { AppShell } from './AppShell';
 import { Businesses } from '../pages/Businesses';
+import { Users } from '../pages/Users';
 import { Subscriptions } from '../pages/Subscriptions';
 import { AdminManagement } from '../pages/AdminManagement';
 import { PlanEditor } from '../pages/PlanEditor';
@@ -1150,5 +1160,51 @@ describe('Admin action buttons and visible modals', () => {
 
     renderWithProviders(<Businesses />);
     expect(await screen.findByText((_, node) => node?.textContent === 'Showing 0 of 0')).toBeInTheDocument();
+  });
+
+  it('toggles main sidebar collapsed state via sidebar button and renders clear Operations fix controls & Users role access preview', async () => {
+    const api = await import('../lib/api-client');
+    vi.mocked(api.listBusinesses).mockResolvedValue({
+      items: [
+        {
+          id: 'biz_sec_1',
+          name: 'Fareed Store',
+          ownerEmail: 'fareed@example.com',
+          ownerUid: 'owner_1',
+          status: 'ACTIVE',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-07T00:00:00.000Z',
+          createdBy: 'admin_1',
+        },
+      ],
+      hasMore: false,
+    });
+
+    const opsView = renderWithProviders(
+      <AppShell page="operations" onNavigate={vi.fn()} onSignOut={vi.fn()}>
+        <Operations />
+      </AppShell>,
+    );
+
+    const collapseBtn = within(opsView.container).getByRole('button', { name: 'Collapse sidebar' });
+    fireEvent.click(collapseBtn);
+    expect(opsView.container.querySelector('aside.sidebar')).toHaveClass('collapsed');
+    fireEvent.click(within(opsView.container).getByRole('button', { name: 'Expand sidebar' }));
+    expect(opsView.container.querySelector('aside.sidebar')).not.toHaveClass('collapsed');
+
+    const statusBadges = await within(opsView.container).findAllByText('Setup Incomplete · 7/10 passed');
+    expect(statusBadges.length).toBeGreaterThanOrEqual(1);
+    const fixBtn = await within(opsView.container).findAllByRole('button', { name: /Fix Hierarchy & Links/i });
+    fireEvent.click(fixBtn[0]);
+    await waitFor(() => {
+      expect(api.repairBusinessLinks).toHaveBeenCalledWith('biz_sec_1');
+    });
+    opsView.unmount();
+
+    renderWithProviders(<Users />);
+    expect(await screen.findByText('Cashier — Android Backend Default Access')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /Select business/i })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Staff role/i), { target: { value: 'MANAGER' } });
+    expect(await screen.findByText('Manager — Android Backend Default Access')).toBeInTheDocument();
   });
 });

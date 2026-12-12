@@ -535,6 +535,14 @@ export function getBusinessDiagnostics(
   return functionsApiClient.getBusinessDiagnostics(businessId);
 }
 
+export function repairBusinessLinks(businessId: string) {
+  return functionsApiClient.repairBusinessLinks(businessId);
+}
+
+export function sendBusinessSyncPush(businessId: string) {
+  return functionsApiClient.sendBusinessSyncPush(businessId);
+}
+
 export function updateBusinessMemberStatus(
   businessId: string,
   uid: string,
@@ -677,6 +685,8 @@ export const apiClient = {
   terminateBusiness,
   getBusinessControls,
   getBusinessDiagnostics,
+  repairBusinessLinks,
+  sendBusinessSyncPush,
   updateBusinessMemberStatus,
   revokeBusinessDevice,
   forceLogoutBusiness,

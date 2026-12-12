@@ -702,6 +702,21 @@ export const functionsApiClient = {
     );
   },
 
+  repairBusinessLinks(businessId: string): Promise<{
+    businessId: string;
+    ownerUid: string | null;
+    syncedMembers: number;
+    demotedExtraOwners: number;
+    createdMainOutlet: boolean;
+    diagnostics?: BusinessDiagnosticsResponse | null;
+  }> {
+    return apiPost(`/businesses/${encodeURIComponent(businessId)}/repair-links`, {});
+  },
+
+  sendBusinessSyncPush(businessId: string): Promise<{ businessId: string; pushedAt: string }> {
+    return apiPost(`/businesses/${encodeURIComponent(businessId)}/sync-push`, {});
+  },
+
   updateBusinessMemberStatus(
     businessId: string,
     uid: string,
@@ -721,7 +736,15 @@ export const functionsApiClient = {
     return apiPatch('/users/' + encodeURIComponent(uid), { action });
   },
 
-  savePosStaff(payload: { businessId: string; uid?: string; phone?: string; role: string; assignedOutletIds: string[]; permissionKeys?: string[] }) {
+  savePosStaff(payload: {
+    businessId: string;
+    uid?: string;
+    phone?: string;
+    existingLookup?: string;
+    role: string;
+    assignedOutletIds: string[];
+    permissionKeys?: string[];
+  }) {
     return apiPost('/users/staff', payload);
   },
 

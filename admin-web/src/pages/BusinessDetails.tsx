@@ -142,10 +142,24 @@ export function BusinessDetails(): React.JSX.Element {
   }, [biz]);
 
   const assignedPlanCapabilities = useMemo(() => {
-    if (!sub || sub.isUnassignedTrial) return { 'pos.*': true } as Record<string, boolean | number | string>;
+    const defaultAllowed: Record<string, boolean | number | string> = {
+      'pos.billing': true,
+      'pos.inventory': true,
+      'pos.offline': true,
+      'pos.reports': true,
+      'pos.multiOutlet': true,
+      'pos.loyalty': true,
+      'pos.apiAccess': true,
+    };
+    if (!sub || sub.isUnassignedTrial) {
+      return { ...defaultAllowed, 'pos.*': true } as Record<string, boolean | number | string>;
+    }
     const planDoc = (plans.data?.plans ?? []).find((p) => p.planId === sub.planId);
     const ver = planDoc?.versions.find((v) => v.version === sub.planVersion) ?? planDoc?.versions[0];
-    return ver?.capabilities ?? {};
+    return {
+      ...defaultAllowed,
+      ...(ver?.capabilities ?? {}),
+    };
   }, [plans.data?.plans, sub]);
 
   const featureItems = useMemo(() => {
@@ -491,9 +505,18 @@ export function BusinessDetails(): React.JSX.Element {
                 style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: 0 }}
                 title="Open Backend, Cloud & Operations diagnostics"
               >
-                <Badge value={diagnostics.data.overallStatus} />
+                <Badge
+                  value={diagnostics.data.overallStatus}
+                  label={
+                    diagnostics.data.overallStatus === 'HEALTHY'
+                      ? 'All Connected'
+                      : diagnostics.data.overallStatus === 'DEGRADED'
+                        ? 'Setup Incomplete'
+                        : 'Action Required'
+                  }
+                />
                 <small className="muted">
-                  ({diagnostics.data.score.passed}/{diagnostics.data.score.total} OK)
+                  ({diagnostics.data.score.passed}/{diagnostics.data.score.total} passed)
                 </small>
               </button>
             ) : null}
@@ -994,7 +1017,11 @@ export function BusinessDetails(): React.JSX.Element {
 
                 <ReportAccessEditor business plan={assignedPlanCapabilities}
                   values={Object.fromEntries(Object.entries(capOverrides).filter(([, mode]) => mode !== 'inherit').map(([k, mode]) => [k, mode === 'allow']))}
-                  onChange={next => setCapOverrides(Object.fromEntries(Object.entries(next).map(([k, v]) => [k, v === true ? 'allow' : 'restrict'])))} />
+                  onChange={next => setCapOverrides(prev => {
+                    const nonReportEntries = Object.entries(prev).filter(([k]) => !k.startsWith('pos.reports'));
+                    const reportEntries = Object.entries(next).map(([k, v]) => [k, v === true ? 'allow' : 'restrict']);
+                    return Object.fromEntries([...nonReportEntries, ...reportEntries]);
+                  })} />
 
                 {featureItems.length > 0 && (
                   <details className="pos-technical">
@@ -1170,7 +1197,13 @@ export function BusinessDetails(): React.JSX.Element {
                 {diagnostics.data ? (
                   <Badge
                     value={diagnostics.data.overallStatus}
-                    label={`${diagnostics.data.overallStatus} · ${diagnostics.data.score.passed}/${diagnostics.data.score.total} OK`}
+                    label={`${
+                      diagnostics.data.overallStatus === 'HEALTHY'
+                        ? 'All Connected'
+                        : diagnostics.data.overallStatus === 'DEGRADED'
+                          ? 'Setup Incomplete'
+                          : 'Action Required'
+                    } · ${diagnostics.data.score.passed}/${diagnostics.data.score.total} passed`}
                   />
                 ) : null}
                 <button

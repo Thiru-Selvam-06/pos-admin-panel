@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Activity,
@@ -7,7 +7,6 @@ import {
   KeyRound,
   LogOut,
   Plus,
-  RefreshCw,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -20,8 +19,41 @@ import { CapabilityGate } from '../components/CapabilityGate';
 import { useConfirm } from '../components/ConfirmDialog';
 import { useToast } from '../components/Toast';
 import { Badge, EmptyState, Notice, Panel } from '../components/ui';
+import { useBusinesses } from '../data/useAdminData';
+import { formatBusinessLabel } from '../lib/format';
+import type { Business, BusinessMember } from '../types/api';
 import { functionsApiClient as api, type PosUserDirectoryEntry } from '../lib/functions-api-client';
 import '../components/pos-controls.css';
+
+const ROLE_DEFAULT_ACCESS: Record<
+  string,
+  { title: string; summary: string; grants: string[] }
+> = {
+  CASHIER: {
+    title: 'Cashier — Android Backend Default Access',
+    summary: 'Allows point-of-sale checkout, receipt printing, customer lookup, and basic shift actions.',
+    grants: ['Billing & Checkout', 'Create Invoices & Receipts', 'Customer Selection', 'View Assigned Outlets'],
+  },
+  ACCOUNTANT: {
+    title: 'Accountant — Android Backend Default Access',
+    summary: 'Allows financial oversight, GST/tax reporting, ledger summaries, and read-only sales review.',
+    grants: ['Sales & Revenue Summary', 'GST / Tax Summary', 'Finance & Accounting Reports', 'Export Summaries'],
+  },
+  MANAGER: {
+    title: 'Manager — Android Backend Default Access',
+    summary: 'Allows full operational store management across billing, stock, reports, and staff shifts.',
+    grants: ['Full POS Billing', 'Inventory & Stock Control', 'All Operational Reports', 'Manage Store Shifts'],
+  },
+};
+
+const COMMON_PERMISSION_KEYS = [
+  'VIEW_BILLING',
+  'CREATE_INVOICE',
+  'MANAGE_INVENTORY',
+  'VIEW_REPORT_SALE_SUMMARY',
+  'VIEW_REPORT_TAX_SUMMARY',
+  'MANAGE_SHIFTS',
+];
 
 type Membership = PosUserDirectoryEntry['businesses'][number];
 type Action = 'block' | 'unblock' | 'logout';
@@ -31,6 +63,8 @@ export function Users() {
   const confirmAction = useConfirm();
   const toast = useToast();
   const [params] = useSearchParams();
+  const businessesQuery = useBusinesses({ limit: 100 });
+  const businessList = (businessesQuery.data?.items ?? []).filter((b) => b.status !== 'ARCHIVED');
   const [query, setQuery] = useState('');
   const [searched, setSearched] = useState('');
   const [user, setUser] = useState<PosUserDirectoryEntry | null>(null);
@@ -136,27 +170,41 @@ export function Users() {
         <CapabilityGate capability="biz.edit">
           <Panel
             title="Add or invite staff"
-            subtitle="Provision existing users or send phone invitations with outlet & permission scopes"
+            subtitle="Pick a business to see its team, add an existing POS user, or invite a new staff member by phone"
             action={<UserPlus size={17} strokeWidth={1.9} className="muted" />}
           >
             <div style={{ padding: 'var(--space-4)' }}>
               <StaffForm
                 busy={busy}
-                defaultBusinessId={params.get('business') || ''}
-                knownUser={Boolean(user)}
+                businesses={businessList}
+                defaultBusinessId={params.get('business') || businessList[0]?.id || ''}
+                knownUser={user}
                 save={(payload) => {
-                  if (payload.phone) {
+                  if (payload.uid) {
                     void run(async () => {
                       await api.savePosStaff(payload);
-                      const okMsg = 'Invitation available in MarkOS';
+                      const okMsg = 'Staff access updated for business';
+                      setMessage(okMsg);
+                      toast.success(okMsg);
+                      if (searched) setUser(await api.findPosUser(searched));
+                    });
+                  } else if (payload.existingLookup) {
+                    void run(async () => {
+                      await api.savePosStaff(payload);
+                      const okMsg = 'Existing POS user added to business with role defaults';
+                      setMessage(okMsg);
+                      toast.success(okMsg);
+                      setUser(await api.findPosUser(payload.existingLookup!));
+                      setSearched(payload.existingLookup!);
+                      setQuery(payload.existingLookup!);
+                    });
+                  } else {
+                    void run(async () => {
+                      await api.savePosStaff(payload);
+                      const okMsg = 'Staff phone invitation sent — applies automatically on first POS sign-in';
                       setMessage(okMsg);
                       toast.success(okMsg);
                     });
-                  } else {
-                    withUser(
-                      (current) => api.savePosStaff({ ...payload, uid: current.uid }),
-                      'Business membership added',
-                    );
                   }
                 }}
               />
@@ -371,18 +419,23 @@ export function Users() {
 
 function StaffForm({
   membership,
+  businesses = [],
   busy,
-  knownUser = false,
+  knownUser = null,
   defaultBusinessId = '',
   save,
 }: {
   membership?: Membership;
+  businesses?: Business[];
   busy: boolean;
-  knownUser?: boolean;
+  knownUser?: PosUserDirectoryEntry | null;
   defaultBusinessId?: string;
   save: (payload: Parameters<typeof api.savePosStaff>[0]) => void;
 }) {
   const [businessId, setBusinessId] = useState(membership?.businessId || defaultBusinessId);
+  const [mode, setMode] = useState<'existing' | 'invite'>(knownUser ? 'existing' : 'invite');
+  const [selectedExistingUid, setSelectedExistingUid] = useState('');
+  const [existingLookup, setExistingLookup] = useState('');
   const [role, setRole] = useState(membership?.role || 'CASHIER');
   const [phone, setPhone] = useState('');
   const [outlets, setOutlets] = useState(membership?.assignedOutletIds || []);
@@ -391,41 +444,123 @@ function StaffForm({
   const [selectedBusiness, setSelectedBusiness] = useState<Awaited<ReturnType<typeof api.getStaffOutlets>> | null>(
     null,
   );
+  const [teamMembers, setTeamMembers] = useState<BusinessMember[]>([]);
   const [outletError, setOutletError] = useState('');
   const [loadingOutlets, setLoadingOutlets] = useState(false);
-  const availableOutlets = membership?.outlets ?? selectedBusiness?.outlets ?? [];
 
-  async function loadOutlets() {
+  useEffect(() => {
+    if (membership) return;
+    if (!businessId && defaultBusinessId) {
+      setBusinessId(defaultBusinessId);
+    }
+  }, [businessId, defaultBusinessId, membership]);
+
+  useEffect(() => {
+    if (knownUser) {
+      setMode('existing');
+      setSelectedExistingUid(knownUser.uid);
+      setExistingLookup(knownUser.email || knownUser.phone || '');
+    }
+  }, [knownUser]);
+
+  useEffect(() => {
+    if (membership || !businessId.trim()) {
+      setSelectedBusiness(null);
+      setTeamMembers([]);
+      return;
+    }
+    let active = true;
     setLoadingOutlets(true);
     setOutletError('');
-    try {
-      setSelectedBusiness(await api.getStaffOutlets(businessId.trim()));
-    } catch (error) {
-      setOutletError(error instanceof Error ? error.message : 'Could not load outlets');
-    } finally {
-      setLoadingOutlets(false);
-    }
-  }
+    void Promise.all([
+      api.getStaffOutlets(businessId.trim()),
+      api.getBusinessControls(businessId.trim()).catch(() => null),
+    ])
+      .then(([outletRes, controlsRes]) => {
+        if (!active) return;
+        setSelectedBusiness(outletRes);
+        setTeamMembers(controlsRes?.members ?? []);
+      })
+      .catch((error) => {
+        if (!active) return;
+        setOutletError(error instanceof Error ? error.message : 'Could not load business outlets & team');
+      })
+      .finally(() => {
+        if (active) setLoadingOutlets(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [businessId, membership]);
+
+  const availableOutlets = membership?.outlets ?? selectedBusiness?.outlets ?? [];
+  const existingStaffMembers = teamMembers.filter((m) => m.role !== 'OWNER');
+  const rolePreview = ROLE_DEFAULT_ACCESS[role] ?? ROLE_DEFAULT_ACCESS.CASHIER;
+  const activeCustomList = permissions
+    .split(/[,\s]+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const togglePermissionKey = (key: string) => {
+    const next = activeCustomList.includes(key)
+      ? activeCustomList.filter((item) => item !== key)
+      : [...activeCustomList, key];
+    setPermissions(next.join(', '));
+  };
 
   return (
     <form
       style={{ display: 'grid', gap: '0.9rem' }}
       onSubmit={(event) => {
         event.preventDefault();
-        save({
-          businessId: businessId.trim(),
+        const trimmedBiz = businessId.trim();
+        const common = {
+          businessId: trimmedBiz,
           role,
-          phone: phone.trim() || undefined,
           assignedOutletIds: outlets,
-          permissionKeys: custom ? permissions.split(/[,\s]+/).filter(Boolean) : undefined,
+          permissionKeys: custom ? activeCustomList : undefined,
+        };
+        if (membership) {
+          save(common);
+          return;
+        }
+        if (mode === 'existing') {
+          if (selectedExistingUid) {
+            save({ ...common, uid: selectedExistingUid });
+          } else {
+            save({ ...common, existingLookup: existingLookup.trim() });
+          }
+          return;
+        }
+        save({
+          ...common,
+          phone: phone.trim() || undefined,
         });
       }}
     >
       {!membership && (
         <>
-          <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-            <label className="form-field" style={{ flex: 1, minWidth: '200px', marginBottom: 0 }}>
-              Business ID
+          <label className="form-field" style={{ marginBottom: 0 }}>
+            Select business *
+            {businesses.length > 0 ? (
+              <select
+                required
+                value={businessId}
+                disabled={loadingOutlets}
+                onChange={(event) => {
+                  setBusinessId(event.target.value);
+                  setSelectedExistingUid('');
+                  setOutlets([]);
+                }}
+              >
+                <option value="">Choose a business…</option>
+                {businesses.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {formatBusinessLabel(b)}
+                  </option>
+                ))}
+              </select>
+            ) : (
               <input
                 required
                 value={businessId}
@@ -437,28 +572,117 @@ function StaffForm({
                   setOutlets([]);
                 }}
               />
-            </label>
+            )}
+          </label>
+
+          {loadingOutlets ? (
+            <small className="muted">Loading outlets and existing team for this business…</small>
+          ) : selectedBusiness ? (
+            <div className="pos-role-preview" style={{ padding: '0.6rem 0.75rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: '0.84rem' }}>
+                  {selectedBusiness.name} · {teamMembers.length} member(s) · {availableOutlets.length} outlet(s)
+                </strong>
+                {existingStaffMembers.length > 0 ? (
+                  <span className="muted" style={{ fontSize: '0.78rem' }}>Click existing staff to update role:</span>
+                ) : (
+                  <span className="muted" style={{ fontSize: '0.78rem' }}>No staff added yet — invite new staff by phone below</span>
+                )}
+              </div>
+              {existingStaffMembers.length > 0 ? (
+                <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                  {existingStaffMembers.map((member) => {
+                    const isPicked = mode === 'existing' && selectedExistingUid === member.uid;
+                    return (
+                      <button
+                        key={member.uid}
+                        type="button"
+                        className={`pos-outlet-pill ${isPicked ? 'active' : ''}`}
+                        style={
+                          isPicked
+                            ? { borderColor: 'var(--color-primary-purple)', fontWeight: 600 }
+                            : undefined
+                        }
+                        onClick={() => {
+                          setMode('existing');
+                          setSelectedExistingUid(member.uid);
+                          setExistingLookup(member.email || member.phone || member.uid);
+                          if (['CASHIER', 'ACCOUNTANT', 'MANAGER'].includes(member.role)) {
+                            setRole(member.role);
+                          }
+                        }}
+                      >
+                        {member.displayName || member.email || member.phone || member.uid.slice(0, 8)} ({member.role})
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {outletError && <div className="field-error" role="alert">{outletError}</div>}
+
+          <div className="pos-mode-tabs" role="tablist" aria-label="Staff onboarding mode">
             <button
               type="button"
-              className="button button-secondary"
-              disabled={!businessId.trim() || loadingOutlets}
-              onClick={loadOutlets}
+              role="tab"
+              aria-selected={mode === 'invite'}
+              className={`pos-mode-tab ${mode === 'invite' ? 'active' : ''}`}
+              onClick={() => {
+                setMode('invite');
+                setSelectedExistingUid('');
+              }}
             >
-              <RefreshCw size={13} strokeWidth={2} />
-              {loadingOutlets ? 'Loading outlets…' : 'Load business outlets'}
+              Invite new staff (no POS account yet)
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'existing'}
+              className={`pos-mode-tab ${mode === 'existing' ? 'active' : ''}`}
+              onClick={() => setMode('existing')}
+            >
+              Add existing POS user
             </button>
           </div>
-          {selectedBusiness && <Notice>{selectedBusiness.name}</Notice>}
-          {outletError && <div className="field-error" role="alert">{outletError}</div>}
-          <label className="form-field" style={{ marginBottom: 0 }}>
-            {knownUser ? 'Phone for invitation (optional)' : 'Phone for invitation (E.164)'}
-            <input
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-              required={!knownUser}
-              placeholder="+919876543210"
-            />
-          </label>
+
+          {mode === 'invite' ? (
+            <label className="form-field" style={{ marginBottom: 0 }}>
+              Staff phone number (E.164) *
+              <input
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+                required
+                placeholder="+919876543210"
+              />
+              <small className="muted">
+                Creates a pending invitation for a new staff member. When they sign in to MarkOS POS with this phone, they receive {role} access immediately.
+              </small>
+            </label>
+          ) : (
+            <label className="form-field" style={{ marginBottom: 0 }}>
+              Existing user email, E.164 phone, or selected team member *
+              <input
+                value={existingLookup}
+                onChange={(event) => {
+                  setExistingLookup(event.target.value);
+                  setSelectedExistingUid('');
+                }}
+                required
+                placeholder="staff@example.com or +919876543210"
+              />
+              {knownUser && selectedExistingUid === knownUser.uid ? (
+                <small className="muted">
+                  Linked to searched POS account: <strong>{knownUser.name || knownUser.email || knownUser.phone}</strong>
+                </small>
+              ) : (
+                <small className="muted">
+                  Directly assigns or updates an existing registered Firebase POS account on this business.
+                </small>
+              )}
+            </label>
+          )}
         </>
       )}
 
@@ -470,6 +694,24 @@ function StaffForm({
           <option value="MANAGER">Manager</option>
         </select>
       </label>
+
+      <div className="pos-role-preview">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <strong style={{ fontSize: '0.84rem' }}>{rolePreview.title}</strong>
+          <Badge value={custom ? 'CUSTOM' : 'ACTIVE'} label={custom ? 'Custom Permissions' : 'Role Default Enabled'} />
+        </div>
+        <small className="muted">{rolePreview.summary}</small>
+        <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+          {rolePreview.grants.map((grant) => (
+            <span key={grant} className="pos-outlet-pill" style={{ fontSize: '0.75rem' }}>
+              <CheckCircle2 size={12} strokeWidth={2} /> {grant}
+            </span>
+          ))}
+        </div>
+        <small className="muted">
+          Business-wide section blocks configured in Business Details always apply across both Owner and Staff.
+        </small>
+      </div>
 
       {availableOutlets.length > 0 && (
         <div className="form-field" style={{ marginBottom: 0 }}>
@@ -497,24 +739,47 @@ function StaffForm({
 
       <label className="pos-outlet-pill" style={{ width: 'fit-content' }}>
         <input type="checkbox" checked={custom} onChange={(event) => setCustom(event.target.checked)} />
-        Customize staff permissions
+        Override Android default role permissions
       </label>
 
       {custom && (
-        <label className="form-field" style={{ marginBottom: 0 }}>
-          MarkOS permission keys, separated by commas
-          <input
-            value={permissions}
-            onChange={(event) => setPermissions(event.target.value)}
-            placeholder="VIEW_REPORT_SALE_SUMMARY"
-          />
-        </label>
+        <div style={{ display: 'grid', gap: '0.5rem' }}>
+          <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+            {COMMON_PERMISSION_KEYS.map((permKey) => (
+              <button
+                key={permKey}
+                type="button"
+                className="pos-outlet-pill"
+                style={
+                  activeCustomList.includes(permKey)
+                    ? { borderColor: 'var(--color-primary-purple)', fontWeight: 600 }
+                    : undefined
+                }
+                onClick={() => togglePermissionKey(permKey)}
+              >
+                {permKey}
+              </button>
+            ))}
+          </div>
+          <label className="form-field" style={{ marginBottom: 0 }}>
+            Custom MarkOS permission keys (comma-separated)
+            <input
+              value={permissions}
+              onChange={(event) => setPermissions(event.target.value)}
+              placeholder="VIEW_REPORT_SALE_SUMMARY, VIEW_BILLING"
+            />
+          </label>
+        </div>
       )}
 
       <div>
-        <button className="button button-primary" disabled={busy}>
+        <button className="button button-primary" disabled={busy || (!membership && !businessId.trim())}>
           <Plus size={14} strokeWidth={2.2} />
-          {membership ? 'Save staff access' : phone ? 'Create invitation' : 'Add user to business'}
+          {membership
+            ? 'Save staff access'
+            : mode === 'invite'
+              ? 'Send phone invitation'
+              : 'Assign existing user to business'}
         </button>
       </div>
     </form>

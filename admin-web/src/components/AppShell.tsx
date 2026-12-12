@@ -11,6 +11,8 @@ import {
   LayoutDashboard,
   Menu,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Receipt,
   Search,
   ServerCog,
@@ -55,7 +57,26 @@ export function AppShell({
   onSignOut: () => void;
 }): React.JSX.Element {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return window.localStorage.getItem('markos_sidebar_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('markos_sidebar_collapsed', String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
   const { theme, toggleTheme } = useTheme();
@@ -113,13 +134,24 @@ export function AppShell({
 
   return (
     <div className="app-shell">
-      <aside className={`sidebar ${mobileOpen ? 'mobile-open' : ''}`}>
+      <aside className={`sidebar ${mobileOpen ? 'mobile-open' : ''} ${sidebarCollapsed ? 'collapsed' : ''}`}>
         <div className="brand-row">
-          <div className="brand-mark"><span /><span /><span /><span /></div>
-          <div>
-            <div className="brand-name">mark<span>OS</span></div>
-            <div className="brand-caption">ADMIN CONSOLE</div>
+          <div className="brand-identity">
+            <div className="brand-mark"><span /><span /><span /><span /></div>
+            <div>
+              <div className="brand-name">mark<span>OS</span></div>
+              <div className="brand-caption">ADMIN CONSOLE</div>
+            </div>
           </div>
+          <button
+            type="button"
+            className="sidebar-collapse-btn"
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            onClick={toggleSidebarCollapsed}
+          >
+            {sidebarCollapsed ? <PanelLeftOpen size={16} strokeWidth={2} /> : <PanelLeftClose size={16} strokeWidth={2} />}
+          </button>
         </div>
         <div className="workspace-label">WORKSPACE</div>
         <nav className="nav-list" aria-label="Main navigation">
@@ -128,6 +160,7 @@ export function AppShell({
               key={item.id}
               className={`nav-item ${page === item.id ? 'active' : ''}`}
               aria-current={page === item.id ? 'page' : undefined}
+              title={item.label}
               onClick={() => navigate(item.id)}
             >
               <span className="nav-icon">{item.icon}</span><span>{item.label}</span>

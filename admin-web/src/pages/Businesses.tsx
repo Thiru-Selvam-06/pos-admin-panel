@@ -79,7 +79,7 @@ function computeBusinessRowConnection(
     return { badge: 'DEGRADED', detail: lacks.slice(0, 2).join(' · ') };
   }
 
-  return { badge: 'CONNECTED', detail: 'Backend, Cloud & Ops OK' };
+  return { badge: 'CONNECTED', detail: 'All systems connected' };
 }
 
 export function Businesses(): React.JSX.Element {
@@ -365,7 +365,18 @@ export function Businesses(): React.JSX.Element {
             onClick={() => navigate(`/businesses/${biz.id}#diagnostics`)}
             title="Inspect Backend, Cloud & Operations diagnostics"
           >
-            <Badge value={conn.badge} />
+            <Badge
+              value={conn.badge}
+              label={
+                conn.badge === 'DEGRADED'
+                  ? 'Needs Attention'
+                  : conn.badge === 'CONNECTED'
+                    ? 'Connected'
+                    : conn.badge === 'BLOCKED'
+                      ? 'Blocked'
+                      : 'Disconnected'
+              }
+            />
             <small className="muted">{conn.detail}</small>
           </button>
         );

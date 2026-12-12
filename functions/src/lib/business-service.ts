@@ -400,9 +400,18 @@ export async function updateBusiness(
     }
   }
 
+  const rawPhone = payload.ownerPhoneE164 ?? payload.phone;
+  const trimmedPhone = rawPhone !== undefined ? rawPhone.trim() : undefined;
+  if (trimmedPhone !== undefined && trimmedPhone !== '') {
+    if (!/^\+[1-9]\d{6,14}$/.test(trimmedPhone)) {
+      throw new Error('Valid owner phone number in E.164 format is required (e.g. +919876543210)');
+    }
+  }
+
   const updates: Record<string, unknown> = {
     ...(trimmedName !== undefined && { name: trimmedName, displayName: trimmedName }),
     ...(trimmedEmail !== undefined && trimmedEmail !== '' && { ownerEmail: trimmedEmail, businessEmail: trimmedEmail }),
+    ...(trimmedPhone !== undefined && trimmedPhone !== '' && { ownerPhoneE164: trimmedPhone, phone: trimmedPhone }),
     updatedAt: FieldValue.serverTimestamp(),
   };
 
@@ -1326,4 +1335,239 @@ export async function terminateBusiness(
     deletedErrors: errorsSnap.size,
     deletedAccount,
   };
+}
+
+/**
+ * Normalize business ownership, owner/staff member hierarchy, membership index links,
+ * contact directory fields, and default outlet so cloud lookups stay consistent.
+ */
+export async function repairBusinessHierarchyAndLinks(
+  businessId: string,
+  adminUid: string,
+  adminEmail: string,
+): Promise<{
+  businessId: string;
+  ownerUid: string | null;
+  syncedMembers: number;
+  demotedExtraOwners: number;
+  createdMainOutlet: boolean;
+}> {
+  const bizRef = db.collection('businesses').doc(businessId);
+  const bizSnap = await bizRef.get();
+  if (!bizSnap.exists) {
+    throw new Error('Business not found');
+  }
+  const bizData = bizSnap.data() || {};
+  let ownerUid = String(bizData.ownerUserId || bizData.ownerUid || '').trim();
+  let authUser: any = null;
+
+  if (ownerUid) {
+    try {
+      authUser = await auth.getUser(ownerUid);
+    } catch {
+      authUser = null;
+    }
+  }
+  if (!authUser && typeof bizData.ownerEmail === 'string' && bizData.ownerEmail.trim()) {
+    try {
+      authUser = await auth.getUserByEmail(bizData.ownerEmail.trim());
+      if (!ownerUid) ownerUid = authUser.uid;
+    } catch {
+      // ignore if owner email is not registered in Auth
+    }
+  }
+  const candidatePhone = String(bizData.ownerPhoneE164 || bizData.phone || '').trim();
+  if (!authUser && /^\+[1-9]\d{6,14}$/.test(candidatePhone)) {
+    try {
+      authUser = await auth.getUserByPhoneNumber(candidatePhone);
+      if (!ownerUid) ownerUid = authUser.uid;
+    } catch {
+      // ignore if owner phone is not registered in Auth
+    }
+  }
+
+  const businessDisplayName = String(bizData.displayName || bizData.name || businessId);
+  const resolvedPhone =
+    typeof bizData.ownerPhoneE164 === 'string' && /^\+[1-9]\d{6,14}$/.test(bizData.ownerPhoneE164.trim())
+      ? bizData.ownerPhoneE164.trim()
+      : typeof authUser?.phoneNumber === 'string' && /^\+[1-9]\d{6,14}$/.test(authUser.phoneNumber)
+        ? authUser.phoneNumber
+        : typeof bizData.phone === 'string' && /^\+[1-9]\d{6,14}$/.test(bizData.phone.trim())
+          ? bizData.phone.trim()
+          : undefined;
+  const resolvedEmail =
+    typeof bizData.ownerEmail === 'string' && bizData.ownerEmail.trim()
+      ? bizData.ownerEmail.trim().toLowerCase()
+      : typeof authUser?.email === 'string'
+        ? authUser.email.trim().toLowerCase()
+        : undefined;
+
+  const [membersSnap, outletsSnap] = await Promise.all([
+    bizRef.collection('members').get(),
+    bizRef.collection('outlets').get(),
+  ]);
+
+  const batch = db.batch();
+  const timestamp = FieldValue.serverTimestamp();
+  const bizPatch: Record<string, any> = {
+    updatedAt: timestamp,
+    ...(ownerUid ? { ownerUserId: ownerUid, ownerUid } : {}),
+    ...(resolvedPhone ? { ownerPhoneE164: resolvedPhone, ...(!bizData.phone ? { phone: resolvedPhone } : {}) } : {}),
+    ...(resolvedEmail ? { ownerEmail: resolvedEmail } : {}),
+  };
+  batch.set(bizRef, bizPatch, { merge: true });
+
+  let syncedMembers = 0;
+  let demotedExtraOwners = 0;
+  let ownerMemberSeen = false;
+
+  for (const mDoc of membersSnap.docs) {
+    const mData = mDoc.data() || {};
+    const uid = mDoc.id;
+    const isPrimaryOwner = Boolean(ownerUid && uid === ownerUid);
+    if (isPrimaryOwner) ownerMemberSeen = true;
+    const rawRole = String(mData.role || 'STAFF').toUpperCase();
+    const normalizedRole = isPrimaryOwner ? 'OWNER' : rawRole === 'OWNER' ? 'MANAGER' : rawRole;
+    if (!isPrimaryOwner && rawRole === 'OWNER') {
+      demotedExtraOwners += 1;
+    }
+    const status = String(mData.status || 'ACTIVE').toUpperCase();
+    batch.set(
+      mDoc.ref,
+      {
+        businessId,
+        userId: uid,
+        role: normalizedRole,
+        status,
+        ...(isPrimaryOwner && authUser?.email && !mData.email ? { email: authUser.email } : {}),
+        ...(isPrimaryOwner && authUser?.phoneNumber && !mData.phone ? { phone: authUser.phoneNumber } : {}),
+        updatedAt: timestamp,
+      },
+      { merge: true },
+    );
+    batch.set(
+      db.collection('users').doc(uid).collection('businessMemberships').doc(businessId),
+      {
+        businessId,
+        userId: uid,
+        businessDisplayName,
+        role: normalizedRole,
+        status,
+        updatedAt: timestamp,
+        ...(!mData.createdAt ? { createdAt: timestamp } : {}),
+      },
+      { merge: true },
+    );
+    syncedMembers += 1;
+  }
+
+  if (ownerUid && !ownerMemberSeen) {
+    batch.set(
+      bizRef.collection('members').doc(ownerUid),
+      {
+        businessId,
+        userId: ownerUid,
+        role: 'OWNER',
+        status: 'ACTIVE',
+        outletScope: 'ALL_OUTLETS',
+        assignedOutletIds: [],
+        invitedByUserId: ownerUid,
+        ...(resolvedEmail ? { email: resolvedEmail } : {}),
+        ...(resolvedPhone ? { phone: resolvedPhone } : {}),
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+      { merge: true },
+    );
+    batch.set(
+      db.collection('users').doc(ownerUid).collection('businessMemberships').doc(businessId),
+      {
+        businessId,
+        userId: ownerUid,
+        businessDisplayName,
+        role: 'OWNER',
+        status: 'ACTIVE',
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+      { merge: true },
+    );
+    syncedMembers += 1;
+  }
+
+  const activeOutletExists = outletsSnap.docs.some((o) => (o.data()?.status || 'ACTIVE') === 'ACTIVE');
+  let createdMainOutlet = false;
+  if (!activeOutletExists) {
+    createdMainOutlet = true;
+    batch.set(
+      bizRef.collection('outlets').doc('main'),
+      {
+        id: 'main',
+        businessId,
+        name: 'Main Outlet',
+        displayName: 'Main Outlet',
+        status: 'ACTIVE',
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+      { merge: true },
+    );
+  }
+
+  await batch.commit();
+
+  await writeAuditLog({
+    adminUid,
+    adminEmail,
+    action: 'biz.repair_hierarchy',
+    resourceType: 'business',
+    resourceId: businessId,
+    after: {
+      ownerUid: ownerUid || null,
+      syncedMembers,
+      demotedExtraOwners,
+      createdMainOutlet,
+    },
+  });
+
+  void sendBusinessSyncPush(businessId, 'hierarchy_repaired');
+  return {
+    businessId,
+    ownerUid: ownerUid || null,
+    syncedMembers,
+    demotedExtraOwners,
+    createdMainOutlet,
+  };
+}
+
+/**
+ * Trigger an immediate FCM background sync push for a business's connected devices.
+ */
+export async function triggerBusinessSyncPush(
+  businessId: string,
+  adminUid: string,
+  adminEmail: string,
+): Promise<{ businessId: string; pushedAt: string }> {
+  const bizSnap = await db.collection('businesses').doc(businessId).get();
+  if (!bizSnap.exists) {
+    throw new Error('Business not found');
+  }
+  const pushedAt = new Date().toISOString();
+  await db.collection('businesses').doc(businessId).set(
+    {
+      lastAdminPushAt: pushedAt,
+      updatedAt: FieldValue.serverTimestamp(),
+    },
+    { merge: true },
+  );
+  await sendBusinessSyncPush(businessId, 'admin_manual_sync');
+  await writeAuditLog({
+    adminUid,
+    adminEmail,
+    action: 'biz.sync_push',
+    resourceType: 'business',
+    resourceId: businessId,
+    after: { pushedAt },
+  });
+  return { businessId, pushedAt };
 }

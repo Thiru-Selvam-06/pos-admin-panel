@@ -38,13 +38,29 @@ describe('Live owner tickets and account/device binding', () => {
     expect(crypto.verify('sha256',Buffer.from(header+'.'+payload),{key:key.publicKey,dsaEncoding:'ieee-p1363'},Buffer.from(signature,'base64url'))).to.equal(true);
   });
 
-  it('gives paid owners all features without expanding a staff member’s plan capabilities', async () => {
+  it('allows all features by default for both owners and staff and blocks restricted sections across the whole business', async () => {
     subscription = {planId:'LIMITED',planVersion:1,expiresAt:new Date(Date.now()+10*86400000).toISOString()};
     const owner = await buildSignedTicketForBusiness('business',{uid:'owner',deviceId:'one'});
     const staff = await buildSignedTicketForBusiness('business',{uid:'staff',deviceId:'two'});
     expect(owner.capabilities['pos.*']).to.equal(true);
-    expect(staff.capabilities['pos.*']).not.to.equal(true);
+    expect(staff.capabilities['pos.*']).to.equal(true);
+    expect(owner.capabilities['pos.inventory']).to.equal(true);
+    expect(staff.capabilities['pos.inventory']).to.equal(true);
     expect(JSON.parse(Buffer.from(staff.ticket.split('.')[1],'base64url').toString()).sub).to.equal('staff');
+
+    // Blocking a single section (e.g. Key Reports) on the business restricts both owner and staff
+    // while leaving every non-blocked module allowed.
+    business.accessOverrides = { capabilities: { 'pos.reports.overview.key_reports': false } };
+    const blockedOwner = await buildSignedTicketForBusiness('business',{uid:'owner',deviceId:'one'});
+    const blockedStaff = await buildSignedTicketForBusiness('business',{uid:'staff',deviceId:'two'});
+    expect(blockedOwner.capabilities['pos.*']).to.equal(undefined);
+    expect(blockedStaff.capabilities['pos.*']).to.equal(undefined);
+    expect(blockedOwner.capabilities['pos.reports.overview.key_reports']).to.equal(false);
+    expect(blockedStaff.capabilities['pos.reports.overview.key_reports']).to.equal(false);
+    expect(blockedOwner.capabilities['pos.inventory']).to.equal(true);
+    expect(blockedStaff.capabilities['pos.inventory']).to.equal(true);
+    expect(blockedOwner.capabilities['pos.reports.overview.hero_summary']).to.equal(true);
+    expect(blockedStaff.capabilities['pos.reports.overview.hero_summary']).to.equal(true);
   });
 
   it('does not grant owner feature access to suspended businesses or expired trials', async () => {

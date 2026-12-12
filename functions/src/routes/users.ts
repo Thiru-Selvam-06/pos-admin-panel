@@ -112,7 +112,7 @@ router.get('/staff/outlets/:businessId', requireCapability('biz.edit'), async (r
 
 router.post('/staff', requireCapability('biz.edit'), async (req: AuthenticatedRequest, res) => {
   try {
-    const { businessId, role, phone, uid, permissionKeys } = req.body;
+    const { businessId, role, phone, uid, existingLookup, permissionKeys } = req.body;
     const { assignedOutletIds = [] } = req.body;
     const isId = (id: unknown): id is string => typeof id === 'string' && /^[\w-]{1,128}$/.test(id);
     if (!isId(businessId) || !roles.includes(role) || !Array.isArray(assignedOutletIds) ||
@@ -128,7 +128,24 @@ router.post('/staff', requireCapability('biz.edit'), async (req: AuthenticatedRe
       permissions: [...new Set<string>(permissionKeys || [])], permissionsCustomized: permissionKeys !== undefined,
     };
     if (uid !== undefined && !isId(uid)) throw new Error('Invalid user ID');
-    const user = uid ? await auth.getUser(uid) : null;
+    let user: Awaited<ReturnType<typeof auth.getUser>> | null = uid ? await auth.getUser(uid) : null;
+    if (!user && typeof existingLookup === 'string' && existingLookup.trim()) {
+      const lookup = existingLookup.trim();
+      try {
+        if (lookup.includes('@')) {
+          user = await auth.getUserByEmail(lookup);
+        } else if (/^\+[1-9]\d{6,14}$/.test(lookup)) {
+          user = await auth.getUserByPhoneNumber(lookup);
+        } else if (isId(lookup)) {
+          user = await auth.getUser(lookup);
+        }
+      } catch {
+        user = null;
+      }
+      if (!user) {
+        throw new Error(`No registered POS user found for "${lookup}". Switch to Invite new staff by phone to invite someone new.`);
+      }
+    }
     if (!user && (typeof phone !== 'string' || !/^\+[1-9]\d{6,14}$/.test(phone))) throw new Error('Enter a valid staff phone number');
     const ref = user ? business.collection('members').doc(user.uid) : db.collection('businessInvitations').doc();
     await db.runTransaction(async tx => {

@@ -46,8 +46,10 @@ export interface Business {
   displayName?: string;
   legalName?: string;
   phone?: string;
+  ownerPhoneE164?: string;
   ownerEmail: string;
   ownerUid?: string;
+  ownerUserId?: string;
   accountId?: string;
   planTier?: string;
   accessOverrides?: BusinessAccessOverrides;
@@ -79,6 +81,8 @@ export interface CreateBusinessPayload {
 export interface UpdateBusinessPayload {
   name?: string;
   ownerEmail?: string;
+  phone?: string;
+  ownerPhoneE164?: string;
 }
 
 export interface TransferBusinessPayload {

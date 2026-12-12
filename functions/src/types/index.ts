@@ -103,6 +103,8 @@ export interface CreateBusinessPayload {
 export interface UpdateBusinessPayload {
   name?: string;
   ownerEmail?: string;
+  phone?: string;
+  ownerPhoneE164?: string;
 }
 
 export interface TransferBusinessPayload {

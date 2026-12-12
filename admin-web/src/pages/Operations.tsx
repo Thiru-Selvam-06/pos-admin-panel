@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Activity,
@@ -33,7 +33,14 @@ import {
   useRevokeBusinessDevice,
   useUpdateBusinessMemberStatus,
 } from '../data/useAdminData';
+import {
+  repairBusinessLinks,
+  resumeBusiness,
+  sendBusinessSyncPush,
+  updateBusiness,
+} from '../lib/api-client';
 import { functionsApiClient } from '../lib/functions-api-client';
+import type { DiagnosticCheckItem } from '../types/api';
 import { formatBusinessLabel, formatBusinessName, formatDate } from '../lib/format';
 import { reportingTimeZone } from '../lib/firebase';
 import { Badge, EmptyState, ErrorState, LoadingRows, MetricCard, Panel } from '../components/ui';
@@ -43,8 +50,50 @@ import { ErrorLogDetails, ErrorLogPager } from '../components/ErrorLogSupport';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../components/ConfirmDialog';
 import { AppRolloutsPanel } from '../components/AppRolloutsPanel';
+import { Modal } from '../components/ui';
 
 type OperationsTab = 'all' | 'diagnostics' | 'devices' | 'team' | 'errors' | 'rollouts';
+
+function formatOverallDiagnosticStatus(status?: string): string {
+  switch (status) {
+    case 'HEALTHY':
+      return 'All Connected';
+    case 'DEGRADED':
+      return 'Setup Incomplete';
+    case 'DISCONNECTED':
+      return 'Action Required';
+    default:
+      return status || 'Checking';
+  }
+}
+
+function formatPillarStatus(status?: string): string {
+  switch (status) {
+    case 'CONNECTED':
+    case 'HEALTHY':
+      return 'Connected';
+    case 'DEGRADED':
+      return 'Needs Attention';
+    case 'DISCONNECTED':
+    case 'BLOCKED':
+      return 'Action Required';
+    default:
+      return status || 'Unknown';
+  }
+}
+
+function formatCheckStatus(status?: string): string {
+  switch (status) {
+    case 'OK':
+      return 'Passed';
+    case 'WARN':
+      return 'Needs Setup';
+    case 'BROKEN':
+      return 'Broken';
+    default:
+      return status || 'Unknown';
+  }
+}
 
 export function Operations(): React.JSX.Element {
   const { id: routeBusinessId } = useParams<{ id: string }>();
@@ -81,8 +130,47 @@ export function Operations(): React.JSX.Element {
   const deleteErr = useDeleteBusinessError();
   const clearErrs = useClearBusinessErrors();
 
+  const [fixingKey, setFixingKey] = useState<string | null>(null);
+  const [contactModalOpen, setContactModalOpen] = useState(false);
+  const [contactPhone, setContactPhone] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
+  const [savingContact, setSavingContact] = useState(false);
+  const [businessOutlets, setBusinessOutlets] = useState<{ id: string; name: string }[]>([]);
+  const recheckToastRef = useRef(false);
+
   const biz = business.data;
   const reloadControls = controls.reload;
+
+  useEffect(() => {
+    if (!recheckToastRef.current || diagnostics.loading) return;
+    recheckToastRef.current = false;
+    if (diagnostics.data) {
+      toast.success(
+        `Diagnostics check complete: ${diagnostics.data.score.passed}/${diagnostics.data.score.total} checks passed`,
+      );
+    } else if (diagnostics.error) {
+      toast.error(diagnostics.error);
+    }
+  }, [diagnostics.data, diagnostics.error, diagnostics.loading, toast]);
+
+  useEffect(() => {
+    if (!selectedId) {
+      setBusinessOutlets([]);
+      return;
+    }
+    let active = true;
+    void functionsApiClient
+      .getStaffOutlets(selectedId)
+      .then((res) => {
+        if (active) setBusinessOutlets(res.outlets ?? []);
+      })
+      .catch(() => {
+        if (active) setBusinessOutlets([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedId]);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -202,6 +290,229 @@ export function Operations(): React.JSX.Element {
     [errorsList],
   );
 
+  const primaryOwner = useMemo(() => {
+    const ownerUid = biz?.ownerUserId || biz?.ownerUid;
+    return (
+      membersList.find((m) => m.uid === ownerUid) ||
+      membersList.find((m) => m.role === 'OWNER') ||
+      null
+    );
+  }, [biz?.ownerUid, biz?.ownerUserId, membersList]);
+
+  const staffMembers = useMemo(
+    () => membersList.filter((m) => m.uid !== primaryOwner?.uid && m.role !== 'OWNER'),
+    [membersList, primaryOwner?.uid],
+  );
+
+  const handleRerunDiagnostics = () => {
+    recheckToastRef.current = true;
+    diagnostics.reload();
+  };
+
+  const handleRepairLinks = async (key = 'repair_links') => {
+    if (!selectedId) return;
+    setFixingKey(key);
+    try {
+      const res = await repairBusinessLinks(selectedId);
+      toast.success(
+        `Hierarchy repaired: synced ${res.syncedMembers} member link(s)${res.createdMainOutlet ? ' & created Main Outlet' : ''}.`,
+      );
+      diagnostics.reload();
+      controls.reload();
+      business.reload();
+      const outletRes = await functionsApiClient.getStaffOutlets(selectedId).catch(() => null);
+      if (outletRes) setBusinessOutlets(outletRes.outlets ?? []);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to repair hierarchy links');
+    } finally {
+      setFixingKey(null);
+    }
+  };
+
+  const handleSyncPush = async (key = 'sync_push') => {
+    if (!selectedId) return;
+    setFixingKey(key);
+    try {
+      await sendBusinessSyncPush(selectedId);
+      toast.success('Silent sync push sent to connected Android devices');
+      diagnostics.reload();
+      controls.reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to send sync push');
+    } finally {
+      setFixingKey(null);
+    }
+  };
+
+  const handleResumeBusinessFromDiag = async () => {
+    if (!selectedId) return;
+    setFixingKey('business_status');
+    try {
+      await resumeBusiness(selectedId);
+      toast.success('Business resumed cleanly');
+      business.reload();
+      diagnostics.reload();
+      controls.reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not resume business');
+    } finally {
+      setFixingKey(null);
+    }
+  };
+
+  const openContactModal = () => {
+    setContactPhone(biz?.ownerPhoneE164 || biz?.phone || '');
+    setContactEmail(biz?.ownerEmail || '');
+    setContactModalOpen(true);
+  };
+
+  const handleSaveContactInfo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedId) return;
+    setSavingContact(true);
+    try {
+      const cleanPhone = contactPhone.trim();
+      const cleanEmail = contactEmail.trim();
+      await updateBusiness(selectedId, {
+        ...(cleanPhone ? { phone: cleanPhone } : {}),
+        ...(cleanEmail ? { ownerEmail: cleanEmail } : {}),
+      });
+      await repairBusinessLinks(selectedId).catch(() => null);
+      toast.success('Business contact details updated & hierarchy synced');
+      setContactModalOpen(false);
+      business.reload();
+      diagnostics.reload();
+      controls.reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not save contact info');
+    } finally {
+      setSavingContact(false);
+    }
+  };
+
+  const renderCheckFixButton = (chk: DiagnosticCheckItem) => {
+    if (chk.status === 'OK') return null;
+    switch (chk.id) {
+      case 'cloud_membership':
+      case 'firebase_auth_account':
+        return (
+          <button
+            type="button"
+            className="button button-secondary"
+            style={{ padding: '0.28rem 0.65rem', fontSize: '0.78rem' }}
+            disabled={fixingKey !== null}
+            onClick={() => void handleRepairLinks(chk.id)}
+          >
+            <Wrench size={12} strokeWidth={2} />
+            {fixingKey === chk.id ? 'Repairing…' : 'Fix Hierarchy & Links'}
+          </button>
+        );
+      case 'contact_directory':
+        return (
+          <button
+            type="button"
+            className="button button-secondary"
+            style={{ padding: '0.28rem 0.65rem', fontSize: '0.78rem' }}
+            onClick={openContactModal}
+          >
+            <Wrench size={12} strokeWidth={2} /> Edit Contact Info
+          </button>
+        );
+      case 'client_ack':
+      case 'force_reauth':
+        return (
+          <button
+            type="button"
+            className="button button-secondary"
+            style={{ padding: '0.28rem 0.65rem', fontSize: '0.78rem' }}
+            disabled={fixingKey !== null}
+            onClick={() => void handleSyncPush(chk.id)}
+          >
+            <RefreshCw size={12} strokeWidth={2} className={fixingKey === chk.id ? 'spin-icon' : ''} />
+            {fixingKey === chk.id ? 'Sending…' : 'Send Sync Push'}
+          </button>
+        );
+      case 'registered_devices':
+        return (
+          <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="button button-secondary"
+              style={{ padding: '0.28rem 0.65rem', fontSize: '0.78rem' }}
+              disabled={fixingKey !== null}
+              onClick={() => void handleSyncPush(chk.id)}
+            >
+              Send Sync Push
+            </button>
+            <button
+              type="button"
+              className="button button-secondary"
+              style={{ padding: '0.28rem 0.65rem', fontSize: '0.78rem' }}
+              onClick={() => handleTabChange('devices')}
+            >
+              View Devices
+            </button>
+          </div>
+        );
+      case 'business_status':
+        return biz?.status === 'SUSPENDED' ? (
+          <button
+            type="button"
+            className="button button-primary"
+            style={{ padding: '0.28rem 0.65rem', fontSize: '0.78rem' }}
+            disabled={fixingKey !== null}
+            onClick={() => void handleResumeBusinessFromDiag()}
+          >
+            {fixingKey === 'business_status' ? 'Resuming…' : 'Resume Business'}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="button button-secondary"
+            style={{ padding: '0.28rem 0.65rem', fontSize: '0.78rem' }}
+            onClick={() => navigate(`/businesses/${encodeURIComponent(selectedId)}`)}
+          >
+            Open Business Profile
+          </button>
+        );
+      case 'subscription_state':
+        return (
+          <button
+            type="button"
+            className="button button-secondary"
+            style={{ padding: '0.28rem 0.65rem', fontSize: '0.78rem' }}
+            onClick={() => navigate(`/subscriptions?search=${encodeURIComponent(selectedId)}`)}
+          >
+            Assign / Renew Plan
+          </button>
+        );
+      case 'telemetry_errors':
+        return (
+          <button
+            type="button"
+            className="button button-secondary"
+            style={{ padding: '0.28rem 0.65rem', fontSize: '0.78rem' }}
+            onClick={() => handleTabChange('errors')}
+          >
+            Inspect Errors
+          </button>
+        );
+      case 'app_version_policy':
+        return (
+          <button
+            type="button"
+            className="button button-secondary"
+            style={{ padding: '0.28rem 0.65rem', fontSize: '0.78rem' }}
+            onClick={() => handleTabChange('rollouts')}
+          >
+            Configure Rollout
+          </button>
+        );
+      default:
+        return null;
+    }
+  };
+
   const showDiagnostics = activeTab === 'all' || activeTab === 'diagnostics';
   const showDevices = activeTab === 'all' || activeTab === 'devices';
   const showTeam = activeTab === 'all' || activeTab === 'team';
@@ -219,7 +530,7 @@ export function Operations(): React.JSX.Element {
             {diagnostics.data ? (
               <Badge
                 value={diagnostics.data.overallStatus}
-                label={`${diagnostics.data.overallStatus} · ${diagnostics.data.score.passed}/${diagnostics.data.score.total} OK`}
+                label={`${formatOverallDiagnosticStatus(diagnostics.data.overallStatus)} · ${diagnostics.data.score.passed}/${diagnostics.data.score.total} passed`}
               />
             ) : null}
           </div>
@@ -268,13 +579,20 @@ export function Operations(): React.JSX.Element {
             <button
               type="button"
               className="button button-primary"
+              disabled={diagnostics.loading || controls.loading}
               onClick={() => {
+                recheckToastRef.current = true;
                 diagnostics.reload();
                 controls.reload();
                 businessErrors.reload();
               }}
             >
-              <RefreshCw size={14} strokeWidth={2} /> Refresh All
+              <RefreshCw
+                size={14}
+                strokeWidth={2}
+                className={diagnostics.loading || controls.loading ? 'spin-icon' : ''}
+              />{' '}
+              {diagnostics.loading || controls.loading ? 'Refreshing…' : 'Refresh All'}
             </button>
           ) : null}
         </div>
@@ -295,17 +613,17 @@ export function Operations(): React.JSX.Element {
         <>
           <div className="metric-grid compact-metrics">
             <MetricCard
-              label="Backend & Cloud"
+              label="Backend & Cloud Checks"
               value={
                 diagnostics.loading && !diagnostics.data
                   ? '—'
                   : diagnostics.data
-                    ? `${diagnostics.data.score.passed}/${diagnostics.data.score.total} OK`
+                    ? `${diagnostics.data.score.passed} / ${diagnostics.data.score.total} passed`
                     : 'Unknown'
               }
               hint={
                 diagnostics.data
-                  ? `${diagnostics.data.brokenConnections.length} broken · ${diagnostics.data.missingItems.length} missing`
+                  ? `${diagnostics.data.brokenConnections.length} broken · ${diagnostics.data.missingItems.length} needs setup`
                   : 'Click to inspect connection health'
               }
               tone={diagnostics.data?.overallStatus === 'HEALTHY' ? 'green' : 'amber'}
@@ -413,19 +731,47 @@ export function Operations(): React.JSX.Element {
                     {diagnostics.data ? (
                       <Badge
                         value={diagnostics.data.overallStatus}
-                        label={`${diagnostics.data.overallStatus} · ${diagnostics.data.score.passed}/${diagnostics.data.score.total} OK`}
+                        label={`${formatOverallDiagnosticStatus(diagnostics.data.overallStatus)} · ${diagnostics.data.score.passed}/${diagnostics.data.score.total} passed`}
                       />
                     ) : null}
+                    <CapabilityGate capability="biz.edit">
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        disabled={fixingKey !== null}
+                        onClick={() => void handleRepairLinks('header_repair')}
+                      >
+                        <Wrench size={14} strokeWidth={2} />{' '}
+                        {fixingKey === 'header_repair' ? 'Repairing…' : 'Repair Hierarchy & Links'}
+                      </button>
+                    </CapabilityGate>
                     <button
                       type="button"
                       className="button button-secondary"
-                      onClick={() => diagnostics.reload()}
+                      disabled={diagnostics.loading}
+                      onClick={handleRerunDiagnostics}
                     >
-                      <RefreshCw size={14} strokeWidth={2} /> Re-run check
+                      <RefreshCw
+                        size={14}
+                        strokeWidth={2}
+                        className={diagnostics.loading ? 'spin-icon' : ''}
+                      />{' '}
+                      {diagnostics.loading ? 'Checking…' : 'Re-run check'}
                     </button>
                   </div>
                 }
               >
+                {diagnostics.loading ? (
+                  <div className="pos-check-progress-wrap" style={{ padding: 'var(--space-4) var(--space-4) 0' }} role="progressbar" aria-label="Running connection check">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem' }}>
+                      <strong>Running live backend &amp; cloud diagnostics…</strong>
+                      <span className="muted">Checking devices, Auth, hierarchy &amp; subscription</span>
+                    </div>
+                    <div className="pos-check-progress-bar">
+                      <div className="pos-check-progress-fill" />
+                    </div>
+                  </div>
+                ) : null}
                 {diagnostics.loading && !diagnostics.data ? (
                   <LoadingRows count={4} />
                 ) : diagnostics.error ? (
@@ -444,7 +790,10 @@ export function Operations(): React.JSX.Element {
                           <span className="pos-pillar-title">
                             <Server size={15} strokeWidth={2} /> Admin Backend
                           </span>
-                          <Badge value={diagnostics.data.pillars.adminBackend.status} />
+                          <Badge
+                            value={diagnostics.data.pillars.adminBackend.status}
+                            label={formatPillarStatus(diagnostics.data.pillars.adminBackend.status)}
+                          />
                         </div>
                         <small className="muted">{diagnostics.data.pillars.adminBackend.summary}</small>
                         <small className="muted">
@@ -462,7 +811,10 @@ export function Operations(): React.JSX.Element {
                           <span className="pos-pillar-title">
                             <Cloud size={15} strokeWidth={2} /> Cloud (Auth &amp; Firestore)
                           </span>
-                          <Badge value={diagnostics.data.pillars.cloud.status} />
+                          <Badge
+                            value={diagnostics.data.pillars.cloud.status}
+                            label={formatPillarStatus(diagnostics.data.pillars.cloud.status)}
+                          />
                         </div>
                         <small className="muted">{diagnostics.data.pillars.cloud.summary}</small>
                         <small className="muted">
@@ -481,7 +833,10 @@ export function Operations(): React.JSX.Element {
                           <span className="pos-pillar-title">
                             <Activity size={15} strokeWidth={2} /> Operations &amp; Billing
                           </span>
-                          <Badge value={diagnostics.data.pillars.operations.status} />
+                          <Badge
+                            value={diagnostics.data.pillars.operations.status}
+                            label={formatPillarStatus(diagnostics.data.pillars.operations.status)}
+                          />
                         </div>
                         <small className="muted">{diagnostics.data.pillars.operations.summary}</small>
                         <small className="muted">
@@ -509,15 +864,18 @@ export function Operations(): React.JSX.Element {
                             <CheckCircle2 size={14} strokeWidth={2} /> No broken connections detected.
                           </p>
                         ) : (
-                          <ul style={{ margin: 0, paddingLeft: '1.15rem', display: 'grid', gap: '0.5rem', fontSize: '0.875rem' }}>
+                          <ul style={{ margin: 0, paddingLeft: '1.15rem', display: 'grid', gap: '0.6rem', fontSize: '0.875rem' }}>
                             {diagnostics.data.brokenConnections.map((item) => (
                               <li key={item.id}>
                                 <strong>{item.label}:</strong> {item.detail}
                                 {item.actionHint ? (
                                   <div className="muted" style={{ marginTop: '0.15rem' }}>
-                                    Fix: {item.actionHint}
+                                    How to fix: {item.actionHint}
                                   </div>
                                 ) : null}
+                                <CapabilityGate capability="biz.edit">
+                                  <div style={{ marginTop: '0.35rem' }}>{renderCheckFixButton(item)}</div>
+                                </CapabilityGate>
                               </li>
                             ))}
                           </ul>
@@ -527,22 +885,25 @@ export function Operations(): React.JSX.Element {
                       <div className="pos-pillar-card" data-testid="missing-items-box">
                         <h4 style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.5rem' }}>
                           <Wrench size={15} strokeWidth={2} />
-                          Missing / Lacking Setup ({diagnostics.data.missingItems.length})
+                          Missing / Needs Setup ({diagnostics.data.missingItems.length})
                         </h4>
                         {diagnostics.data.missingItems.length === 0 ? (
                           <p className="muted" style={{ fontSize: '0.875rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                             <CheckCircle2 size={14} strokeWidth={2} /> Nothing missing across backend sync, cloud, or operations.
                           </p>
                         ) : (
-                          <ul style={{ margin: 0, paddingLeft: '1.15rem', display: 'grid', gap: '0.5rem', fontSize: '0.875rem' }}>
+                          <ul style={{ margin: 0, paddingLeft: '1.15rem', display: 'grid', gap: '0.6rem', fontSize: '0.875rem' }}>
                             {diagnostics.data.missingItems.map((item) => (
                               <li key={item.id}>
                                 <strong>{item.label}:</strong> {item.detail}
                                 {item.actionHint ? (
                                   <div className="muted" style={{ marginTop: '0.15rem' }}>
-                                    Action: {item.actionHint}
+                                    Recommended fix: {item.actionHint}
                                   </div>
                                 ) : null}
+                                <CapabilityGate capability="biz.edit">
+                                  <div style={{ marginTop: '0.35rem' }}>{renderCheckFixButton(item)}</div>
+                                </CapabilityGate>
                               </li>
                             ))}
                           </ul>
@@ -557,7 +918,7 @@ export function Operations(): React.JSX.Element {
                             <th>PILLAR</th>
                             <th>CHECK</th>
                             <th>STATUS</th>
-                            <th>DETAIL &amp; REMEDIATION</th>
+                            <th>DETAIL &amp; QUICK FIX</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -565,11 +926,18 @@ export function Operations(): React.JSX.Element {
                             <tr key={chk.id}>
                               <td><code>{chk.pillar.replace('_', ' ')}</code></td>
                               <td><strong>{chk.label}</strong></td>
-                              <td><Badge value={chk.status} /></td>
+                              <td><Badge value={chk.status} label={formatCheckStatus(chk.status)} /></td>
                               <td>
                                 <div>{chk.detail}</div>
                                 {chk.actionHint ? (
-                                  <small className="muted">Fix: {chk.actionHint}</small>
+                                  <small className="muted" style={{ display: 'block', marginTop: '0.15rem' }}>
+                                    Fix: {chk.actionHint}
+                                  </small>
+                                ) : null}
+                                {chk.status !== 'OK' ? (
+                                  <CapabilityGate capability="biz.edit">
+                                    <div style={{ marginTop: '0.4rem' }}>{renderCheckFixButton(chk)}</div>
+                                  </CapabilityGate>
                                 ) : null}
                               </td>
                             </tr>
@@ -693,6 +1061,44 @@ export function Operations(): React.JSX.Element {
                     ) : null}
 
                     <div>
+                      <h4 style={{ marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                        <Building2 size={15} strokeWidth={2} /> Business Ownership &amp; Outlet Hierarchy
+                      </h4>
+                      <div className="pos-hierarchy-grid" style={{ marginBottom: '1rem' }}>
+                        <div className="pos-pillar-card">
+                          <span className="pos-pillar-title">Business Workspace</span>
+                          <strong>{biz ? formatBusinessName(biz) : selectedId}</strong>
+                          <small className="muted">
+                            Status: {biz?.status || 'ACTIVE'} · ID: <code>{selectedId}</code>
+                          </small>
+                        </div>
+                        <div className="pos-pillar-card">
+                          <span className="pos-pillar-title">Primary Owner</span>
+                          <strong>
+                            {primaryOwner?.displayName ||
+                              primaryOwner?.email ||
+                              primaryOwner?.phone ||
+                              biz?.ownerEmail ||
+                              biz?.ownerPhoneE164 ||
+                              'Unlinked Owner'}
+                          </strong>
+                          <small className="muted">
+                            UID: <code>{primaryOwner?.uid || biz?.ownerUserId || biz?.ownerUid || 'Missing'}</code>
+                          </small>
+                        </div>
+                        <div className="pos-pillar-card">
+                          <span className="pos-pillar-title">Outlets &amp; Staff Scope</span>
+                          <strong>
+                            {businessOutlets.length} Outlet(s) · {staffMembers.length} Staff
+                          </strong>
+                          <small className="muted">
+                            {businessOutlets.length > 0
+                              ? businessOutlets.map((o) => o.name).join(', ')
+                              : 'No outlets registered yet (repair links to create Main Outlet)'}
+                          </small>
+                        </div>
+                      </div>
+
                       <h4 style={{ marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                         <Users size={15} strokeWidth={2} /> Team Members ({membersList.length})
                       </h4>
@@ -926,6 +1332,55 @@ export function Operations(): React.JSX.Element {
           ) : null}
         </>
       )}
+
+      {contactModalOpen ? (
+        <Modal
+          title="Edit Business Contact Info"
+          subtitle="Update owner phone and email so cloud lookups and diagnostics stay green"
+          onClose={() => setContactModalOpen(false)}
+          footer={
+            <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => setContactModalOpen(false)}
+                disabled={savingContact}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="ops-contact-form"
+                className="button button-primary"
+                disabled={savingContact}
+              >
+                {savingContact ? 'Saving…' : 'Save & Repair Links'}
+              </button>
+            </div>
+          }
+        >
+          <form id="ops-contact-form" onSubmit={handleSaveContactInfo} style={{ display: 'grid', gap: '0.9rem' }}>
+            <label className="form-field">
+              Owner Phone (E.164)*
+              <input
+                required
+                value={contactPhone}
+                onChange={(e) => setContactPhone(e.target.value)}
+                placeholder="+919876543210"
+              />
+            </label>
+            <label className="form-field">
+              Owner Email
+              <input
+                type="email"
+                value={contactEmail}
+                onChange={(e) => setContactEmail(e.target.value)}
+                placeholder="owner@example.com"
+              />
+            </label>
+          </form>
+        </Modal>
+      ) : null}
     </section>
   );
 }

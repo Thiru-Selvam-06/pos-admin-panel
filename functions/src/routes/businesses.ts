@@ -97,7 +97,7 @@ router.post('/', requireCapability('biz.create'), async (req: AuthenticatedReque
 router.patch('/:id', requireCapability('biz.edit'), async (req: AuthenticatedRequest, res) => {
   try {
     const { id } = req.params;
-    const { name, ownerEmail } = req.body;
+    const { name, ownerEmail, phone, ownerPhoneE164 } = req.body;
 
     if (!req.admin || !req.adminUid) {
       res.status(401).json({ success: false, error: 'Not authenticated' });
@@ -106,7 +106,7 @@ router.patch('/:id', requireCapability('biz.edit'), async (req: AuthenticatedReq
 
     const business = await businessService.updateBusiness(
       id,
-      { name, ownerEmail },
+      { name, ownerEmail, phone, ownerPhoneE164 },
       req.adminUid,
       req.admin.email
     );
@@ -290,6 +290,51 @@ router.get('/:id/diagnostics', requireCapability('biz.read'), async (req: Authen
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Failed to compute business diagnostics';
     res.status(msg === 'Business not found' ? 404 : 500).json({ success: false, error: msg });
+  }
+});
+
+/**
+ * POST /businesses/:id/repair-links
+ * Normalize business ownership, member hierarchy, membership indexes, and default outlet
+ */
+router.post('/:id/repair-links', requireCapability('biz.edit'), async (req: AuthenticatedRequest, res) => {
+  try {
+    if (!req.admin || !req.adminUid) {
+      res.status(401).json({ success: false, error: 'Not authenticated' });
+      return;
+    }
+    const result = await businessService.repairBusinessHierarchyAndLinks(
+      req.params.id,
+      req.adminUid,
+      req.admin.email,
+    );
+    const diagnostics = await getBusinessDiagnostics(req.params.id).catch(() => null);
+    res.json({ success: true, data: { ...result, diagnostics } });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to repair hierarchy and links';
+    res.status(msg === 'Business not found' ? 404 : 400).json({ success: false, error: msg });
+  }
+});
+
+/**
+ * POST /businesses/:id/sync-push
+ * Send an immediate silent background sync push to all devices for this business
+ */
+router.post('/:id/sync-push', requireCapability('biz.edit'), async (req: AuthenticatedRequest, res) => {
+  try {
+    if (!req.admin || !req.adminUid) {
+      res.status(401).json({ success: false, error: 'Not authenticated' });
+      return;
+    }
+    const result = await businessService.triggerBusinessSyncPush(
+      req.params.id,
+      req.adminUid,
+      req.admin.email,
+    );
+    res.json({ success: true, data: result });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to send sync push';
+    res.status(msg === 'Business not found' ? 404 : 400).json({ success: false, error: msg });
   }
 });
 

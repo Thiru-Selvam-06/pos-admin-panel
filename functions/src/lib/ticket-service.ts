@@ -140,6 +140,17 @@ export async function buildSignedTicketForBusiness(
     userLimit: 5,
   };
   let subExpiryIso: string | null = null;
+  let hasPlanReportRules = false;
+
+  const DEFAULT_POS_CAPABILITY_KEYS = [
+    'pos.billing',
+    'pos.inventory',
+    'pos.offline',
+    'pos.reports',
+    'pos.multiOutlet',
+    'pos.loyalty',
+    'pos.apiAccess',
+  ];
 
   if (subDoc.exists) {
     const subData = subDoc.data() as any;
@@ -148,10 +159,8 @@ export async function buildSignedTicketForBusiness(
     state = isBusinessBlocked ? 'FROZEN' : computeStatus(subData);
     subExpiryIso = subData.expiresAt || null;
 
-    capabilities = {
-      'pos.billing': !isBusinessBlocked && state !== 'FROZEN',
-      'pos.offline': !isBusinessBlocked && state !== 'FROZEN',
-    };
+    const isAllowed = !isBusinessBlocked && state !== 'FROZEN';
+    capabilities = Object.fromEntries(DEFAULT_POS_CAPABILITY_KEYS.map((k) => [k, isAllowed]));
 
     if (subData.planId) {
       const planDoc = await db.collection('plans').doc(String(subData.planId)).get();
@@ -161,9 +170,14 @@ export async function buildSignedTicketForBusiness(
           (plan.versions || []).find((v) => v.version === subData.planVersion) ||
           (plan.versions || [])[0];
         if (versionObj) {
-          capabilities = isBusinessBlocked || state === 'FROZEN'
-            ? Object.fromEntries(Object.keys(versionObj.capabilities || capabilities).map((k) => [k, false]))
-            : (versionObj.capabilities || capabilities);
+          hasPlanReportRules = Object.keys(versionObj.capabilities || {}).some((key) =>
+            Object.prototype.hasOwnProperty.call(reportLabels, key),
+          );
+          capabilities = isAllowed
+            ? { ...capabilities, ...(versionObj.capabilities || {}) }
+            : Object.fromEntries(
+                Object.keys({ ...capabilities, ...(versionObj.capabilities || {}) }).map((k) => [k, false]),
+              );
           limits = versionObj.limits || limits;
         }
       }
@@ -182,8 +196,10 @@ export async function buildSignedTicketForBusiness(
     const safeStartMs = Number.isFinite(createdMs) && createdMs > 0 ? createdMs : nowMs;
     subExpiryIso = new Date(safeStartMs + 7 * 24 * 60 * 60 * 1000).toISOString();
     state = isBusinessBlocked || new Date(subExpiryIso).getTime() <= nowMs ? 'FROZEN' : 'TRIAL';
+    const isAllowed = state !== 'FROZEN';
     capabilities = {
-      'pos.*': state !== 'FROZEN',
+      ...Object.fromEntries(DEFAULT_POS_CAPABILITY_KEYS.map((k) => [k, isAllowed])),
+      'pos.*': isAllowed,
     };
   }
 
@@ -214,27 +230,37 @@ export async function buildSignedTicketForBusiness(
     }
   }
 
-  // Resolve descendants after merging settings for this business only.
-  const requiresReportPolicy = Object.keys(capabilities).some(key => Object.prototype.hasOwnProperty.call(reportLabels, key));
+  // Resolve descendants after merging settings for this business (applies equally to owner and all staff).
   capabilities = { ...capabilities };
   const resolved = resolveReports(capabilities);
   for (const [key, setting] of Object.entries(resolved)) {
     capabilities[key] = !isBusinessBlocked && state !== 'FROZEN' && setting.allowed;
   }
+  const hasOverrideReportRules = Boolean(
+    overrides?.capabilities &&
+      Object.keys(overrides.capabilities).some((key) =>
+        Object.prototype.hasOwnProperty.call(reportLabels, key),
+      ),
+  );
+  const hasBlockedReportSection =
+    !isBusinessBlocked && state !== 'FROZEN' && Object.values(resolved).some((setting) => !setting.allowed);
+  const requiresReportPolicy = hasPlanReportRules || hasOverrideReportRules || hasBlockedReportSection;
   const policyVersion = crypto.createHash('sha256').update(JSON.stringify(Object.keys(reportLabels).map(k => capabilities[k]))).digest('hex').slice(0, 16);
   capabilities[`reportPolicy.v1.${policyVersion}`] = true;
 
   const { kid } = getTicketSigningConfig();
-  const owner = options?.uid && (bizData?.ownerUserId === options.uid || bizData?.ownerUid === options.uid);
-  const hasExplicitFalseOverride = Boolean(
-    overrides?.capabilities && Object.values(overrides.capabilities).some((v) => v === false),
+  const hasExplicitFalseRestriction = Object.entries(capabilities).some(
+    ([k, v]) => k !== 'pos.*' && k !== '*' && v === false,
   );
-  // Keep explicit false overrides authoritative so client wildcard checks cannot bypass admin restrictions
-  if (owner && !isBusinessBlocked && state !== 'FROZEN' && capabilities['pos.*'] !== false) {
-    if (hasExplicitFalseOverride) {
+  // Allow all features by default for both Owner and Staff until Admin blocks something;
+  // when anything is blocked, omit pos.* so non-blocked features stay true while blocked
+  // features/reports remain false across the entire business.
+  if (!isBusinessBlocked && state !== 'FROZEN' && capabilities['pos.*'] !== false) {
+    if (hasExplicitFalseRestriction) {
       delete capabilities['pos.*'];
-      if (capabilities['pos.billing'] === undefined) capabilities['pos.billing'] = true;
-      if (capabilities['pos.offline'] === undefined) capabilities['pos.offline'] = true;
+      for (const key of DEFAULT_POS_CAPABILITY_KEYS) {
+        if (capabilities[key] === undefined) capabilities[key] = true;
+      }
     } else {
       capabilities['pos.*'] = true;
     }
