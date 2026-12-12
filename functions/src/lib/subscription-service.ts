@@ -18,7 +18,7 @@ import { db } from './firebase-admin';
 import { sendBusinessSyncPush } from './broadcast-push-service';
 import { subscriptionRuleFields } from './subscription-rule-fields';
 
-async function ruleReadySubscription(value: SubscriptionDoc): Promise<Record<string, unknown>> {
+export async function ruleReadySubscription(value: SubscriptionDoc): Promise<Record<string, unknown>> {
   const plan = value.planId ? (await db.collection('plans').doc(value.planId).get()).data() : null;
   const version = plan?.versions?.find((item: any) => item.version === value.planVersion);
   const capabilities = version?.capabilities ?? plan?.capabilities;

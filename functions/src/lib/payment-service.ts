@@ -4,10 +4,14 @@ import {
   ReversePaymentPayload,
   ListResponse,
   PaginationParams,
-  FilterParams 
+  FilterParams,
+  SubscriptionDoc,
 } from '../types';
 import { writeAuditLog } from './audit-service';
 import { db } from './firebase-admin';
+import { assertPlanAccessibleForBusiness } from './plan-service';
+import { invalidateStatsCache } from './stats-cache';
+import { ensureBusinessRulePolicy, ruleReadySubscription } from './subscription-service';
 
 /**
  * List payments with pagination and filters
@@ -59,7 +63,7 @@ export async function recordPayment(
   adminUid: string,
   adminEmail: string
 ): Promise<PaymentDoc> {
-  const { businessId, amountMinor, currency, paidAt, note } = payload;
+  const { businessId, amountMinor, currency, paidAt, note, planId, planVersion, extensionDays: rawExtensionDays } = payload;
 
   // Validate
   if (!businessId || !amountMinor || !currency) {
@@ -70,13 +74,42 @@ export async function recordPayment(
     throw new Error('amountMinor must be positive');
   }
 
-  // Check if subscription exists
-  const subDoc = await db.collection('subscriptions').doc(businessId).get();
-  if (!subDoc.exists) {
-    throw new Error('Subscription not found for this business');
+  const businessDoc = await db.collection('businesses').doc(businessId).get();
+  if (!businessDoc.exists) {
+    throw new Error('Business not found');
   }
 
-  const subscription = subDoc.data();
+  const subDoc = await db.collection('subscriptions').doc(businessId).get();
+  if (!subDoc.exists && !planId) {
+    throw new Error('Select a subscription plan or assign a subscription before recording a payment');
+  }
+
+  let resolvedPlanDoc: any = null;
+  if (planId) {
+    await assertPlanAccessibleForBusiness(planId, businessId);
+    const planSnap = await db.collection('plans').doc(planId).get();
+    if (!planSnap.exists) {
+      throw new Error(`Plan "${planId}" not found`);
+    }
+    resolvedPlanDoc = planSnap.data();
+  }
+
+  const parsedDays = Number(rawExtensionDays);
+  const planCycleDays = Number(resolvedPlanDoc?.billingCycleDays);
+  const extensionDays =
+    Number.isFinite(parsedDays) && parsedDays >= 1 && parsedDays <= 3650
+      ? Math.round(parsedDays)
+      : Number.isFinite(planCycleDays) && planCycleDays >= 1
+        ? Math.round(planCycleDays)
+        : 30;
+
+  const existingSub = subDoc.exists ? (subDoc.data() as SubscriptionDoc) : null;
+  const resolvedPlanId = planId || existingSub?.planId || 'MONTHLY';
+  const resolvedPlanName = resolvedPlanDoc?.name || existingSub?.planName || resolvedPlanId;
+  const resolvedPlanVersion =
+    planVersion ||
+    (planId ? Number(resolvedPlanDoc?.currentVersion || 1) : existingSub?.planVersion || 1);
+
   const paymentRef = db.collection('subscriptionPayments').doc();
   const now = new Date().toISOString();
 
@@ -88,31 +121,54 @@ export async function recordPayment(
     currency,
     paidAt: paidAt || now,
     recordedBy: adminUid,
+    ...(planId ? { planId: resolvedPlanId, planVersion: resolvedPlanVersion } : {}),
+    extensionDays,
     note,
     isReversal: false,
     createdAt: now,
   };
 
-  // Use transaction to create payment and extend subscription
+  const currentExpiry = existingSub?.expiresAt ? new Date(existingSub.expiresAt).getTime() : 0;
+  const nowMs = Date.now();
+  const baseTime = Number.isFinite(currentExpiry) && currentExpiry > nowMs ? currentExpiry : nowMs;
+  const newExpiry = new Date(baseTime + extensionDays * 24 * 60 * 60 * 1000).toISOString();
+
+  const nextSubscription: SubscriptionDoc = existingSub
+    ? {
+        ...existingSub,
+        id: businessId,
+        businessId,
+        planId: resolvedPlanId,
+        planName: resolvedPlanName,
+        planVersion: resolvedPlanVersion,
+        expiresAt: newExpiry,
+        updatedAt: now,
+      }
+    : {
+        id: businessId,
+        businessId,
+        planId: resolvedPlanId,
+        planName: resolvedPlanName,
+        planVersion: resolvedPlanVersion,
+        startsAt: now,
+        expiresAt: newExpiry,
+        createdAt: now,
+        updatedAt: now,
+        createdBy: adminUid,
+      };
+  const ruleFields = await ruleReadySubscription(nextSubscription);
+
   await db.runTransaction(async (transaction) => {
-    // Create payment
     transaction.set(paymentRef, payment);
-
-    // Extend subscription expiry
-    // Assuming plan has 30-day billing cycle (we'd fetch this from plans collection in production)
-    const extensionDays = 30;
-    const currentExpiry = new Date(subscription!.expiresAt).getTime();
-    const now = Date.now();
-    
-    // If subscription is expired, extend from now; otherwise extend from current expiry
-    const baseTime = currentExpiry > now ? currentExpiry : now;
-    const newExpiry = new Date(baseTime + extensionDays * 24 * 60 * 60 * 1000).toISOString();
-
-    transaction.update(db.collection('subscriptions').doc(businessId), {
-      expiresAt: newExpiry,
-      updatedAt: new Date().toISOString(),
-    });
+    transaction.set(
+      db.collection('subscriptions').doc(businessId),
+      { ...nextSubscription, ...ruleFields },
+      { merge: true },
+    );
   });
+
+  await ensureBusinessRulePolicy(businessId, true);
+  invalidateStatsCache();
 
   // Write audit log
   await writeAuditLog({
@@ -125,6 +181,8 @@ export async function recordPayment(
     metadata: {
       businessId,
       subscriptionId: businessId,
+      planId: resolvedPlanId,
+      extensionDays,
     },
   });
 
@@ -199,7 +257,7 @@ export async function reversePayment(
     const subDoc = await transaction.get(db.collection('subscriptions').doc(originalPayment.businessId));
     if (subDoc.exists) {
       const subscription = subDoc.data();
-      const extensionDays = 30; // Should match the extension from original payment
+      const extensionDays = Number(originalPayment.extensionDays) > 0 ? Number(originalPayment.extensionDays) : 30;
       const currentExpiry = new Date(subscription!.expiresAt).getTime();
       const newExpiry = new Date(currentExpiry - extensionDays * 24 * 60 * 60 * 1000).toISOString();
 

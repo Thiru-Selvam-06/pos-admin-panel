@@ -21,11 +21,20 @@ import { CapabilityGate } from '../components/CapabilityGate';
 import { useAuth } from '../auth/AuthProvider';
 import { useToast } from '../components/Toast';
 import {
+  Area,
+  Bar,
+  BarChart,
+  CartesianGrid,
   Cell,
+  ComposedChart,
+  Legend,
+  Line,
   Pie,
   PieChart,
   ResponsiveContainer,
   Tooltip,
+  XAxis,
+  YAxis,
 } from 'recharts';
 
 export function Dashboard(): React.JSX.Element {
@@ -41,6 +50,7 @@ export function Dashboard(): React.JSX.Element {
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [maintenanceMessage, setMaintenanceMessage] = useState('');
   const [activityTab, setActivityTab] = useState<'new_businesses' | 'admin_actions'>('new_businesses');
+  const [growthRange, setGrowthRange] = useState<'14d' | '6m'>('14d');
 
   const { admin } = useAuth();
   const canReadPolicy = Boolean(
@@ -174,7 +184,91 @@ export function Dashboard(): React.JSX.Element {
   const unpaidAssignedCount = paidCount - verifiedPaidCount;
 
   const netRecentPaymentsMinor = paymentItems.reduce((sum, p) => sum + p.amountMinor, 0);
-  const primaryCurrency = paymentItems[0]?.currency || 'INR';
+  const totalNetRevenueMinor = allPaymentItems.reduce((sum, p) => sum + p.amountMinor, 0);
+  const primaryCurrency = paymentItems[0]?.currency || allPaymentItems[0]?.currency || 'INR';
+
+  const growthAndRevenueData = useMemo(() => {
+    const now = new Date();
+    if (growthRange === '14d') {
+      const days: { key: string; label: string; endMs: number }[] = [];
+      for (let i = 13; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const label = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+        const endMs = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999).getTime();
+        days.push({ key, label, endMs });
+      }
+      const newByDay = new Map<string, number>();
+      for (const b of bizItems) {
+        const dt = new Date(b.createdAt);
+        if (!Number.isFinite(dt.getTime())) continue;
+        const k = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        newByDay.set(k, (newByDay.get(k) ?? 0) + 1);
+      }
+      const revByDay = new Map<string, number>();
+      for (const p of allPaymentItems) {
+        const dt = new Date(p.paidAt);
+        if (!Number.isFinite(dt.getTime()) || p.isReversal) continue;
+        const k = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        revByDay.set(k, (revByDay.get(k) ?? 0) + p.amountMinor);
+      }
+      return days.map(({ key, label, endMs }) => ({
+        label,
+        newBusinesses: newByDay.get(key) ?? 0,
+        totalBusinesses: bizItems.filter((b) => new Date(b.createdAt).getTime() <= endMs).length,
+        revenue: Math.round((revByDay.get(key) ?? 0) / 100),
+      }));
+    }
+
+    const months: { key: string; label: string; endMs: number }[] = [];
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const label = d.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+      const endMs = new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59, 999).getTime();
+      months.push({ key, label, endMs });
+    }
+    const newByMonth = new Map<string, number>();
+    for (const b of bizItems) {
+      const dt = new Date(b.createdAt);
+      if (!Number.isFinite(dt.getTime())) continue;
+      const k = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+      newByMonth.set(k, (newByMonth.get(k) ?? 0) + 1);
+    }
+    const revByMonth = new Map<string, number>();
+    for (const p of allPaymentItems) {
+      const dt = new Date(p.paidAt);
+      if (!Number.isFinite(dt.getTime()) || p.isReversal) continue;
+      const k = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+      revByMonth.set(k, (revByMonth.get(k) ?? 0) + p.amountMinor);
+    }
+    return months.map(({ key, label, endMs }) => ({
+      label,
+      newBusinesses: newByMonth.get(key) ?? 0,
+      totalBusinesses: bizItems.filter((b) => new Date(b.createdAt).getTime() <= endMs).length,
+      revenue: Math.round((revByMonth.get(key) ?? 0) / 100),
+    }));
+  }, [allPaymentItems, bizItems, growthRange]);
+
+  const planUsageData = useMemo(() => {
+    const counts = new Map<string, { plan: string; paid: number; trial: number; total: number }>();
+    for (const s of subItems) {
+      const planLabel = s.isUnassignedTrial ? 'Free Trial' : s.planName || s.planId || 'Custom';
+      const entry = counts.get(planLabel) ?? { plan: planLabel, paid: 0, trial: 0, total: 0 };
+      entry.total += 1;
+      if (s.status === 'PAID') entry.paid += 1;
+      else if (s.status === 'TRIAL') entry.trial += 1;
+      counts.set(planLabel, entry);
+    }
+    return Array.from(counts.values()).sort((a, b) => b.total - a.total);
+  }, [subItems]);
+
+  const paidConversionPct = bizItems.length
+    ? Math.round((verifiedPaidCount / bizItems.length) * 100)
+    : 0;
+  const activeWorkspacePct = bizItems.length
+    ? Math.round((bizItems.filter((b) => b.status === 'ACTIVE').length / bizItems.length) * 100)
+    : 0;
 
   const subscriptionMixData = useMemo(
     () =>
@@ -346,6 +440,136 @@ export function Dashboard(): React.JSX.Element {
           icon={<Wallet size={17} strokeWidth={1.9} />}
           onClick={() => navigate('/payments')}
         />
+      </div>
+
+      <div className="dashboard-grid" style={{ marginBottom: 'var(--space-5)' }}>
+        <Panel
+          title="Growth & Revenue Analytics"
+          subtitle={
+            growthRange === '14d'
+              ? 'Daily business signups, cumulative growth & collected revenue (last 14 days)'
+              : 'Monthly business growth & collected revenue (last 6 months)'
+          }
+          action={
+            <div className="pos-mode-tabs" role="tablist" aria-label="Growth timeframe">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={growthRange === '14d'}
+                className={`pos-mode-tab ${growthRange === '14d' ? 'active' : ''}`}
+                onClick={() => setGrowthRange('14d')}
+              >
+                14 Days
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={growthRange === '6m'}
+                className={`pos-mode-tab ${growthRange === '6m' ? 'active' : ''}`}
+                onClick={() => setGrowthRange('6m')}
+              >
+                6 Months
+              </button>
+            </div>
+          }
+        >
+          {businesses.loading && !businesses.data ? (
+            <LoadingRows count={4} />
+          ) : (
+            <div style={{ padding: 'var(--space-4) var(--space-4) var(--space-3)' }}>
+              <ResponsiveContainer width="100%" height={265}>
+                <ComposedChart data={growthAndRevenueData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="totalBizGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#4353FF" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="#4353FF" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
+                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--color-secondary-text)' }} axisLine={false} tickLine={false} />
+                  <YAxis yAxisId="left" allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--color-secondary-text)' }} axisLine={false} tickLine={false} width={34} />
+                  <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11, fill: 'var(--color-secondary-text)' }} axisLine={false} tickLine={false} width={52} />
+                  <Tooltip
+                    formatter={(val: any, name: any) =>
+                      name === `Revenue (${primaryCurrency})`
+                        ? [formatMinor(Number(val ?? 0) * 100, primaryCurrency), name]
+                        : [String(val ?? 0), name]
+                    }
+                  />
+                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  <Area
+                    yAxisId="left"
+                    type="monotone"
+                    dataKey="totalBusinesses"
+                    name="Total Businesses"
+                    stroke="#4353FF"
+                    strokeWidth={2.2}
+                    fill="url(#totalBizGrad)"
+                  />
+                  <Bar
+                    yAxisId="left"
+                    dataKey="newBusinesses"
+                    name="New Signups"
+                    fill="#38BDF8"
+                    radius={[4, 4, 0, 0]}
+                    barSize={14}
+                  />
+                  <Line
+                    yAxisId="right"
+                    type="monotone"
+                    dataKey="revenue"
+                    name={`Revenue (${primaryCurrency})`}
+                    stroke="#18A96A"
+                    strokeWidth={2.4}
+                    dot={{ r: 3 }}
+                  />
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </Panel>
+
+        <Panel
+          title="Plan Usage & Conversion Analytics"
+          subtitle="Active workspace plan distribution, conversion & total revenue collected"
+        >
+          {subscriptions.loading && !subscriptions.data ? (
+            <LoadingRows count={4} />
+          ) : (
+            <div style={{ padding: 'var(--space-4)', display: 'grid', gap: '0.85rem' }}>
+              <div className="pos-analytics-mini-row">
+                <div className="pos-analytics-mini-card">
+                  <span>Paid Conversion</span>
+                  <strong>{paidConversionPct}%</strong>
+                  <small>{verifiedPaidCount} of {bizItems.length} paid</small>
+                </div>
+                <div className="pos-analytics-mini-card">
+                  <span>Active Workspaces</span>
+                  <strong>{activeWorkspacePct}%</strong>
+                  <small>{bizItems.filter((b) => b.status === 'ACTIVE').length} active</small>
+                </div>
+                <div className="pos-analytics-mini-card">
+                  <span>Net Revenue</span>
+                  <strong>{formatMinor(totalNetRevenueMinor, primaryCurrency)}</strong>
+                  <small>{allPaymentItems.length} ledger record(s)</small>
+                </div>
+              </div>
+              {planUsageData.length > 0 ? (
+                <ResponsiveContainer width="100%" height={185}>
+                  <BarChart data={planUsageData} margin={{ top: 6, right: 10, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
+                    <XAxis dataKey="plan" tick={{ fontSize: 11, fill: 'var(--color-secondary-text)' }} axisLine={false} tickLine={false} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--color-secondary-text)' }} axisLine={false} tickLine={false} width={30} />
+                    <Tooltip />
+                    <Bar dataKey="total" name="Workspaces" fill="#6757E8" radius={[6, 6, 0, 0]} barSize={28} />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <EmptyState title="No plan usage yet" message="Plan distribution will appear once businesses subscribe." />
+              )}
+            </div>
+          )}
+        </Panel>
       </div>
 
       <div className="dashboard-grid">

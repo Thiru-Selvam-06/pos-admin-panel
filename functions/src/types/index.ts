@@ -191,6 +191,9 @@ export interface PaymentDoc {
   currency: string;
   paidAt: string;
   recordedBy: string;
+  planId?: string;
+  planVersion?: number;
+  extensionDays?: number;
   note?: string;
   reversalOf?: string;
   isReversal: boolean;
@@ -202,6 +205,9 @@ export interface RecordPaymentPayload {
   amountMinor: number;
   currency: string;
   paidAt?: string;
+  planId?: string;
+  planVersion?: number;
+  extensionDays?: number;
   note?: string;
 }
 

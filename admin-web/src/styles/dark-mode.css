@@ -2,17 +2,19 @@
 
 [data-theme='dark'] {
   color-scheme: dark;
-  /* Color tokens - True Neutral Obsidian Dark Mode */
-  --color-navy-sidebar: #0B0C10;
-  --color-sidebar-selected: #171923;
-  --color-canvas: #08090C;
-  --color-surface: #111318;
-  --color-main-text: #F2F4F8;
-  --color-secondary-text: #8C93A6;
-  --color-border: #242733;
-  --color-primary-purple: #5C6BFF;
-  --color-primary-purple-hover: #4C5BFF;
-  --color-primary-purple-light: rgba(92, 107, 255, 0.16);
+  /* Color tokens - Refined Obsidian Dark Mode */
+  --color-navy-sidebar: #0D1017;
+  --color-sidebar-selected: #191E2D;
+  --color-canvas: #090B10;
+  --color-surface: #131722;
+  --color-surface-hover: #1A2030;
+  --color-main-text: #F3F5FA;
+  --color-secondary-text: #97A1B6;
+  --color-border: #23293A;
+  --color-border-hover: #353F5A;
+  --color-primary-purple: #6373FF;
+  --color-primary-purple-hover: #5262F8;
+  --color-primary-purple-light: rgba(99, 115, 255, 0.16);
   --color-success-green: #2DD498;
   --color-success-green-light: rgba(45, 212, 152, 0.14);
   --color-info-blue: #6BA8F5;
@@ -572,6 +574,52 @@
 
   .shortcut-item:hover {
     background-color: var(--color-border);
+  }
+
+  /* POS controls, hierarchy cards, analytics & Recharts tooltips in dark mode */
+  .pos-pillar-card,
+  .pos-role-preview,
+  .pos-analytics-mini-card,
+  .pos-technical,
+  .pos-user-card,
+  .pos-ops-tabs,
+  .pos-mode-tabs {
+    background-color: var(--color-surface);
+    border-color: var(--color-border);
+  }
+
+  .pos-ops-tab,
+  .pos-mode-tab {
+    color: var(--color-secondary-text);
+  }
+
+  .pos-ops-tab.active,
+  .pos-mode-tab.active {
+    background-color: var(--color-primary-purple);
+    color: #FFFFFF;
+  }
+
+  .pos-outlet-pill {
+    background-color: var(--color-canvas);
+    border-color: var(--color-border);
+    color: var(--color-main-text);
+  }
+
+  .pos-action-row-secondary {
+    border-top-color: var(--color-border);
+  }
+
+  .recharts-default-tooltip {
+    background-color: #161B29 !important;
+    border-color: #2B334B !important;
+    border-radius: 10px !important;
+    color: #F3F5FA !important;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45) !important;
+  }
+
+  .recharts-tooltip-label,
+  .recharts-tooltip-item {
+    color: #F3F5FA !important;
   }
 }
 

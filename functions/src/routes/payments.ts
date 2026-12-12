@@ -37,7 +37,7 @@ router.get('/', requireCapability('payment.list'), async (req: AuthenticatedRequ
  */
 router.post('/', requireCapability('payment.record'), async (req: AuthenticatedRequest, res) => {
   try {
-    const { businessId, amountMinor, currency, paidAt, note } = req.body;
+    const { businessId, amountMinor, currency, paidAt, note, planId, planVersion, extensionDays } = req.body;
 
     if (!req.admin || !req.adminUid) {
       res.status(401).json({ success: false, error: 'Not authenticated' });
@@ -45,7 +45,7 @@ router.post('/', requireCapability('payment.record'), async (req: AuthenticatedR
     }
 
     const payment = await paymentService.recordPayment(
-      { businessId, amountMinor, currency, paidAt, note },
+      { businessId, amountMinor, currency, paidAt, note, planId, planVersion, extensionDays },
       req.adminUid,
       req.admin.email
     );

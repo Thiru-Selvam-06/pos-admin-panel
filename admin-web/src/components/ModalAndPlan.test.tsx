@@ -182,6 +182,17 @@ vi.mock('../lib/api-client', () => ({
   deleteAuditLogs: vi.fn().mockResolvedValue({ deleted: 0, hasMore: false }),
   createBusiness: vi.fn(),
   assignSubscription: vi.fn(),
+  recordPayment: vi.fn().mockResolvedValue({
+    id: 'pay_1',
+    businessId: 'biz_sec_1',
+    subscriptionId: 'biz_sec_1',
+    amountMinor: 40000,
+    currency: 'INR',
+    paidAt: '2026-12-12T10:00:00.000Z',
+    recordedBy: 'admin_1',
+    isReversal: false,
+    createdAt: '2026-12-12T10:00:00.000Z',
+  }),
   createAdmin: vi.fn(),
   createPlan: vi.fn(),
   deletePlan: vi.fn(),
@@ -1214,5 +1225,65 @@ describe('Admin action buttons and visible modals', () => {
     expect(screen.getByRole('combobox', { name: /Select business/i })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/Staff role/i), { target: { value: 'MANAGER' } });
     expect(await screen.findByText('Manager — Android Backend Default Access')).toBeInTheDocument();
+  });
+
+  it('auto-fills Record Payment amount from selected plan, triggers Record payment from BusinessDetails header, and renders Dashboard analytics graphs', async () => {
+    const api = await import('../lib/api-client');
+    vi.mocked(api.listPlans).mockResolvedValue({
+      plans: [
+        {
+          id: 'MONTHLY',
+          planId: 'MONTHLY',
+          name: 'Monthly Plan',
+          description: '30d plan',
+          currency: 'INR',
+          billingCycleDays: 30,
+          priceMinor: 40000,
+          currentVersion: 1,
+          versions: [],
+          features: [],
+          visibility: 'PUBLIC',
+          exclusiveBusinessIds: [],
+          status: 'ACTIVE',
+          createdAt: '2026-12-01T00:00:00.000Z',
+          updatedAt: '2026-12-01T00:00:00.000Z',
+          createdBy: 'admin_1',
+        },
+      ],
+    });
+    vi.mocked(api.getBusiness).mockResolvedValueOnce({
+      id: 'biz_sec_1',
+      name: 'Security Mart',
+      ownerEmail: 'owner@securitymart.com',
+      status: 'ACTIVE',
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+      createdBy: 'admin_1',
+    });
+
+    const bizView = render(
+      <MemoryRouter initialEntries={['/businesses/biz_sec_1']}>
+        <ToastProvider>
+          <Routes>
+            <Route path="/businesses/:id" element={<BusinessDetails />} />
+          </Routes>
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+
+    const recordBtn = await within(bizView.container).findByRole('button', { name: /Record payment/i });
+    fireEvent.click(recordBtn);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Record payment' });
+    const planSelect = within(dialog).getByLabelText(/Plan \(auto-fills amount/i);
+    fireEvent.change(planSelect, { target: { value: 'MONTHLY' } });
+    expect(within(dialog).getByLabelText(/^Amount/i)).toHaveValue(400);
+    expect(within(dialog).getByLabelText(/Validity Extension/i)).toHaveValue(30);
+    bizView.unmount();
+
+    const dashView = renderWithProviders(<Dashboard />);
+    expect(await within(dashView.container).findByText('Growth & Revenue Analytics')).toBeInTheDocument();
+    expect(within(dashView.container).getByText('Plan Usage & Conversion Analytics')).toBeInTheDocument();
+    expect(within(dashView.container).getByText('Paid Conversion')).toBeInTheDocument();
   });
 });

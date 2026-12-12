@@ -17,9 +17,19 @@ body {
   font-family: var(--font-body);
   font-size: var(--font-size-base);
   line-height: var(--line-height-normal);
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   color: var(--color-main-text);
   background-color: var(--color-canvas);
   min-height: 100vh;
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--font-heading);
+  letter-spacing: -0.02em;
+}
+
+code, pre, kbd, .payment-id {
+  font-family: var(--font-mono);
 }
 
 /* Fonts loaded via Google Fonts API in index.html (preconnect + link) */

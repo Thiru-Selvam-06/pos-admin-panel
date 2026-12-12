@@ -174,6 +174,9 @@ export interface RecordPaymentPayload {
   amountMinor: number;
   currency: string;
   paidAt?: string;
+  planId?: string;
+  planVersion?: number;
+  extensionDays?: number;
   note?: string;
 }
 

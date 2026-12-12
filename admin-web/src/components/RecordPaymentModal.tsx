@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
-import { listBusinesses, recordPayment, type Business, type PaymentMethod } from '../lib/api-client';
+import { useEffect, useMemo, useState } from 'react';
+import { getSubscription, listBusinesses, recordPayment, type Business, type DynamicPlan, type PaymentMethod } from '../lib/api-client';
+import { usePlans } from '../data/useAdminData';
 import { Modal, Notice } from './ui';
-import { formatBusinessLabel } from '../lib/format';
+import { formatBusinessLabel, formatMinor } from '../lib/format';
 import { useToast } from './Toast';
 
 const METHODS: { value: PaymentMethod; label: string }[] = [
@@ -12,25 +13,40 @@ const METHODS: { value: PaymentMethod; label: string }[] = [
   { value: 'OTHER', label: 'Other' },
 ];
 
+function getPlanPriceMinor(plan: DynamicPlan): number {
+  const currentVer = plan.versions?.find((v) => v.version === plan.currentVersion) ?? plan.versions?.[0];
+  return Number(currentVer?.priceMinor ?? plan.priceMinor ?? 0);
+}
+
 export function RecordPaymentModal({
   initialBusinessId = '',
+  defaultPlanId = '',
   businesses: propBusinesses,
   onClose,
   onSaved,
 }: {
   initialBusinessId?: string;
+  defaultPlanId?: string;
   businesses?: Business[];
   onClose: () => void;
   onSaved: () => void;
 }): React.JSX.Element {
+  const plansQuery = usePlans();
+  const activePlans = useMemo(
+    () => (plansQuery.data?.plans ?? []).filter((p) => p.status !== 'DEPRECATED'),
+    [plansQuery.data?.plans],
+  );
   const [businesses, setBusinesses] = useState<Business[]>(propBusinesses ?? []);
   const [loadingBusinesses, setLoadingBusinesses] = useState(!propBusinesses && !initialBusinessId);
   const [businessId, setBusinessId] = useState(initialBusinessId);
+  const [selectedPlanId, setSelectedPlanId] = useState(defaultPlanId);
+  const [extensionDays, setExtensionDays] = useState('30');
   const [amount, setAmount] = useState('');
   const [currency, setCurrency] = useState('INR');
   const [method, setMethod] = useState<PaymentMethod>('UPI');
   const [referenceId, setReferenceId] = useState('');
   const [notes, setNotes] = useState('');
+  const [autoNoteValue, setAutoNoteValue] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const toast = useToast();
@@ -59,6 +75,52 @@ export function RecordPaymentModal({
     };
   }, [propBusinesses, initialBusinessId]);
 
+  const applyPlanSelection = (planIdValue: string, onlyIfAmountEmpty = false) => {
+    setSelectedPlanId(planIdValue);
+    if (!planIdValue) {
+      if (notes === autoNoteValue) setNotes('');
+      return;
+    }
+    const matched = activePlans.find((p) => p.planId === planIdValue);
+    if (!matched) return;
+    if (!onlyIfAmountEmpty || !amount.trim()) {
+      const minor = getPlanPriceMinor(matched);
+      if (minor > 0) setAmount((minor / 100).toFixed(2));
+      if (matched.currency) setCurrency(matched.currency);
+      const cycle = matched.billingCycleDays || 30;
+      setExtensionDays(String(cycle));
+      const nextAutoNote = `Plan: ${matched.name} (${cycle}d)`;
+      if (!notes.trim() || notes === autoNoteValue) {
+        setNotes(nextAutoNote);
+        setAutoNoteValue(nextAutoNote);
+      }
+    }
+  };
+
+  useEffect(() => {
+    const trimmed = businessId.trim();
+    if (!trimmed || activePlans.length === 0) return;
+    if (defaultPlanId && !amount.trim()) {
+      applyPlanSelection(defaultPlanId, true);
+      return;
+    }
+    let active = true;
+    void getSubscription(trimmed)
+      .then((sub) => {
+        if (!active || !sub || sub.isUnassignedTrial) return;
+        const matched = activePlans.find((p) => p.planId === sub.planId);
+        if (matched && !selectedPlanId && !amount.trim()) {
+          applyPlanSelection(matched.planId, true);
+        }
+      })
+      .catch(() => {
+        // Optional helper prefill
+      });
+    return () => {
+      active = false;
+    };
+  }, [businessId, activePlans.length]);
+
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault();
     setError(null);
@@ -74,10 +136,18 @@ export function RecordPaymentModal({
       return;
     }
 
+    const parsedDays = Number(extensionDays);
+    if (!Number.isFinite(parsedDays) || parsedDays < 1 || parsedDays > 3650) {
+      setError('Extension days must be between 1 and 3650.');
+      return;
+    }
+
     const amountMinor = Math.round(numericAmount * 100);
     const noteParts: string[] = [`Method: ${method}`];
     if (referenceId.trim()) noteParts.push(`Ref: ${referenceId.trim()}`);
     if (notes.trim()) noteParts.push(notes.trim());
+
+    const chosenPlan = selectedPlanId ? activePlans.find((p) => p.planId === selectedPlanId) : undefined;
 
     setSubmitting(true);
     try {
@@ -86,9 +156,11 @@ export function RecordPaymentModal({
         amountMinor,
         currency: currency.trim().toUpperCase() || 'INR',
         paidAt: new Date().toISOString(),
+        ...(chosenPlan ? { planId: chosenPlan.planId, planVersion: chosenPlan.currentVersion } : {}),
+        extensionDays: Math.round(parsedDays),
         note: noteParts.join(' | '),
       });
-      toast.success('Payment recorded successfully');
+      toast.success('Payment recorded and subscription extended');
       onSaved();
     } catch (submitError) {
       const msg = submitError instanceof Error ? submitError.message : 'Unable to record payment.';
@@ -101,7 +173,7 @@ export function RecordPaymentModal({
   return (
     <Modal
       title="Record payment"
-      subtitle="Record a subscription payment and extend subscription expiry by 30 days."
+      subtitle={`Record a subscription payment and extend validity by ${Number(extensionDays) || 30} days.`}
       onClose={onClose}
       footer={
         <>
@@ -127,7 +199,11 @@ export function RecordPaymentModal({
             <select
               id="payment-business"
               value={businessId}
-              onChange={(e) => setBusinessId(e.target.value)}
+              onChange={(e) => {
+                setBusinessId(e.target.value);
+                setSelectedPlanId('');
+                setAmount('');
+              }}
               disabled={submitting || loadingBusinesses}
               required
             >
@@ -150,6 +226,27 @@ export function RecordPaymentModal({
               required
             />
           )}
+        </div>
+
+        <div className="form-field full">
+          <label htmlFor="payment-plan">Plan (auto-fills amount &amp; validity)</label>
+          <select
+            id="payment-plan"
+            value={selectedPlanId}
+            onChange={(e) => applyPlanSelection(e.target.value, false)}
+            disabled={submitting || plansQuery.loading}
+          >
+            <option value="">Custom / Manual amount</option>
+            {activePlans.map((plan) => {
+              const priceMinor = getPlanPriceMinor(plan);
+              const priceLabel = formatMinor(priceMinor, plan.currency || 'INR');
+              return (
+                <option key={plan.planId} value={plan.planId}>
+                  {plan.name} — {priceLabel} / {plan.billingCycleDays}d
+                </option>
+              );
+            })}
+          </select>
         </div>
 
         <div className="form-field">
@@ -205,6 +302,22 @@ export function RecordPaymentModal({
         </div>
 
         <div className="form-field">
+          <label htmlFor="payment-days">
+            Validity Extension (Days) <b>*</b>
+          </label>
+          <input
+            id="payment-days"
+            type="number"
+            min="1"
+            max="3650"
+            value={extensionDays}
+            onChange={(e) => setExtensionDays(e.target.value)}
+            disabled={submitting}
+            required
+          />
+        </div>
+
+        <div className="form-field full">
           <label htmlFor="payment-reference">Reference ID</label>
           <input
             id="payment-reference"
@@ -234,7 +347,7 @@ export function RecordPaymentModal({
       ) : null}
 
       <Notice>
-        Payments are append-only and automatically extend the business subscription in an atomic transaction.
+        Payments are append-only and automatically extend (or activate) the business subscription in an atomic transaction.
       </Notice>
     </Modal>
   );

@@ -9,6 +9,7 @@ import {
   ArrowLeft,
   ArrowRightLeft,
   Check,
+  IndianRupee,
   KeyRound,
   LogOut,
   Pencil,
@@ -53,6 +54,7 @@ import { EditBusinessModal, TransferBusinessModal } from '../components/Business
 import { CreateAccountModal, UpdateAccountEmailModal } from '../components/AccountModals';
 import { AddSubscriptionModal } from '../components/AddSubscriptionModal';
 import { ChangePlanModal } from '../components/ChangePlanModal';
+import { RecordPaymentModal } from '../components/RecordPaymentModal';
 import { CapabilityGate } from '../components/CapabilityGate';
 import { useAuth } from '../auth/AuthProvider';
 
@@ -96,6 +98,7 @@ export function BusinessDetails(): React.JSX.Element {
   const [updatingEmail, setUpdatingEmail] = useState(false);
   const [assigningSub, setAssigningSub] = useState(false);
   const [changingPlanSub, setChangingPlanSub] = useState(false);
+  const [recordingPayment, setRecordingPayment] = useState(false);
   const [renewingSub, setRenewingSub] = useState(false);
   const [extensionDays, setExtensionDays] = useState('30');
   const [renewNote, setRenewNote] = useState('');
@@ -545,124 +548,137 @@ export function BusinessDetails(): React.JSX.Element {
           </p>
         </div>
         {biz ? (
-          <div className="heading-actions">
-            <button
-              type="button"
-              className="button button-primary"
-              onClick={() => navigate(`/businesses/${encodeURIComponent(biz.id)}/operations`)}
-            >
-              <ServerCog size={14} strokeWidth={2} /> Operations &amp; Devices
-            </button>
-            <CapabilityGate capability="biz.edit">
-              <button className="button button-secondary" onClick={() => setEditingBiz(true)}>
-                <Pencil size={14} strokeWidth={2} /> Edit business
-              </button>
-            </CapabilityGate>
-            <CapabilityGate capability="biz.transfer">
-              {!biz.trash && <>
-                <button className="button button-secondary" onClick={() => setTransferringBiz(true)}>
-                  <ArrowRightLeft size={14} strokeWidth={2} /> Transfer ownership
-                </button>
-                {biz.previousOwner && (
-                  <button
-                    className="button button-secondary"
-                    disabled={recoveringBusiness}
-                    onClick={() => void recoverBusiness('restore-previous-owner')}
-                  >
-                    <RotateCcw size={14} strokeWidth={2} /> Restore previous owner
-                  </button>
-                )}
-              </>}
-            </CapabilityGate>
-            {biz.status === 'ACTIVE' ? (
-              <CapabilityGate capability="biz.suspend">
-                <button
-                  type="button"
-                  className="button button-danger"
-                  onClick={() => void handleSuspendBusiness()}
-                  title="Restricts POS access without deleting any records"
-                >
-                  <ShieldBan size={14} strokeWidth={2} /> Block / Suspend
-                </button>
-              </CapabilityGate>
-            ) : biz.status === 'SUSPENDED' ? (
-              <CapabilityGate capability="biz.resume">
+          <div className="heading-actions pos-header-actions">
+            <div className="pos-action-row">
+              <CapabilityGate capability="payment.record">
                 <button
                   type="button"
                   className="button button-primary"
-                  onClick={() => void handleResumeBusiness()}
+                  onClick={() => setRecordingPayment(true)}
                 >
-                  <Play size={14} strokeWidth={2} /> Unblock / Resume
+                  <IndianRupee size={14} strokeWidth={2.2} /> Record payment
                 </button>
               </CapabilityGate>
-            ) : null}
-            <CapabilityGate capability="biz.edit">
               <button
                 type="button"
                 className="button button-secondary"
-                onClick={() => void handleForceLogout()}
-                disabled={forceLogout.loading}
+                onClick={() => navigate(`/businesses/${encodeURIComponent(biz.id)}/operations`)}
               >
-                <LogOut size={14} strokeWidth={2} />
-                {forceLogout.loading ? 'Signing out…' : 'Force logout all'}
+                <ServerCog size={14} strokeWidth={2} /> Operations &amp; Devices
               </button>
-            </CapabilityGate>
-            {biz.status !== 'ARCHIVED' ? (
-              <CapabilityGate capability="biz.suspend">
+              <CapabilityGate capability="biz.edit">
+                <button className="button button-secondary" onClick={() => setEditingBiz(true)}>
+                  <Pencil size={14} strokeWidth={2} /> Edit business
+                </button>
+              </CapabilityGate>
+            </div>
+            <div className="pos-action-row pos-action-row-secondary">
+              <CapabilityGate capability="biz.transfer">
+                {!biz.trash && <>
+                  <button className="button button-secondary button-compact" onClick={() => setTransferringBiz(true)}>
+                    <ArrowRightLeft size={13} strokeWidth={2} /> Transfer ownership
+                  </button>
+                  {biz.previousOwner && (
+                    <button
+                      className="button button-secondary button-compact"
+                      disabled={recoveringBusiness}
+                      onClick={() => void recoverBusiness('restore-previous-owner')}
+                    >
+                      <RotateCcw size={13} strokeWidth={2} /> Restore previous owner
+                    </button>
+                  )}
+                </>}
+              </CapabilityGate>
+              {biz.status === 'ACTIVE' ? (
+                <CapabilityGate capability="biz.suspend">
+                  <button
+                    type="button"
+                    className="button button-danger button-compact"
+                    onClick={() => void handleSuspendBusiness()}
+                    title="Restricts POS access without deleting any records"
+                  >
+                    <ShieldBan size={13} strokeWidth={2} /> Block / Suspend
+                  </button>
+                </CapabilityGate>
+              ) : biz.status === 'SUSPENDED' ? (
+                <CapabilityGate capability="biz.resume">
+                  <button
+                    type="button"
+                    className="button button-primary button-compact"
+                    onClick={() => void handleResumeBusiness()}
+                  >
+                    <Play size={13} strokeWidth={2} /> Unblock / Resume
+                  </button>
+                </CapabilityGate>
+              ) : null}
+              <CapabilityGate capability="biz.edit">
                 <button
                   type="button"
-                  className="button button-secondary"
-                  onClick={() => void handleArchiveBusiness()}
-                  disabled={archiveBiz.loading}
+                  className="button button-secondary button-compact"
+                  onClick={() => void handleForceLogout()}
+                  disabled={forceLogout.loading}
                 >
-                  <Archive size={14} strokeWidth={2} />
-                  {archiveBiz.loading ? 'Archiving…' : 'Archive business'}
+                  <LogOut size={13} strokeWidth={2} />
+                  {forceLogout.loading ? 'Signing out…' : 'Force logout all'}
                 </button>
               </CapabilityGate>
-            ) : null}
-            {biz.status === 'ARCHIVED' && !biz.trash && (
-              <CapabilityGate capability="biz.resume">
-                <button
-                  className="button button-secondary"
-                  disabled={recoveringBusiness}
-                  onClick={() => void recoverBusiness('unarchive')}
-                >
-                  <RotateCcw size={14} strokeWidth={2} /> Unarchive
-                </button>
-              </CapabilityGate>
-            )}
-            {admin?.role === 'SUPER_ADMIN' && (biz.trash ? <>
-              {!biz.trash.purgingAt && (
-                <button
-                  className="button button-secondary"
-                  disabled={recoveringBusiness}
-                  onClick={() => void recoverBusiness('restore')}
-                >
-                  <RotateCcw size={14} strokeWidth={2} /> Restore from Trash
-                </button>
+              {biz.status !== 'ARCHIVED' ? (
+                <CapabilityGate capability="biz.suspend">
+                  <button
+                    type="button"
+                    className="button button-secondary button-compact"
+                    onClick={() => void handleArchiveBusiness()}
+                    disabled={archiveBiz.loading}
+                  >
+                    <Archive size={13} strokeWidth={2} />
+                    {archiveBiz.loading ? 'Archiving…' : 'Archive business'}
+                  </button>
+                </CapabilityGate>
+              ) : null}
+              {biz.status === 'ARCHIVED' && !biz.trash && (
+                <CapabilityGate capability="biz.resume">
+                  <button
+                    className="button button-secondary button-compact"
+                    disabled={recoveringBusiness}
+                    onClick={() => void recoverBusiness('unarchive')}
+                  >
+                    <RotateCcw size={13} strokeWidth={2} /> Unarchive
+                  </button>
+                </CapabilityGate>
               )}
-              <button
-                className="button button-danger"
-                onClick={() => { setTerminateConfirmText(''); setTerminatingBiz(true); }}
-              >
-                <Trash2 size={14} strokeWidth={2} /> Delete permanently
-              </button>
-            </> : biz.status === 'ARCHIVED' ? (
-              <button
-                className="button button-danger"
-                onClick={() => { setTerminateConfirmText(''); setTerminatingBiz(true); }}
-              >
-                <Trash2 size={14} strokeWidth={2} /> Delete permanently
-              </button>
-            ) : (
-              <button
-                className="button button-danger"
-                disabled={recoveringBusiness}
-                onClick={() => void recoverBusiness('trash')}
-              >
-                <Trash2 size={14} strokeWidth={2} /> Move to Trash
-              </button>
-            ))}
+              {admin?.role === 'SUPER_ADMIN' && (biz.trash ? <>
+                {!biz.trash.purgingAt && (
+                  <button
+                    className="button button-secondary button-compact"
+                    disabled={recoveringBusiness}
+                    onClick={() => void recoverBusiness('restore')}
+                  >
+                    <RotateCcw size={13} strokeWidth={2} /> Restore from Trash
+                  </button>
+                )}
+                <button
+                  className="button button-danger button-compact"
+                  onClick={() => { setTerminateConfirmText(''); setTerminatingBiz(true); }}
+                >
+                  <Trash2 size={13} strokeWidth={2} /> Delete permanently
+                </button>
+              </> : biz.status === 'ARCHIVED' ? (
+                <button
+                  className="button button-danger button-compact"
+                  onClick={() => { setTerminateConfirmText(''); setTerminatingBiz(true); }}
+                >
+                  <Trash2 size={13} strokeWidth={2} /> Delete permanently
+                </button>
+              ) : (
+                <button
+                  className="button button-danger button-compact"
+                  disabled={recoveringBusiness}
+                  onClick={() => void recoverBusiness('trash')}
+                >
+                  <Trash2 size={13} strokeWidth={2} /> Move to Trash
+                </button>
+              ))}
+            </div>
           </div>
         ) : null}
       </div>
@@ -1464,6 +1480,21 @@ export function BusinessDetails(): React.JSX.Element {
             </div>
           </div>
         </Modal>
+      ) : null}
+
+      {recordingPayment && biz ? (
+        <RecordPaymentModal
+          initialBusinessId={biz.id}
+          defaultPlanId={sub && !sub.isUnassignedTrial ? sub.planId : ''}
+          businesses={[biz]}
+          onClose={() => setRecordingPayment(false)}
+          onSaved={() => {
+            setRecordingPayment(false);
+            subscription.reload();
+            business.reload();
+            diagnostics.reload();
+          }}
+        />
       ) : null}
 
       {terminatingBiz && biz ? (

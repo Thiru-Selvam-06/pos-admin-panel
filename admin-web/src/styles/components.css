@@ -509,6 +509,79 @@
   flex-wrap: wrap;
 }
 
+.pos-header-actions {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.pos-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.pos-action-row-secondary {
+  padding-top: 0.35rem;
+  border-top: 1px dashed var(--color-border);
+}
+
+.button-compact {
+  padding: 0.38rem 0.72rem;
+  font-size: 0.78rem;
+  min-height: 30px;
+}
+
+.pos-analytics-mini-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.pos-analytics-mini-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-canvas);
+  padding: 0.65rem 0.8rem;
+  display: grid;
+  gap: 0.15rem;
+}
+
+.pos-analytics-mini-card span {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--color-secondary-text);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.pos-analytics-mini-card strong {
+  font-family: var(--font-heading);
+  font-size: 1.1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-main-text);
+}
+
+.pos-analytics-mini-card small {
+  font-size: 0.74rem;
+  color: var(--color-secondary-text);
+}
+
+@media (max-width: 720px) {
+  .pos-header-actions {
+    align-items: stretch;
+  }
+  .pos-action-row {
+    justify-content: flex-start;
+  }
+  .pos-analytics-mini-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ==========================================================================
    BUTTONS
    ========================================================================== */
@@ -1187,6 +1260,7 @@
 .table-wrap td {
   color: var(--color-main-text);
   border-bottom: 1px solid var(--color-border);
+  font-variant-numeric: tabular-nums;
 }
 
 .table-wrap tbody tr:hover td {
