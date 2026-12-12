@@ -187,13 +187,14 @@ export function PosDeviceTable({
                 const policySynced =
                   device.acknowledgedPolicyVersion && currentVersion === device.acknowledgedPolicyVersion;
 
-                const subMeta = [
-                  device.androidVersion && `Android ${device.androidVersion}`,
-                  device.androidSdkInt && `API ${device.androidSdkInt}`,
-                  device.appVersion && `MarkOS v${device.appVersion}`,
-                ]
-                  .filter(Boolean)
-                  .join(' · ');
+                const appVersionText = device.appVersion
+                  ? `v${device.appVersion}${device.appVersionCode ? ` (${device.appVersionCode})` : ''}`
+                  : 'Not reported';
+                const androidVersionText = device.androidVersion
+                  ? `Android ${device.androidVersion}${device.androidSdkInt ? ` (API ${device.androidSdkInt})` : ''}`
+                  : device.androidSdkInt
+                    ? `API ${device.androidSdkInt}`
+                    : 'Not reported';
 
                 return (
                   <Fragment key={device.deviceId}>
@@ -205,7 +206,14 @@ export function PosDeviceTable({
                           </span>
                           <div>
                             <strong>{formatDeviceTitle(device)}</strong>
-                            <small>{subMeta || 'Awaiting Android telemetry'}</small>
+                            <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', marginTop: '0.2rem' }}>
+                              <span className="pos-outlet-pill" style={{ fontSize: '0.72rem', padding: '0.12rem 0.45rem' }}>
+                                App: {appVersionText}
+                              </span>
+                              <span className="pos-outlet-pill" style={{ fontSize: '0.72rem', padding: '0.12rem 0.45rem' }}>
+                                Mobile: {androidVersionText}
+                              </span>
+                            </div>
                           </div>
                         </div>
                       </td>
@@ -273,6 +281,14 @@ export function PosDeviceTable({
                       <tr className="pos-device-detail">
                         <td colSpan={5}>
                           <dl>
+                            <div>
+                              <dt>App version</dt>
+                              <dd>{appVersionText}</dd>
+                            </div>
+                            <div>
+                              <dt>Mobile / Android version</dt>
+                              <dd>{androidVersionText}</dd>
+                            </div>
                             <div>
                               <dt>Last policy acknowledgment</dt>
                               <dd>{displayTime(device.lastSyncAt)}</dd>

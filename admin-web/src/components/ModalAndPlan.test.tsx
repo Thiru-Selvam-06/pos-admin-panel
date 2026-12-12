@@ -851,6 +851,8 @@ describe('Admin action buttons and visible modals', () => {
         {
           deviceId: 'android-pixel7-01',
           model: 'Pixel 7',
+          androidVersion: '14',
+          androidSdkInt: 34,
           endpointActivity: { entitlements: '2026-12-07T08:30:00.000Z' },
           uid: 'uid_cashier_1',
           email: 'cashier@securitymart.com',
@@ -898,6 +900,10 @@ describe('Admin action buttons and visible modals', () => {
     );
 
     expect(await screen.findByText('Business Information')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Owners (0)' })).toBeInTheDocument();
+    const staffBtn = await screen.findByRole('button', { name: 'Staff (1)' });
+    fireEvent.click(staffBtn);
+    expect(await screen.findByText('Role: CASHIER')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Re-enable account' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reset password' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Archive business' })).toBeInTheDocument();
@@ -915,6 +921,8 @@ describe('Admin action buttons and visible modals', () => {
     expect(screen.getByTestId('broken-connections-box')).toHaveTextContent('POS login account is DISABLED');
     expect(screen.getByTestId('missing-items-box')).toHaveTextContent('No /client/ack handshake');
     expect(await screen.findByText('Pixel 7')).toBeInTheDocument();
+    expect(screen.getByText('App: v1.4.0')).toBeInTheDocument();
+    expect(screen.getByText('Mobile: Android 14 (API 34)')).toBeInTheDocument();
     expect(screen.queryByText('android-pixel7-01')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     expect(screen.getByText('GET /client/entitlements')).toBeVisible();

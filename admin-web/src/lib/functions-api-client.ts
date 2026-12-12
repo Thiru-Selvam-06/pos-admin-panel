@@ -708,6 +708,7 @@ export const functionsApiClient = {
     syncedMembers: number;
     demotedExtraOwners: number;
     createdMainOutlet: boolean;
+    linkedAccountCreated: boolean;
     diagnostics?: BusinessDiagnosticsResponse | null;
   }> {
     return apiPost(`/businesses/${encodeURIComponent(businessId)}/repair-links`, {});

@@ -25,6 +25,7 @@ import {
   useAccount,
   useArchiveBusiness,
   useBusiness,
+  useBusinessControls,
   useBusinessDiagnostics,
   useDisableAccount,
   useEnableAccount,
@@ -68,6 +69,8 @@ export function BusinessDetails(): React.JSX.Element {
   const catalog = useEntitlementCatalog();
   const plans = usePlans();
   const diagnostics = useBusinessDiagnostics(id);
+  const controls = useBusinessControls(id);
+  const [teamQuickFilter, setTeamQuickFilter] = useState<'none' | 'owners' | 'staff'>('none');
 
   const suspendBiz = useSuspendBusiness();
   const resumeBiz = useResumeBusiness();
@@ -117,6 +120,16 @@ export function BusinessDetails(): React.JSX.Element {
   const acc = account.data;
   const sub = subscription.data;
   const hasAssignedPlan = Boolean(sub && !sub.isUnassignedTrial);
+
+  const membersList = controls.data?.members ?? [];
+  const ownerMembers = useMemo(() => {
+    const ownerUid = biz?.ownerUserId || biz?.ownerUid;
+    return membersList.filter((m) => m.role === 'OWNER' || (ownerUid && m.uid === ownerUid));
+  }, [biz?.ownerUid, biz?.ownerUserId, membersList]);
+  const staffMembers = useMemo(() => {
+    const ownerUid = biz?.ownerUserId || biz?.ownerUid;
+    return membersList.filter((m) => m.role !== 'OWNER' && (!ownerUid || m.uid !== ownerUid));
+  }, [biz?.ownerUid, biz?.ownerUserId, membersList]);
 
   useEffect(() => {
     const saved = biz?.accessOverrides;
@@ -714,6 +727,83 @@ export function BusinessDetails(): React.JSX.Element {
                 <label>Updated At</label>
                 <span>{formatDate(new Date(biz.updatedAt).getTime(), reportingTimeZone)}</span>
               </div>
+              <div className="form-field full">
+                <label>Team Composition (Click to inspect roles)</label>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className={`pos-mode-tab ${teamQuickFilter === 'owners' ? 'active' : ''}`}
+                    style={{ border: '1px solid var(--color-border)' }}
+                    onClick={() => setTeamQuickFilter((prev) => (prev === 'owners' ? 'none' : 'owners'))}
+                  >
+                    Owners ({ownerMembers.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`pos-mode-tab ${teamQuickFilter === 'staff' ? 'active' : ''}`}
+                    style={{ border: '1px solid var(--color-border)' }}
+                    onClick={() => setTeamQuickFilter((prev) => (prev === 'staff' ? 'none' : 'staff'))}
+                  >
+                    Staff ({staffMembers.length})
+                  </button>
+                  <button
+                    type="button"
+                    className="text-action"
+                    style={{ fontSize: '0.82rem' }}
+                    onClick={() => navigate(`/users?business=${encodeURIComponent(biz.id)}`)}
+                  >
+                    Manage / Invite Staff
+                  </button>
+                </div>
+                {teamQuickFilter !== 'none' ? (
+                  <div className="pos-role-preview" style={{ marginTop: '0.6rem' }}>
+                    {controls.loading && !controls.data ? (
+                      <small className="muted">Loading team roles…</small>
+                    ) : (
+                      (() => {
+                        const list = teamQuickFilter === 'owners' ? ownerMembers : staffMembers;
+                        if (list.length === 0) {
+                          return (
+                            <small className="muted">
+                              {teamQuickFilter === 'staff'
+                                ? 'No staff added to this business yet. Use Users -> Add or invite staff to assign Cashier, Accountant, or Manager roles.'
+                                : 'No owner member linked yet.'}
+                            </small>
+                          );
+                        }
+                        return (
+                          <div style={{ display: 'grid', gap: '0.45rem' }}>
+                            {list.map((m) => (
+                              <div
+                                key={m.uid}
+                                style={{
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: '0.5rem',
+                                  flexWrap: 'wrap',
+                                  fontSize: '0.84rem',
+                                }}
+                              >
+                                <div>
+                                  <strong>{m.displayName || m.email || m.phone || m.uid}</strong>
+                                  {(m.email || m.phone) ? (
+                                    <span className="muted"> · {[m.email, m.phone].filter(Boolean).join(' · ')}</span>
+                                  ) : null}
+                                </div>
+                                <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+                                  <Badge value={m.role} label={`Role: ${m.role}`} />
+                                  <Badge value={m.status} />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        );
+                      })()
+                    )}
+                  </div>
+                ) : null}
+              </div>
               <details className="form-field full pos-technical pos-identity-detail">
                 <summary>Technical IDs</summary>
                 <div>Business ID <code>{biz.id}</code></div>
@@ -725,7 +815,7 @@ export function BusinessDetails(): React.JSX.Element {
 
           <Panel
             title="Linked POS Account"
-            subtitle="Firebase Auth & POS login credentials"
+            subtitle="Primary owner Firebase Auth email/password credential for this business workspace (covers all outlets under this owner; staff use personal logins under Users)"
             action={
               acc ? (
                 <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>

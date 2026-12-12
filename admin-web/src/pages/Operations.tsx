@@ -315,7 +315,7 @@ export function Operations(): React.JSX.Element {
     try {
       const res = await repairBusinessLinks(selectedId);
       toast.success(
-        `Hierarchy repaired: synced ${res.syncedMembers} member link(s)${res.createdMainOutlet ? ' & created Main Outlet' : ''}.`,
+        `Repaired links: synced ${res.syncedMembers} member(s)${res.linkedAccountCreated ? ', linked POS account' : ''}${res.createdMainOutlet ? ', created Main Outlet' : ''}.`,
       );
       diagnostics.reload();
       controls.reload();
@@ -497,6 +497,7 @@ export function Operations(): React.JSX.Element {
             Inspect Errors
           </button>
         );
+      case 'app_policy_gate':
       case 'app_version_policy':
         return (
           <button
@@ -725,7 +726,7 @@ export function Operations(): React.JSX.Element {
             <div id="diagnostics" style={{ marginBottom: '1.25rem' }}>
               <Panel
                 title="Backend, Cloud & Operations Connection"
-                subtitle="Live diagnostic inspector showing connection health, broken paths, and what configuration is missing"
+                subtitle="Read-only live scan of 10 health signals. Use 'Repair Hierarchy & Links' or the Fix button on any warning row to apply fixes; mobile handshake/device warnings auto-clear once the Android POS app syncs."
                 action={
                   <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
                     {diagnostics.data ? (

@@ -955,7 +955,9 @@ export async function listBusinessControls(businessId: string): Promise<{
       model: typeof bizRaw.lastClientSync.model === 'string' ? bizRaw.lastClientSync.model : undefined,
       manufacturer: typeof bizRaw.lastClientSync.manufacturer === 'string' ? bizRaw.lastClientSync.manufacturer : undefined,
       androidVersion: typeof bizRaw.lastClientSync.androidVersion === 'string' ? bizRaw.lastClientSync.androidVersion : undefined,
+      androidSdkInt: typeof bizRaw.lastClientSync.androidSdkInt === 'number' ? bizRaw.lastClientSync.androidSdkInt : undefined,
       appVersion: bizRaw.lastClientSync.appVersion || undefined,
+      appVersionCode: typeof bizRaw.lastClientSync.appVersionCode === 'number' ? bizRaw.lastClientSync.appVersionCode : undefined,
       lastSeenAt: syncAt,
       lastSyncAt: syncAt,
       status: 'ACTIVE',
@@ -1351,6 +1353,7 @@ export async function repairBusinessHierarchyAndLinks(
   syncedMembers: number;
   demotedExtraOwners: number;
   createdMainOutlet: boolean;
+  linkedAccountCreated: boolean;
 }> {
   const bizRef = db.collection('businesses').doc(businessId);
   const bizSnap = await bizRef.get();
@@ -1402,16 +1405,38 @@ export async function repairBusinessHierarchyAndLinks(
         ? authUser.email.trim().toLowerCase()
         : undefined;
 
-  const [membersSnap, outletsSnap] = await Promise.all([
+  const [membersSnap, outletsSnap, accountsSnap] = await Promise.all([
     bizRef.collection('members').get(),
     bizRef.collection('outlets').get(),
+    db.collection('accounts').where('businessId', '==', businessId).limit(1).get(),
   ]);
 
   const batch = db.batch();
   const timestamp = FieldValue.serverTimestamp();
+  let linkedAccountCreated = false;
+  let linkedAccountId = accountsSnap.empty ? '' : accountsSnap.docs[0].id;
+
+  if (accountsSnap.empty && ownerUid && authUser) {
+    const accRef = db.collection('accounts').doc();
+    const nowIso = new Date().toISOString();
+    linkedAccountId = accRef.id;
+    linkedAccountCreated = true;
+    batch.set(accRef, {
+      id: accRef.id,
+      businessId,
+      email: resolvedEmail || authUser.email || '',
+      firebaseUid: ownerUid,
+      status: authUser.disabled ? 'DISABLED' : 'ACTIVE',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      createdBy: adminUid,
+    });
+  }
+
   const bizPatch: Record<string, any> = {
     updatedAt: timestamp,
     ...(ownerUid ? { ownerUserId: ownerUid, ownerUid } : {}),
+    ...(linkedAccountId && !bizData.accountId ? { accountId: linkedAccountId } : {}),
     ...(resolvedPhone ? { ownerPhoneE164: resolvedPhone, ...(!bizData.phone ? { phone: resolvedPhone } : {}) } : {}),
     ...(resolvedEmail ? { ownerEmail: resolvedEmail } : {}),
   };
@@ -1527,6 +1552,7 @@ export async function repairBusinessHierarchyAndLinks(
       syncedMembers,
       demotedExtraOwners,
       createdMainOutlet,
+      linkedAccountCreated,
     },
   });
 
@@ -1537,6 +1563,7 @@ export async function repairBusinessHierarchyAndLinks(
     syncedMembers,
     demotedExtraOwners,
     createdMainOutlet,
+    linkedAccountCreated,
   };
 }
 
