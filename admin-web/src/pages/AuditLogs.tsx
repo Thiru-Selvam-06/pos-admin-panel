@@ -151,8 +151,8 @@ export function AuditLogs(): React.JSX.Element {
       {logs.error ? <ErrorState message={logs.error} onRetry={logs.reload} /> : null}
 
       <article className="panel list-panel">
-        <div className="list-toolbar" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
-          <div className="form-field inline">
+        <div className="audit-filter-bar" role="search" aria-label="Filter audit logs">
+          <div className="form-field">
             <label htmlFor="audit-action-filter">Action</label>
             <select
               id="audit-action-filter"
@@ -171,7 +171,7 @@ export function AuditLogs(): React.JSX.Element {
             </select>
           </div>
 
-          <div className="form-field inline">
+          <div className="form-field">
             <label htmlFor="audit-actor-filter">Actor (Email or UID)</label>
             <input
               id="audit-actor-filter"
@@ -184,7 +184,7 @@ export function AuditLogs(): React.JSX.Element {
             />
           </div>
 
-          <div className="form-field inline">
+          <div className="form-field">
             <label htmlFor="audit-resource-type-filter">Resource Type</label>
             <select
               id="audit-resource-type-filter"
@@ -202,7 +202,7 @@ export function AuditLogs(): React.JSX.Element {
             </select>
           </div>
 
-          <div className="form-field inline">
+          <div className="form-field">
             <label htmlFor="audit-resource-id-filter">Resource ID</label>
             <input
               id="audit-resource-id-filter"
@@ -215,7 +215,7 @@ export function AuditLogs(): React.JSX.Element {
             />
           </div>
 
-          <button className="button button-secondary" onClick={clearAllFilters}>
+          <button type="button" className="button button-secondary audit-filter-clear" onClick={clearAllFilters}>
             Clear filters
           </button>
         </div>

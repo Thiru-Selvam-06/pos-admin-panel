@@ -580,12 +580,24 @@
   .pos-pillar-card,
   .pos-role-preview,
   .pos-analytics-mini-card,
+  .pos-compact-item,
   .pos-technical,
   .pos-user-card,
   .pos-ops-tabs,
   .pos-mode-tabs {
     background-color: var(--color-surface);
     border-color: var(--color-border);
+  }
+
+  .pos-custom-range input[type='date'] {
+    background-color: var(--color-surface);
+    border-color: var(--color-border);
+    color: var(--color-main-text);
+  }
+
+  .pos-cell-avatar {
+    background-color: var(--color-primary-purple-light);
+    color: var(--color-primary-purple);
   }
 
   .pos-ops-tab,

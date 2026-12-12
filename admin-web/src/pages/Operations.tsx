@@ -10,12 +10,15 @@ import {
   Cpu,
   Lock,
   LogOut,
+  MapPin,
   RefreshCw,
   Rocket,
   Server,
   ServerCog,
   ShieldAlert,
+  ShieldCheck,
   Smartphone,
+  Store,
   Trash2,
   Users,
   Wrench,
@@ -546,7 +549,7 @@ export function Operations(): React.JSX.Element {
                 <ArrowLeft size={14} strokeWidth={2} /> Back to Business Profile
               </button>
             ) : (
-              'Inspect backend & cloud connectivity, real mobile device status, team access, and crash telemetry.'
+              'Live device status, diagnostics, team access & errors.'
             )}
           </p>
         </div>
@@ -725,8 +728,9 @@ export function Operations(): React.JSX.Element {
           {showDiagnostics ? (
             <div id="diagnostics" style={{ marginBottom: '1.25rem' }}>
               <Panel
+                icon={<ServerCog size={16} strokeWidth={2} className="muted" />}
                 title="Backend, Cloud & Operations Connection"
-                subtitle="Read-only live scan of 10 health signals. Use 'Repair Hierarchy & Links' or the Fix button on any warning row to apply fixes; mobile handshake/device warnings auto-clear once the Android POS app syncs."
+                subtitle="10-point live check · Use Repair or row Fix buttons to apply updates"
                 action={
                   <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
                     {diagnostics.data ? (
@@ -796,13 +800,12 @@ export function Operations(): React.JSX.Element {
                             label={formatPillarStatus(diagnostics.data.pillars.adminBackend.status)}
                           />
                         </div>
-                        <small className="muted">{diagnostics.data.pillars.adminBackend.summary}</small>
                         <small className="muted">
                           Sync:{' '}
                           {diagnostics.data.pillars.adminBackend.lastSyncAt
                             ? formatDate(diagnostics.data.pillars.adminBackend.lastSyncAt, reportingTimeZone)
                             : 'Never'}{' '}
-                          · Devices: {diagnostics.data.pillars.adminBackend.activeDevices} active /{' '}
+                          · {diagnostics.data.pillars.adminBackend.activeDevices} active /{' '}
                           {diagnostics.data.pillars.adminBackend.revokedDevices} revoked
                         </small>
                       </div>
@@ -817,7 +820,6 @@ export function Operations(): React.JSX.Element {
                             label={formatPillarStatus(diagnostics.data.pillars.cloud.status)}
                           />
                         </div>
-                        <small className="muted">{diagnostics.data.pillars.cloud.summary}</small>
                         <small className="muted">
                           Auth:{' '}
                           {diagnostics.data.pillars.cloud.authUserExists
@@ -839,10 +841,9 @@ export function Operations(): React.JSX.Element {
                             label={formatPillarStatus(diagnostics.data.pillars.operations.status)}
                           />
                         </div>
-                        <small className="muted">{diagnostics.data.pillars.operations.summary}</small>
                         <small className="muted">
-                          Plan: {diagnostics.data.pillars.operations.planName} (
-                          {diagnostics.data.pillars.operations.subscriptionStatus}) · Open errors:{' '}
+                          {diagnostics.data.pillars.operations.planName} (
+                          {diagnostics.data.pillars.operations.subscriptionStatus}) · Errors:{' '}
                           {diagnostics.data.pillars.operations.unresolvedErrorCount}
                         </small>
                       </div>
@@ -856,58 +857,60 @@ export function Operations(): React.JSX.Element {
                       }}
                     >
                       <div className="pos-pillar-card" data-testid="broken-connections-box">
-                        <h4 style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.5rem' }}>
+                        <h4 style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.35rem' }}>
                           <ShieldAlert size={15} strokeWidth={2} />
                           Broken Connections ({diagnostics.data.brokenConnections.length})
                         </h4>
                         {diagnostics.data.brokenConnections.length === 0 ? (
-                          <p className="muted" style={{ fontSize: '0.875rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                            <CheckCircle2 size={14} strokeWidth={2} /> No broken connections detected.
+                          <p className="muted" style={{ fontSize: '0.84rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                            <CheckCircle2 size={14} strokeWidth={2} /> All links active.
                           </p>
                         ) : (
-                          <ul style={{ margin: 0, paddingLeft: '1.15rem', display: 'grid', gap: '0.6rem', fontSize: '0.875rem' }}>
+                          <div className="pos-compact-list">
                             {diagnostics.data.brokenConnections.map((item) => (
-                              <li key={item.id}>
-                                <strong>{item.label}:</strong> {item.detail}
-                                {item.actionHint ? (
-                                  <div className="muted" style={{ marginTop: '0.15rem' }}>
-                                    How to fix: {item.actionHint}
+                              <div key={item.id} className="pos-compact-item">
+                                <div className="pos-compact-item-main">
+                                  <ShieldAlert size={14} strokeWidth={2} className="muted" style={{ flexShrink: 0 }} />
+                                  <div style={{ minWidth: 0 }}>
+                                    <strong style={{ display: 'block', fontSize: '0.84rem' }}>{item.label}</strong>
+                                    <small className="muted">{item.detail}</small>
                                   </div>
-                                ) : null}
+                                </div>
                                 <CapabilityGate capability="biz.edit">
-                                  <div style={{ marginTop: '0.35rem' }}>{renderCheckFixButton(item)}</div>
+                                  {renderCheckFixButton(item)}
                                 </CapabilityGate>
-                              </li>
+                              </div>
                             ))}
-                          </ul>
+                          </div>
                         )}
                       </div>
 
                       <div className="pos-pillar-card" data-testid="missing-items-box">
-                        <h4 style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.5rem' }}>
+                        <h4 style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.35rem' }}>
                           <Wrench size={15} strokeWidth={2} />
-                          Missing / Needs Setup ({diagnostics.data.missingItems.length})
+                          Needs Setup ({diagnostics.data.missingItems.length})
                         </h4>
                         {diagnostics.data.missingItems.length === 0 ? (
-                          <p className="muted" style={{ fontSize: '0.875rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                            <CheckCircle2 size={14} strokeWidth={2} /> Nothing missing across backend sync, cloud, or operations.
+                          <p className="muted" style={{ fontSize: '0.84rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                            <CheckCircle2 size={14} strokeWidth={2} /> Setup complete.
                           </p>
                         ) : (
-                          <ul style={{ margin: 0, paddingLeft: '1.15rem', display: 'grid', gap: '0.6rem', fontSize: '0.875rem' }}>
+                          <div className="pos-compact-list">
                             {diagnostics.data.missingItems.map((item) => (
-                              <li key={item.id}>
-                                <strong>{item.label}:</strong> {item.detail}
-                                {item.actionHint ? (
-                                  <div className="muted" style={{ marginTop: '0.15rem' }}>
-                                    Recommended fix: {item.actionHint}
+                              <div key={item.id} className="pos-compact-item">
+                                <div className="pos-compact-item-main">
+                                  <AlertTriangle size={14} strokeWidth={2} className="muted" style={{ flexShrink: 0 }} />
+                                  <div style={{ minWidth: 0 }}>
+                                    <strong style={{ display: 'block', fontSize: '0.84rem' }}>{item.label}</strong>
+                                    <small className="muted">{item.detail}</small>
                                   </div>
-                                ) : null}
+                                </div>
                                 <CapabilityGate capability="biz.edit">
-                                  <div style={{ marginTop: '0.35rem' }}>{renderCheckFixButton(item)}</div>
+                                  {renderCheckFixButton(item)}
                                 </CapabilityGate>
-                              </li>
+                              </div>
                             ))}
-                          </ul>
+                          </div>
                         )}
                       </div>
                     </div>
@@ -916,30 +919,47 @@ export function Operations(): React.JSX.Element {
                       <table>
                         <thead>
                           <tr>
-                            <th>PILLAR</th>
+                            <th>AREA</th>
                             <th>CHECK</th>
                             <th>STATUS</th>
-                            <th>DETAIL &amp; QUICK FIX</th>
+                            <th>SUMMARY</th>
+                            <th>ACTION</th>
                           </tr>
                         </thead>
                         <tbody>
                           {diagnostics.data.checks.map((chk) => (
                             <tr key={chk.id}>
-                              <td><code>{chk.pillar.replace('_', ' ')}</code></td>
+                              <td>
+                                <span className="pos-cell-icon">
+                                  {chk.pillar === 'ADMIN_BACKEND' ? (
+                                    <Server size={13} strokeWidth={2} className="muted" />
+                                  ) : chk.pillar === 'CLOUD' ? (
+                                    <Cloud size={13} strokeWidth={2} className="muted" />
+                                  ) : (
+                                    <Activity size={13} strokeWidth={2} className="muted" />
+                                  )}
+                                  <span>
+                                    {chk.pillar === 'ADMIN_BACKEND'
+                                      ? 'Backend'
+                                      : chk.pillar === 'CLOUD'
+                                        ? 'Cloud'
+                                        : 'Ops'}
+                                  </span>
+                                </span>
+                              </td>
                               <td><strong>{chk.label}</strong></td>
                               <td><Badge value={chk.status} label={formatCheckStatus(chk.status)} /></td>
+                              <td><span className="muted">{chk.detail}</span></td>
                               <td>
-                                <div>{chk.detail}</div>
-                                {chk.actionHint ? (
-                                  <small className="muted" style={{ display: 'block', marginTop: '0.15rem' }}>
-                                    Fix: {chk.actionHint}
-                                  </small>
-                                ) : null}
                                 {chk.status !== 'OK' ? (
                                   <CapabilityGate capability="biz.edit">
-                                    <div style={{ marginTop: '0.4rem' }}>{renderCheckFixButton(chk)}</div>
+                                    {renderCheckFixButton(chk)}
                                   </CapabilityGate>
-                                ) : null}
+                                ) : (
+                                  <span className="pos-cell-icon muted" style={{ fontSize: '0.78rem' }}>
+                                    <CheckCircle2 size={13} strokeWidth={2} /> OK
+                                  </span>
+                                )}
                               </td>
                             </tr>
                           ))}
@@ -955,8 +975,9 @@ export function Operations(): React.JSX.Element {
           {showDevices ? (
             <section id="business-devices" className="pos-section-anchor" style={{ marginBottom: '1.25rem' }}>
               <Panel
+                icon={<Smartphone size={16} strokeWidth={2} className="muted" />}
                 title="Connected devices"
-                subtitle="Real Android mobile status, sync heartbeat, app version, and remote diagnostics"
+                subtitle="Live mobile presence, app & Android OS versions"
                 action={
                   <button type="button" className="button button-secondary" onClick={reloadControls}>
                     <RefreshCw size={14} strokeWidth={2} /> Refresh devices
@@ -1012,8 +1033,9 @@ export function Operations(): React.JSX.Element {
           {showTeam ? (
             <section id="business-team-access" className="pos-section-anchor" style={{ marginBottom: '1.25rem' }}>
               <Panel
+                icon={<Users size={16} strokeWidth={2} className="muted" />}
                 title="Team access"
-                subtitle="Review and control which users can open this business on Android POS"
+                subtitle="Owner, outlet & staff access controls"
                 action={
                   <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                     <CapabilityGate capability="biz.edit">
@@ -1067,14 +1089,18 @@ export function Operations(): React.JSX.Element {
                       </h4>
                       <div className="pos-hierarchy-grid" style={{ marginBottom: '1rem' }}>
                         <div className="pos-pillar-card">
-                          <span className="pos-pillar-title">Business Workspace</span>
+                          <span className="pos-pillar-title">
+                            <Store size={14} strokeWidth={2} /> Business Workspace
+                          </span>
                           <strong>{biz ? formatBusinessName(biz) : selectedId}</strong>
                           <small className="muted">
-                            Status: {biz?.status || 'ACTIVE'} · ID: <code>{selectedId}</code>
+                            {biz?.status || 'ACTIVE'} · <code>{selectedId}</code>
                           </small>
                         </div>
                         <div className="pos-pillar-card">
-                          <span className="pos-pillar-title">Primary Owner</span>
+                          <span className="pos-pillar-title">
+                            <ShieldCheck size={14} strokeWidth={2} /> Primary Owner
+                          </span>
                           <strong>
                             {primaryOwner?.displayName ||
                               primaryOwner?.email ||
@@ -1084,18 +1110,20 @@ export function Operations(): React.JSX.Element {
                               'Unlinked Owner'}
                           </strong>
                           <small className="muted">
-                            UID: <code>{primaryOwner?.uid || biz?.ownerUserId || biz?.ownerUid || 'Missing'}</code>
+                            <code>{primaryOwner?.uid || biz?.ownerUserId || biz?.ownerUid || 'Missing'}</code>
                           </small>
                         </div>
                         <div className="pos-pillar-card">
-                          <span className="pos-pillar-title">Outlets &amp; Staff Scope</span>
+                          <span className="pos-pillar-title">
+                            <MapPin size={14} strokeWidth={2} /> Outlets &amp; Staff
+                          </span>
                           <strong>
                             {businessOutlets.length} Outlet(s) · {staffMembers.length} Staff
                           </strong>
                           <small className="muted">
                             {businessOutlets.length > 0
                               ? businessOutlets.map((o) => o.name).join(', ')
-                              : 'No outlets registered yet (repair links to create Main Outlet)'}
+                              : 'Repair links to create Main Outlet'}
                           </small>
                         </div>
                       </div>
@@ -1172,8 +1200,9 @@ export function Operations(): React.JSX.Element {
 
           {showErrors ? (
             <Panel
+              icon={<AlertTriangle size={16} strokeWidth={2} className="muted" />}
               title="Business Error & Crash Logs"
-              subtitle="App crash, sync, and runtime telemetry reported from this business's POS devices"
+              subtitle="App crashes & device runtime logs"
               action={
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                   <button

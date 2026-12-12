@@ -1,6 +1,25 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Clock, CreditCard, Download, Plus, Rocket, Settings, Store, Wallet } from 'lucide-react';
+import {
+  Activity,
+  BarChart3,
+  Calendar,
+  Clock,
+  CreditCard,
+  Download,
+  Layers,
+  Mail,
+  Phone,
+  PieChart as PieChartIcon,
+  Plus,
+  Receipt,
+  Rocket,
+  Settings,
+  ShieldCheck,
+  Store,
+  TrendingUp,
+  Wallet,
+} from 'lucide-react';
 import {
   useAuditLogs,
   useBusinesses,
@@ -50,7 +69,15 @@ export function Dashboard(): React.JSX.Element {
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [maintenanceMessage, setMaintenanceMessage] = useState('');
   const [activityTab, setActivityTab] = useState<'new_businesses' | 'admin_actions'>('new_businesses');
-  const [growthRange, setGrowthRange] = useState<'14d' | '6m'>('14d');
+  const [growthRange, setGrowthRange] = useState<'1w' | '1m' | '1y' | 'custom'>('1w');
+  const [customStartDate, setCustomStartDate] = useState(() => {
+    const d = new Date(Date.now() - 13 * 86_400_000);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [customEndDate, setCustomEndDate] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
 
   const { admin } = useAuth();
   const canReadPolicy = Boolean(
@@ -189,27 +216,54 @@ export function Dashboard(): React.JSX.Element {
 
   const growthAndRevenueData = useMemo(() => {
     const now = new Date();
-    if (growthRange === '14d') {
+    const toDayKey = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const toMonthKey = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+
+    let rangeStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+    let rangeEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    let useMonthly = false;
+
+    if (growthRange === '1m') {
+      rangeStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
+    } else if (growthRange === '1y') {
+      useMonthly = true;
+      rangeStart = new Date(now.getFullYear(), now.getMonth() - 11, 1);
+    } else if (growthRange === 'custom') {
+      const parsedStart = customStartDate ? new Date(`${customStartDate}T00:00:00`) : rangeStart;
+      const parsedEnd = customEndDate ? new Date(`${customEndDate}T00:00:00`) : rangeEnd;
+      if (Number.isFinite(parsedStart.getTime()) && Number.isFinite(parsedEnd.getTime())) {
+        rangeStart = parsedStart <= parsedEnd ? parsedStart : parsedEnd;
+        rangeEnd = parsedStart <= parsedEnd ? parsedEnd : parsedStart;
+      }
+      const spanDays = Math.max(1, Math.round((rangeEnd.getTime() - rangeStart.getTime()) / 86_400_000) + 1);
+      useMonthly = spanDays > 45;
+    }
+
+    if (!useMonthly) {
       const days: { key: string; label: string; endMs: number }[] = [];
-      for (let i = 13; i >= 0; i--) {
-        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        const label = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
-        const endMs = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999).getTime();
+      const cursor = new Date(rangeStart.getFullYear(), rangeStart.getMonth(), rangeStart.getDate());
+      const stopMs = new Date(rangeEnd.getFullYear(), rangeEnd.getMonth(), rangeEnd.getDate()).getTime();
+      while (cursor.getTime() <= stopMs && days.length < 46) {
+        const key = toDayKey(cursor);
+        const label = cursor.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+        const endMs = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate(), 23, 59, 59, 999).getTime();
         days.push({ key, label, endMs });
+        cursor.setDate(cursor.getDate() + 1);
       }
       const newByDay = new Map<string, number>();
       for (const b of bizItems) {
         const dt = new Date(b.createdAt);
         if (!Number.isFinite(dt.getTime())) continue;
-        const k = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        const k = toDayKey(dt);
         newByDay.set(k, (newByDay.get(k) ?? 0) + 1);
       }
       const revByDay = new Map<string, number>();
       for (const p of allPaymentItems) {
         const dt = new Date(p.paidAt);
         if (!Number.isFinite(dt.getTime()) || p.isReversal) continue;
-        const k = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        const k = toDayKey(dt);
         revByDay.set(k, (revByDay.get(k) ?? 0) + p.amountMinor);
       }
       return days.map(({ key, label, endMs }) => ({
@@ -221,25 +275,27 @@ export function Dashboard(): React.JSX.Element {
     }
 
     const months: { key: string; label: string; endMs: number }[] = [];
-    for (let i = 5; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      const label = d.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
-      const endMs = new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59, 999).getTime();
+    const cursor = new Date(rangeStart.getFullYear(), rangeStart.getMonth(), 1);
+    const endMonthMs = new Date(rangeEnd.getFullYear(), rangeEnd.getMonth(), 1).getTime();
+    while (cursor.getTime() <= endMonthMs && months.length < 24) {
+      const key = toMonthKey(cursor);
+      const label = cursor.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+      const endMs = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0, 23, 59, 59, 999).getTime();
       months.push({ key, label, endMs });
+      cursor.setMonth(cursor.getMonth() + 1);
     }
     const newByMonth = new Map<string, number>();
     for (const b of bizItems) {
       const dt = new Date(b.createdAt);
       if (!Number.isFinite(dt.getTime())) continue;
-      const k = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+      const k = toMonthKey(dt);
       newByMonth.set(k, (newByMonth.get(k) ?? 0) + 1);
     }
     const revByMonth = new Map<string, number>();
     for (const p of allPaymentItems) {
       const dt = new Date(p.paidAt);
       if (!Number.isFinite(dt.getTime()) || p.isReversal) continue;
-      const k = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+      const k = toMonthKey(dt);
       revByMonth.set(k, (revByMonth.get(k) ?? 0) + p.amountMinor);
     }
     return months.map(({ key, label, endMs }) => ({
@@ -248,7 +304,7 @@ export function Dashboard(): React.JSX.Element {
       totalBusinesses: bizItems.filter((b) => new Date(b.createdAt).getTime() <= endMs).length,
       revenue: Math.round((revByMonth.get(key) ?? 0) / 100),
     }));
-  }, [allPaymentItems, bizItems, growthRange]);
+  }, [allPaymentItems, bizItems, customEndDate, customStartDate, growthRange]);
 
   const planUsageData = useMemo(() => {
     const counts = new Map<string, { plan: string; paid: number; trial: number; total: number }>();
@@ -444,32 +500,75 @@ export function Dashboard(): React.JSX.Element {
 
       <div className="dashboard-grid" style={{ marginBottom: 'var(--space-5)' }}>
         <Panel
+          icon={<TrendingUp size={16} strokeWidth={2} className="muted" />}
           title="Growth & Revenue Analytics"
           subtitle={
-            growthRange === '14d'
-              ? 'Daily business signups, cumulative growth & collected revenue (last 14 days)'
-              : 'Monthly business growth & collected revenue (last 6 months)'
+            growthRange === '1w'
+              ? 'Last 7 days · Signups, growth & revenue'
+              : growthRange === '1m'
+                ? 'Last 30 days · Signups, growth & revenue'
+                : growthRange === '1y'
+                  ? 'Last 12 months · Monthly growth & revenue'
+                  : `Custom (${customStartDate} to ${customEndDate})`
           }
           action={
-            <div className="pos-mode-tabs" role="tablist" aria-label="Growth timeframe">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={growthRange === '14d'}
-                className={`pos-mode-tab ${growthRange === '14d' ? 'active' : ''}`}
-                onClick={() => setGrowthRange('14d')}
-              >
-                14 Days
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={growthRange === '6m'}
-                className={`pos-mode-tab ${growthRange === '6m' ? 'active' : ''}`}
-                onClick={() => setGrowthRange('6m')}
-              >
-                6 Months
-              </button>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.4rem' }}>
+              <div className="pos-mode-tabs" role="tablist" aria-label="Growth timeframe">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={growthRange === '1w'}
+                  className={`pos-mode-tab ${growthRange === '1w' ? 'active' : ''}`}
+                  onClick={() => setGrowthRange('1w')}
+                >
+                  1 Week
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={growthRange === '1m'}
+                  className={`pos-mode-tab ${growthRange === '1m' ? 'active' : ''}`}
+                  onClick={() => setGrowthRange('1m')}
+                >
+                  1 Month
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={growthRange === '1y'}
+                  className={`pos-mode-tab ${growthRange === '1y' ? 'active' : ''}`}
+                  onClick={() => setGrowthRange('1y')}
+                >
+                  Yearly
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={growthRange === 'custom'}
+                  className={`pos-mode-tab ${growthRange === 'custom' ? 'active' : ''}`}
+                  onClick={() => setGrowthRange('custom')}
+                >
+                  Custom
+                </button>
+              </div>
+              {growthRange === 'custom' ? (
+                <div className="pos-custom-range">
+                  <Calendar size={13} strokeWidth={2} className="muted" />
+                  <input
+                    type="date"
+                    aria-label="Analytics start date"
+                    value={customStartDate}
+                    onChange={(e) => setCustomStartDate(e.target.value)}
+                  />
+                  <span className="muted" style={{ fontSize: '0.75rem' }}>to</span>
+                  <input
+                    type="date"
+                    aria-label="Analytics end date"
+                    value={customEndDate}
+                    onChange={(e) => setCustomEndDate(e.target.value)}
+                  />
+                </div>
+              ) : null}
             </div>
           }
         >
@@ -530,8 +629,9 @@ export function Dashboard(): React.JSX.Element {
         </Panel>
 
         <Panel
+          icon={<BarChart3 size={16} strokeWidth={2} className="muted" />}
           title="Plan Usage & Conversion Analytics"
-          subtitle="Active workspace plan distribution, conversion & total revenue collected"
+          subtitle="Active plans, conversion & net collections"
         >
           {subscriptions.loading && !subscriptions.data ? (
             <LoadingRows count={4} />
@@ -574,11 +674,12 @@ export function Dashboard(): React.JSX.Element {
 
       <div className="dashboard-grid">
         <Panel
+          icon={<Activity size={16} strokeWidth={2} className="muted" />}
           title="Recent activity"
           subtitle={
             activityTab === 'new_businesses'
-              ? `${recentNewBizCount} new business(es) in the last 7 days`
-              : 'Last 10 administrator audit logs'
+              ? `${recentNewBizCount} new in last 7d`
+              : 'Latest 10 admin audit actions'
           }
           action={
             <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -637,10 +738,22 @@ export function Dashboard(): React.JSX.Element {
                           onClick={() => navigate(`/businesses/${biz.id}`)}
                         >
                           <td>
-                            <strong>{formatBusinessLabel(biz)}</strong>
-                            <div><small className="muted">{biz.id}</small></div>
+                            <div className="pos-cell-icon">
+                              <span className="pos-cell-avatar" aria-hidden="true">
+                                <Store size={13} strokeWidth={2} />
+                              </span>
+                              <div>
+                                <strong>{formatBusinessLabel(biz)}</strong>
+                                <div><small className="muted">{biz.id}</small></div>
+                              </div>
+                            </div>
                           </td>
-                          <td>{biz.phone || biz.ownerEmail || '—'}</td>
+                          <td>
+                            <span className="pos-cell-icon">
+                              {biz.phone ? <Phone size={12} strokeWidth={2} className="muted" /> : <Mail size={12} strokeWidth={2} className="muted" />}
+                              <span>{biz.phone || biz.ownerEmail || '—'}</span>
+                            </span>
+                          </td>
                           <td>
                             {subStatus === 'PAID' ? (
                               hasPaid ? (
@@ -651,12 +764,16 @@ export function Dashboard(): React.JSX.Element {
                             ) : (
                               <Badge value={subStatus} />
                             )}
-                            <div>
+                            <div className="pos-cell-icon" style={{ marginTop: '0.15rem' }}>
+                              <Layers size={11} strokeWidth={2} className="muted" />
                               <small className="muted">{planLabel}</small>
                             </div>
                           </td>
                           <td className="activity-time-cell">
-                            {formatDate(new Date(biz.createdAt).getTime(), reportingTimeZone)}
+                            <span className="pos-cell-icon">
+                              <Clock size={11} strokeWidth={2} className="muted" />
+                              <span>{formatDate(new Date(biz.createdAt).getTime(), reportingTimeZone)}</span>
+                            </span>
                           </td>
                         </tr>
                       );
@@ -688,7 +805,12 @@ export function Dashboard(): React.JSX.Element {
                       <td>
                         <Badge value={log.action} label={formatAuditAction(log.action)} />
                       </td>
-                      <td className="activity-admin-cell">{log.adminEmail || '—'}</td>
+                      <td className="activity-admin-cell">
+                        <span className="pos-cell-icon">
+                          <ShieldCheck size={12} strokeWidth={2} className="muted" />
+                          <span>{log.adminEmail || '—'}</span>
+                        </span>
+                      </td>
                       <td className="activity-resource-cell">
                         <span className="activity-resource-type">{log.resourceType}</span>{' '}
                         <code className="payment-id">{log.resourceId}</code>
@@ -707,8 +829,9 @@ export function Dashboard(): React.JSX.Element {
         </Panel>
 
         <Panel
+          icon={<Receipt size={16} strokeWidth={2} className="muted" />}
           title="Recent payments"
-          subtitle="Last 10 payment records"
+          subtitle="Latest 10 payment records"
           action={
             <button className="button button-secondary" onClick={() => navigate('/payments')}>
               View all
@@ -735,10 +858,11 @@ export function Dashboard(): React.JSX.Element {
                     <tr key={p.id}>
                       <td>
                         <button
-                          className="text-action"
+                          className="text-action pos-cell-icon"
                           onClick={() => navigate(`/businesses/${p.businessId}`)}
                         >
-                          {businessNameMap.get(p.businessId) || p.businessId}
+                          <Store size={13} strokeWidth={2} />
+                          <span>{businessNameMap.get(p.businessId) || p.businessId}</span>
                         </button>
                       </td>
                       <td><strong>{formatMinor(p.amountMinor, p.currency)}</strong></td>
@@ -756,7 +880,7 @@ export function Dashboard(): React.JSX.Element {
           )}
         </Panel>
 
-        <Panel title="Subscription mix" subtitle="Distribution by computed status" className="mix-panel">
+        <Panel icon={<PieChartIcon size={16} strokeWidth={2} className="muted" />} title="Subscription mix" subtitle="Distribution by status" className="mix-panel">
           {subscriptions.loading ? (
             <LoadingRows count={4} />
           ) : subscriptionMixData.length > 0 ? (

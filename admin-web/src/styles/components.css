@@ -32,6 +32,8 @@
 
 .main-area {
   flex: 1;
+  min-width: 0;
+  max-width: 100%;
   margin-left: var(--sidebar-width);
   min-height: 100vh;
   display: flex;
@@ -1790,16 +1792,25 @@
 
 @media (max-width: 1024px) {
   .metric-grid {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .dashboard-grid,
   .lower-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .summary-strip {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .audit-filter-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .audit-filter-bar .audit-filter-clear {
+    grid-column: 1 / -1;
+    justify-self: end;
   }
 }
 
@@ -1812,8 +1823,29 @@
     transform: translateX(0);
   }
 
-  .main-area {
+  .main-area,
+  .sidebar.collapsed + .main-area,
+  .sidebar.collapsed ~ .main-area {
     margin-left: 0;
+    width: 100%;
+  }
+
+  .topbar {
+    padding: 0 var(--space-3);
+    gap: var(--space-2);
+  }
+
+  .breadcrumb {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .page,
+  .page-stack {
+    padding: var(--space-4) var(--space-3) var(--space-6);
+    gap: var(--space-4);
   }
 
   .page-heading {
@@ -1823,7 +1855,11 @@
 
   .heading-actions {
     width: 100%;
-    justify-content: space-between;
+    justify-content: flex-start;
+  }
+
+  .panel-heading {
+    padding: var(--space-3) var(--space-4);
   }
 
   .form-grid {
@@ -1831,8 +1867,53 @@
   }
 
   .table-wrap {
-    margin: 0 calc(var(--space-4) * -1);
-    padding: 0 var(--space-4);
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .pos-ops-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    max-width: 100%;
+  }
+
+  .pos-ops-tab {
+    flex-shrink: 0;
+  }
+
+  .pos-inline-select {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .pos-inline-select select {
+    max-width: 100%;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .search-box,
+  .search-box.narrow {
+    max-width: 100%;
+    width: 100%;
+  }
+
+  .list-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .audit-filter-bar {
+    grid-template-columns: 1fr;
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .audit-filter-bar .audit-filter-clear {
+    width: 100%;
   }
 
   .modal {
@@ -1842,11 +1923,12 @@
   }
 }
 
-@media (max-width: 480px) {
-  .metric-grid {
-    grid-template-columns: 1fr;
+@media (max-width: 560px) {
+  .live-pill {
+    display: none;
   }
 
+  .metric-grid,
   .summary-strip {
     grid-template-columns: 1fr;
   }
@@ -2396,4 +2478,96 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 0.75rem;
+}
+
+.audit-filter-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(150px, 1fr)) auto;
+  gap: 0.75rem;
+  align-items: end;
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.audit-filter-bar .form-field {
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.audit-filter-bar .form-field input,
+.audit-filter-bar .form-field select {
+  height: 38px;
+  width: 100%;
+}
+
+.audit-filter-clear {
+  height: 38px;
+  white-space: nowrap;
+}
+
+.pos-panel-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.pos-cell-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.pos-cell-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-primary-purple-light);
+  color: var(--color-primary-purple);
+  flex-shrink: 0;
+}
+
+.pos-custom-range {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.65rem;
+}
+
+.pos-custom-range input[type='date'] {
+  height: 32px;
+  padding: 0 0.55rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-main-text);
+  font-size: 0.78rem;
+}
+
+.pos-compact-list {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.pos-compact-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-canvas);
+  flex-wrap: wrap;
+}
+
+.pos-compact-item-main {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  flex: 1 1 200px;
 }

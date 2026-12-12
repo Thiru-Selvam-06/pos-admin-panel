@@ -29,9 +29,10 @@ export function MetricCard({ label, value, hint, tone = 'purple', tag, trend, ic
   );
 }
 
-export function Panel({ title, subtitle, action, children, className = '' }: {
+export function Panel({ title, subtitle, icon, action, children, className = '' }: {
   title: string;
   subtitle?: string;
+  icon?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
   className?: string;
@@ -39,7 +40,13 @@ export function Panel({ title, subtitle, action, children, className = '' }: {
   return (
     <article className={`panel ${className}`.trim()}>
       <div className="panel-heading">
-        <div><h2>{title}</h2>{subtitle ? <p>{subtitle}</p> : null}</div>
+        <div>
+          <h2 className={icon ? 'pos-panel-title-wrap' : undefined}>
+            {icon}
+            <span>{title}</span>
+          </h2>
+          {subtitle ? <p>{subtitle}</p> : null}
+        </div>
         {action}
       </div>
       {children}

@@ -1283,7 +1283,17 @@ describe('Admin action buttons and visible modals', () => {
 
     const dashView = renderWithProviders(<Dashboard />);
     expect(await within(dashView.container).findByText('Growth & Revenue Analytics')).toBeInTheDocument();
+    expect(within(dashView.container).getByRole('tab', { name: '1 Week' })).toBeInTheDocument();
+    expect(within(dashView.container).getByRole('tab', { name: '1 Month' })).toBeInTheDocument();
+    expect(within(dashView.container).getByRole('tab', { name: 'Yearly' })).toBeInTheDocument();
+    fireEvent.click(within(dashView.container).getByRole('tab', { name: 'Custom' }));
+    expect(within(dashView.container).getByLabelText('Analytics start date')).toBeInTheDocument();
+    expect(within(dashView.container).getByLabelText('Analytics end date')).toBeInTheDocument();
     expect(within(dashView.container).getByText('Plan Usage & Conversion Analytics')).toBeInTheDocument();
     expect(within(dashView.container).getByText('Paid Conversion')).toBeInTheDocument();
+    dashView.unmount();
+
+    const auditView = renderWithProviders(<AuditLogs />);
+    expect(within(auditView.container).getByRole('search', { name: 'Filter audit logs' })).toHaveClass('audit-filter-bar');
   });
 });
