@@ -159,13 +159,15 @@ export function EnhancedPagination({
   onPageChange,
   showPageInput = true,
 }: EnhancedPaginationProps): React.JSX.Element {
-  const startItem = (currentPage - 1) * itemsPerPage + 1;
-  const endItem = Math.min(currentPage * itemsPerPage, totalItems);
+  const safeTotalPages = Math.max(1, totalPages);
+  const hasItems = totalItems > 0;
+  const startItem = hasItems ? (currentPage - 1) * itemsPerPage + 1 : 0;
+  const endItem = hasItems ? Math.min(currentPage * itemsPerPage, totalItems) : 0;
 
   // Generate page numbers to show (max 7 pages visible)
   const getPageNumbers = (): (number | 'ellipsis')[] => {
-    if (totalPages <= 7) {
-      return Array.from({ length: totalPages }, (_, i) => i + 1);
+    if (safeTotalPages <= 7) {
+      return Array.from({ length: safeTotalPages }, (_, i) => i + 1);
     }
 
     const pages: (number | 'ellipsis')[] = [1];
@@ -175,17 +177,17 @@ export function EnhancedPagination({
     }
 
     const start = Math.max(2, currentPage - 1);
-    const end = Math.min(totalPages - 1, currentPage + 1);
+    const end = Math.min(safeTotalPages - 1, currentPage + 1);
 
     for (let i = start; i <= end; i++) {
       pages.push(i);
     }
 
-    if (currentPage < totalPages - 2) {
+    if (currentPage < safeTotalPages - 2) {
       pages.push('ellipsis');
     }
 
-    pages.push(totalPages);
+    pages.push(safeTotalPages);
 
     return pages;
   };
@@ -195,13 +197,17 @@ export function EnhancedPagination({
   return (
     <div className="table-footer enhanced-pagination">
       <span className="pagination-info">
-        Showing <b>{startItem}–{endItem}</b> of <b>{totalItems}</b>
+        {hasItems ? (
+          <>Showing <b>{startItem}–{endItem}</b> of <b>{totalItems}</b></>
+        ) : (
+          <>Showing <b>0</b> of <b>0</b></>
+        )}
       </span>
       <div className="pagination-controls">
         <button
           className="pagination-btn"
           onClick={() => onPageChange(1)}
-          disabled={currentPage === 1}
+          disabled={!hasItems || currentPage === 1}
           aria-label="First page"
           title="First page"
         >
@@ -210,7 +216,7 @@ export function EnhancedPagination({
         <button
           className="pagination-btn"
           onClick={() => onPageChange(currentPage - 1)}
-          disabled={currentPage === 1}
+          disabled={!hasItems || currentPage === 1}
           aria-label="Previous page"
           title="Previous page"
         >
@@ -225,6 +231,7 @@ export function EnhancedPagination({
               key={page}
               className={`pagination-btn ${currentPage === page ? 'active' : ''}`}
               onClick={() => onPageChange(page)}
+              disabled={!hasItems}
               aria-label={`Page ${page}`}
               aria-current={currentPage === page ? 'page' : undefined}
             >
@@ -236,7 +243,7 @@ export function EnhancedPagination({
         <button
           className="pagination-btn"
           onClick={() => onPageChange(currentPage + 1)}
-          disabled={currentPage === totalPages}
+          disabled={!hasItems || currentPage >= safeTotalPages}
           aria-label="Next page"
           title="Next page"
         >

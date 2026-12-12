@@ -179,12 +179,13 @@ export function Dashboard(): React.JSX.Element {
   const subscriptionMixData = useMemo(
     () =>
       [
-        { name: 'Paid', value: paidCount, color: '#25A879' },
+        { name: 'Paid', value: verifiedPaidCount, color: '#25A879' },
+        { name: 'Active · Unpaid', value: unpaidAssignedCount, color: '#6757E8' },
         { name: 'Trial', value: trialCount, color: '#4988E8' },
         { name: 'Expiring', value: expiringCount, color: '#DC9D37' },
         { name: 'Frozen', value: frozenCount, color: '#E84D4D' },
       ].filter((item) => item.value > 0),
-    [paidCount, trialCount, expiringCount, frozenCount],
+    [verifiedPaidCount, unpaidAssignedCount, trialCount, expiringCount, frozenCount],
   );
 
   const revenueByCurrency = useMemo(() => {

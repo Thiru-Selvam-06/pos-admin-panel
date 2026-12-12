@@ -685,7 +685,9 @@ export function Subscriptions(): React.JSX.Element {
                     }}
                   >
                     <strong>{p.name}</strong>
-                    <span className="muted">({p.planId} · {p.billingCycleDays}d · v{p.currentVersion})</span>
+                    <span className="muted">
+                      ({p.planId} · {p.durationMinutes ? `${p.durationMinutes}m` : `${p.billingCycleDays}d`} · v{p.currentVersion})
+                    </span>
                     <Badge value="ACTIVE" label={`${matchingSubs.length} biz`} />
                     {p.visibility === 'EXCLUSIVE' ? <Badge value="EXCLUSIVE" /> : null}
                   </button>

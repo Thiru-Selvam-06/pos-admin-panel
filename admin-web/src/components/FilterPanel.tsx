@@ -50,28 +50,38 @@ export function FilterPanel({
     const startValue = isDateRange ? (value?.start || '') : (value || '');
     const endValue = isDateRange ? (value?.end || '') : '';
 
+    const fieldId = `filter-field-${filter.key}`;
+
     switch (filter.type) {
-      case 'select':
+      case 'select': {
+        const hasDefaultAll = filter.options?.some(
+          (opt) => opt.value === '' || opt.value === 'ALL',
+        );
         return (
           <div className="filter-item" key={filter.key}>
-            <label>{filter.label}</label>
+            <label htmlFor={fieldId}>{filter.label}</label>
             <select
+              id={fieldId}
+              name={filter.key}
               value={startValue}
               onChange={(e: ChangeEvent<HTMLSelectElement>) => handleChange(filter.key, e.target.value)}
             >
-              <option value="">All</option>
+              {!hasDefaultAll ? <option value="">All</option> : null}
               {filter.options?.map(opt => (
                 <option key={opt.value} value={opt.value}>{opt.label}</option>
               ))}
             </select>
           </div>
         );
+      }
 
       case 'date':
         return (
           <div className="filter-item" key={filter.key}>
-            <label>{filter.label}</label>
+            <label htmlFor={fieldId}>{filter.label}</label>
             <input
+              id={fieldId}
+              name={filter.key}
               type="date"
               value={startValue}
               onChange={(e: ChangeEvent<HTMLInputElement>) => handleChange(filter.key, e.target.value)}
@@ -82,9 +92,12 @@ export function FilterPanel({
       case 'daterange':
         return (
           <div className="filter-item filter-item-daterange" key={filter.key}>
-            <label>{filter.label}</label>
+            <label htmlFor={`${fieldId}-start`}>{filter.label}</label>
             <div className="date-range-inputs">
               <input
+                id={`${fieldId}-start`}
+                name={`${filter.key}Start`}
+                aria-label={`${filter.label} start`}
                 type="date"
                 placeholder="From"
                 value={startValue}
@@ -92,6 +105,9 @@ export function FilterPanel({
               />
               <span>to</span>
               <input
+                id={`${fieldId}-end`}
+                name={`${filter.key}End`}
+                aria-label={`${filter.label} end`}
                 type="date"
                 placeholder="To"
                 value={endValue}
@@ -104,9 +120,12 @@ export function FilterPanel({
       case 'number':
         return (
           <div className="filter-item filter-item-number" key={filter.key}>
-            <label>{filter.label}</label>
+            <label htmlFor={`${fieldId}-min`}>{filter.label}</label>
             <div className="number-range-inputs">
               <input
+                id={`${fieldId}-min`}
+                name={`${filter.key}Min`}
+                aria-label={`${filter.label} minimum`}
                 type="number"
                 placeholder="Min"
                 min={filter.min}
@@ -116,6 +135,9 @@ export function FilterPanel({
               />
               <span>to</span>
               <input
+                id={`${fieldId}-max`}
+                name={`${filter.key}Max`}
+                aria-label={`${filter.label} maximum`}
                 type="number"
                 placeholder="Max"
                 min={filter.min}
@@ -130,8 +152,10 @@ export function FilterPanel({
       default: // text
         return (
           <div className="filter-item" key={filter.key}>
-            <label>{filter.label}</label>
+            <label htmlFor={fieldId}>{filter.label}</label>
             <input
+              id={fieldId}
+              name={filter.key}
               type="text"
               placeholder={filter.placeholder || 'Search...'}
               value={startValue}

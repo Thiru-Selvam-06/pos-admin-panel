@@ -30,7 +30,7 @@ function phoneMatchesDigits(storedPhone: string | undefined, queryDigits: string
  */
 router.get('/search/phone', requireCapability('sub.read'), async (req: AuthenticatedRequest, res) => {
   try {
-    const rawQuery = String(req.query.phoneE164 || req.query.query || req.query.phone || '').trim();
+    const rawQuery = String(req.query.phoneE164 || req.query.query || req.query.phone || req.query.q || '').trim();
 
     if (!rawQuery) {
       res.status(400).json({ success: false, error: 'Phone number or digits query parameter is required' });

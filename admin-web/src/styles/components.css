@@ -750,21 +750,30 @@
   min-width: 0;
 }
 
+.compact-activity-table {
+  table-layout: fixed;
+  width: 100%;
+}
+
 .compact-activity-table th,
 .compact-activity-table td {
-  padding: var(--space-3);
+  padding: var(--space-2) var(--space-3);
   vertical-align: top;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .compact-activity-table .activity-admin-cell,
 .compact-activity-table .activity-resource-cell {
-  max-width: 190px;
+  max-width: 180px;
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 
 .compact-activity-table .activity-time-cell {
-  white-space: nowrap;
+  width: 108px;
+  white-space: normal;
+  font-size: var(--font-size-xs);
 }
 
 .activity-toolbar {

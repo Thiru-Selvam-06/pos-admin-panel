@@ -204,9 +204,13 @@ export function Activity({
     <section className="page active">
       <div className="page-heading">
         <div>
-          <div className="eyebrow">ADMINISTRATION</div>
-          <h1>Activity</h1>
-          <p>Review actions performed by administrators in table or timeline view.</p>
+          <div className="eyebrow">{viewMode === 'errors' ? 'DIAGNOSTICS & TELEMETRY' : 'ADMINISTRATION'}</div>
+          <h1>{viewMode === 'errors' ? 'Error Logs' : 'Activity'}</h1>
+          <p>
+            {viewMode === 'errors'
+              ? 'Inspect POS application, crash, and sync error telemetry reported by merchant devices.'
+              : 'Review actions performed by administrators in table or timeline view.'}
+          </p>
         </div>
         <div className="heading-actions">
           <div className="view-toggle" role="group" aria-label="View mode">
@@ -239,22 +243,24 @@ export function Activity({
       </div>
 
       <article className="panel list-panel activity-panel">
-        <div className="activity-toolbar">
-          <FilterPanel
-            filters={filterConfig}
-            values={filterValues}
-            onChange={(key, val) => {
-              setPageIndex(0);
-              setCursorStack([undefined]);
-              setFilter(key, val);
-            }}
-            onClear={() => {
-              setPageIndex(0);
-              setCursorStack([undefined]);
-              clearFilters();
-            }}
-          />
-        </div>
+        {viewMode !== 'errors' ? (
+          <div className="activity-toolbar">
+            <FilterPanel
+              filters={filterConfig}
+              values={filterValues}
+              onChange={(key, val) => {
+                setPageIndex(0);
+                setCursorStack([undefined]);
+                setFilter(key, val);
+              }}
+              onClear={() => {
+                setPageIndex(0);
+                setCursorStack([undefined]);
+                clearFilters();
+              }}
+            />
+          </div>
+        ) : null}
 
         {viewMode === 'errors' ? (
           <div>
@@ -289,13 +295,13 @@ export function Activity({
               </div>
             </div>
             <div className="pos-support-actions">
-              <label>Severity <select value={errorSeverity} onChange={event => {
+              <label htmlFor="error-severity-filter">Severity <select id="error-severity-filter" name="errorSeverity" value={errorSeverity} onChange={event => {
                 setErrorSeverity(event.target.value); setErrorPages([]);
               }}>
                 <option value="">All</option><option value="FATAL">Fatal</option>
                 <option value="ERROR">Error</option><option value="WARN">Warning</option>
               </select></label>
-              <label>Status <select value={errorStatus} onChange={event => {
+              <label htmlFor="error-status-filter">Status <select id="error-status-filter" name="errorStatus" value={errorStatus} onChange={event => {
                 setErrorStatus(event.target.value); setErrorPages([]);
               }}>
                 <option value="">All</option><option value="false">Open</option><option value="true">Resolved</option>
@@ -470,28 +476,32 @@ export function Activity({
           </div>
         )}
 
-        <EnhancedPagination
-          currentPage={currentPage}
-          totalPages={totalPages}
-          totalItems={pageIndex * PAGE_SIZE + filteredItems.length}
-          itemsPerPage={PAGE_SIZE}
-          showPageInput={false}
-          onPageChange={(nextPage) => {
-            const nextIdx = nextPage - 1;
-            if (nextIdx < pageIndex && nextIdx >= 0) {
-              setPageIndex(nextIdx);
-            } else if (nextIdx > pageIndex && hasMore && activity.data?.cursor) {
-              const nextStack = cursorStack.slice(0, pageIndex + 1);
-              nextStack.push(activity.data.cursor);
-              setCursorStack(nextStack);
-              setPageIndex(nextIdx);
-            }
-          }}
-        />
+        {viewMode !== 'errors' ? (
+          <EnhancedPagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            totalItems={pageIndex * PAGE_SIZE + filteredItems.length}
+            itemsPerPage={PAGE_SIZE}
+            showPageInput={false}
+            onPageChange={(nextPage) => {
+              const nextIdx = nextPage - 1;
+              if (nextIdx < pageIndex && nextIdx >= 0) {
+                setPageIndex(nextIdx);
+              } else if (nextIdx > pageIndex && hasMore && activity.data?.cursor) {
+                const nextStack = cursorStack.slice(0, pageIndex + 1);
+                nextStack.push(activity.data.cursor);
+                setCursorStack(nextStack);
+                setPageIndex(nextIdx);
+              }
+            }}
+          />
+        ) : null}
       </article>
 
       <Notice>
-        Administrative actions are logged automatically by trusted backend functions; Super Admins can delete individual activity entries or manage reported Business Errors above.
+        {viewMode === 'errors'
+          ? 'Business error and crash telemetry is reported by POS devices via POST /client/errors. Resolve or delete entries above.'
+          : 'Administrative actions are logged automatically by trusted backend functions; Super Admins can delete individual activity entries above.'}
       </Notice>
 
       {selectedLog ? (

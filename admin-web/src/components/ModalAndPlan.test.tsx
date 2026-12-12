@@ -234,7 +234,7 @@ describe('Admin action buttons and visible modals', () => {
     expect(dialog).toBeInTheDocument();
     expect(dialog.parentElement).toHaveAttribute('aria-hidden', 'false');
 
-    fireEvent.change(screen.getByLabelText(/Role/i), { target: { value: 'SUPER_ADMIN' } });
+    fireEvent.change(within(dialog).getByLabelText(/Role/i), { target: { value: 'SUPER_ADMIN' } });
     expect(screen.getByLabelText('Delete Audit Records')).toBeChecked();
     expect(screen.getByLabelText('Make, Edit & Delete Plans')).toBeChecked();
     expect(screen.getByLabelText('Assign & Change Plans')).toBeChecked();
@@ -1139,5 +1139,16 @@ describe('Admin action buttons and visible modals', () => {
     await waitFor(() => {
       expect(api.terminateBusiness).toHaveBeenCalledWith('biz_trash_1', { force: true });
     });
+  });
+
+  it('shows Error Logs heading without Activity pagination in errors view and renders Showing 0 of 0 on empty lists', async () => {
+    const { Activity } = await import('../pages/Activity');
+    renderWithProviders(<Activity initialView="errors" />);
+    expect(screen.getByRole('heading', { name: 'Error Logs' })).toBeInTheDocument();
+    expect(screen.queryByText(/Showing \d+–\d+ of \d+/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Administrative actions are logged/i)).not.toBeInTheDocument();
+
+    renderWithProviders(<Businesses />);
+    expect(await screen.findByText((_, node) => node?.textContent === 'Showing 0 of 0')).toBeInTheDocument();
   });
 });

@@ -1205,8 +1205,15 @@ export function BusinessDetails(): React.JSX.Element {
                 </div>
                 <div className="pos-pillar-card">
                   <div className="pos-pillar-head">
-                    <span className="pos-pillar-title">Error Telemetry</span>
-                    <Badge value={diagnostics.data.pillars.operations.status} />
+                    <span className="pos-pillar-title">Errors &amp; Connection Paths</span>
+                    <Badge
+                      value={
+                        diagnostics.data.pillars.operations.unresolvedErrorCount > 0 ||
+                        diagnostics.data.brokenConnections.length > 0
+                          ? diagnostics.data.pillars.operations.status
+                          : 'HEALTHY'
+                      }
+                    />
                   </div>
                   <small className="muted">
                     {diagnostics.data.pillars.operations.unresolvedErrorCount} open error(s) · {diagnostics.data.brokenConnections.length} broken path(s)
