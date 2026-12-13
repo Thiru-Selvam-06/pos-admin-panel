@@ -1,6 +1,6 @@
 # MarkOS Android App & POS Backend — Updated Integration Handoff & Checklist
 
-**Admin Panel Repo Revision:** `Thiru-Selvam-06/pos-admin-panel@master` (`7ae0f59` — deployed live)  
+**Admin Panel Repo Revision:** `Thiru-Selvam-06/pos-admin-panel@master` (`18ca753` — deployed live)  
 **Android Reference Revision:** `Thiru-Selvam-06/MarkOS@main` (`d4fc766`)  
 **Firebase Project:** `pos-development-7fa10`  
 **Admin Console:** `https://pos-development-7fa10.web.app`  
@@ -20,9 +20,11 @@ https://asia-south1-pos-development-7fa10.cloudfunctions.net/api, commit `7ae0f5
 Please pull the latest Admin contract details in `ANDROID_HANDOFF_CHECKLIST.md` and
 `ANDROID_ADMIN_CONNECTOR.md`, restore `MarkOsExcelExporter.kt` in `Thiru-Selvam-06/MarkOS`,
 redeploy the deleted POS OTP/checkout functions in the POS backend repo under codebase `default`,
-complete the remaining Android wiring checkboxes below (`GET /client/me`, notifications/rollouts,
-`/client/errors`, `/client/support`, invite/restore parity, and physical-device QA), and report
-each file path + verification output.
+enable FCM + `POST_NOTIFICATIONS` + proper push/auto-dismiss notification behavior (and fix the
+top bar staying pinned too long and `Limited Workspace Access` blocking operational tabs on paid
+owner workspaces), complete the remaining Android wiring checkboxes below (`GET /client/me`,
+notifications/rollouts, `/client/errors`, `/client/support`, invite/restore parity, and
+physical-device QA), and report each file path + verification output.
 ```
 
 ---
@@ -93,10 +95,21 @@ We formally acknowledge **both** documents from the Android integration review (
   - `OPTIONAL` -> Dismissible update banner comparing `BuildConfig.VERSION_NAME` vs `latestAppVersion`.
   - `SILENT_CONFIG` -> Apply `appPolicy.remoteFlags` silently (feature toggles, banners, pre-bundled `<activity-alias>` launcher icon variants) with no dialog.
 
-### 6. Broadcast Notifications (`AdminPanelConnector.kt`)
-- [ ] **Backend `/client/notifications/register`, `/client/notifications`, `/client/notifications/:id/dismiss`, and `sendPublishedPosBroadcast` / `sendScheduledPosBroadcasts` live** *(Done).*
-- [ ] Register FCM token after workspace open and `onNewToken` via `POST /client/notifications/register`.
-- [ ] On launch, `onResume`, 15s foreground refresh, or `markos_broadcast` / `markos_sync` wakeup (matching current `uid`), call `GET /client/notifications?businessId=...&deviceId=...`, deduplicate notices, render priority + image cards (`showAsPopup`, `displaySeconds`, `expiresAt`), and dismiss via `POST /client/notifications/{id}/dismiss` (with offline retry queue).
+### 6. Broadcast Notifications & Push Delivery (`AdminPanelConnector.kt`, `MarkOsCloudFoundation.kt`, `PosMainContainer.kt`)
+
+> **Live ADB Diagnostic Findings (Dec 13, 2026 — Physical Device `10BE3C1T530006H` / `I2304` / Android 16 / `com.aistudio.posterminal.fomkcu` `versionCode=5`):**
+> - **FCM auto-init is disabled on device:** `shared_prefs/com.google.firebase.messaging.xml` has `<boolean name="auto_init" value="false" />`, `com.google.android.gms.appid.xml` is empty, `AndroidManifest.xml` only declares the default SDK `FirebaseMessagingService` (no custom MarkOS subclass), and `POST /client/notifications/register` was never called (`endpointActivity.push` missing on Business `"X"` `biz_15c2ad50a7f0489e`).
+> - **`POST_NOTIFICATIONS` runtime permission is `granted=false`** on Android 16 (`targetSdk=36`), causing Android OS to block system tray / heads-up push notifications.
+> - **Top-bar notification stays pinned too long & doesn't behave like a push notification:** Instead of posting a proper system push / heads-up notification or auto-dismissing cleanly after `displaySeconds`, the in-app top bar stays on screen for too long after appearing.
+> - **Paid workspace (`biz_15c2ad50a7f0489e`, Quarterly Plan, `PAID`) stuck on `"Limited Workspace Access"`:** On the phone, Business `"X"` showed `"No operational sections (Home, Billing, Catalogue, or Reports) are enabled for your account yet"` (`Account` tab only) even after `POST /client/ack` confirmed `QUARTERLY` (`pos.billing`, `pos.offline`, `pos.reports`), and stopped calling `GET /client/notifications` after `19:58 IST` even on foreground resume.
+> *(Note: Admin Panel side also removed the 15s cross-instance broadcast cache in `18ca753`, added `updateRequired`/`policyVersion`/`forceReauthAtMs` in `GET /client/entitlements`, accepted metadata-only `/client/notifications/register`, added `/client/errors/screenshot*` + `module`/`diagnosticsJson`, and fixed Connected Devices ISO timestamps.)*
+
+- [ ] **Backend `/client/notifications/register`, `/client/notifications`, `/client/notifications/:id/dismiss`, `sendPublishedPosBroadcast`, and `sendScheduledPosBroadcasts` live with zero cross-instance cache delay** *(Done — commit `18ca753`).*
+- [ ] **Enable FCM & Custom `FirebaseMessagingService`:** Remove `isAutoInitEnabled = false` in `MarkOsCloudFoundation.kt:532` (enable FCM `auto_init = true`), register a custom `MarkOsFirebaseMessagingService` in `AndroidManifest.xml`, and send the real FCM token via `POST /client/notifications/register` on workspace open and `onNewToken`.
+- [ ] **Request Runtime `POST_NOTIFICATIONS` Permission & Use Real Android Push Channels:** Prompt for `android.permission.POST_NOTIFICATIONS` on Android 13+ (API 33+) and create high-importance notification channels (`IMPORTANCE_HIGH` with `setAutoCancel(true)`) so admin alerts arrive as real Android push / heads-up notifications rather than staying only as a static bar inside the app.
+- [ ] **Fix Top-Bar Banner Staying Stuck / Persistent Too Long:** Ensure the foreground in-app notification banner/card strictly honors `displaySeconds` (auto-dismiss timer starts immediately when shown / image finishes loading, defaults cleanly e.g. `10s`, never stays pinned indefinitely in the top bar), immediately dismisses on tap/close, and calls `POST /client/notifications/{id}/dismiss` (with offline retry queue) so dismissed notices do not keep reappearing in the top bar.
+- [ ] **Render Centered `URGENT` / Image Popup Dialog in `PosMainContainer`:** Display centered countdown overlays (`displaySeconds`, `expiresAt`, `imageUrl`) for `URGENT` / `showAsPopup = true` / image notices while keeping standard text notices concise and auto-dismissing.
+- [ ] **Keep Notification Polling Active & Unlock Paid Operational Sections (`biz_15c2ad50a7f0489e`):** Verify why `versionCode=5` fell back to `"Limited Workspace Access"` on `Quarterly Plan` (`PAID`, `OWNER`) and ensure `GET /client/notifications?businessId=...&deviceId=...` continues firing on launch, `onResume`, every 15s in foreground, and on `markos_broadcast` / `markos_sync` FCM wakeups.
 
 ### 7. Actionable Crash/Error Telemetry & Device Support (`POST /client/errors`, `GET/POST /client/support`)
 - [ ] **Backend `/client/errors` (rejects `REVOKED` devices without allocating slots) and `/client/support` (`CHECK_CONNECTION`, `REFRESH_ACCESS`, `REGISTER_PUSH`) live** *(Done — commit `7ae0f59`).*
