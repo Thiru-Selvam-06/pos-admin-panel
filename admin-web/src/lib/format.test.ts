@@ -27,6 +27,13 @@ describe('formatPercent', () => {
 describe('formatDate', () => {
   it('renders an absent timestamp as an em dash', () => {
     expect(formatDate(0, 'Asia/Kolkata')).toBe('—');
+    expect(formatDate('', 'Asia/Kolkata')).toBe('—');
+  });
+
+  it('formats ISO timestamp strings and epoch millisecond numbers cleanly', () => {
+    const iso = '2026-12-13T14:25:47.142Z';
+    expect(formatDate(iso, 'Asia/Kolkata')).not.toBe('—');
+    expect(formatDate(Date.parse(iso), 'Asia/Kolkata')).toBe(formatDate(iso, 'Asia/Kolkata'));
   });
 });
 

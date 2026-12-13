@@ -75,21 +75,13 @@ async function deleteStorageObjectIfPresent(doc: Partial<BroadcastNotificationDo
   }
 }
 
-let broadcastCache: { items: BroadcastNotificationDoc[]; expiresAtMs: number } | null = null;
-
-async function getCachedRecentBroadcasts(): Promise<BroadcastNotificationDoc[]> {
-  const now = Date.now();
-  if (broadcastCache && now < broadcastCache.expiresAtMs) {
-    return broadcastCache.items;
-  }
+async function getRecentBroadcasts(): Promise<BroadcastNotificationDoc[]> {
   const snap = await db
     .collection(BROADCASTS)
     .orderBy('createdAt', 'desc')
     .limit(50)
     .get();
-  const items = snap.docs.map((doc) => doc.data() as BroadcastNotificationDoc);
-  broadcastCache = { items, expiresAtMs: now + 15_000 };
-  return items;
+  return snap.docs.map((doc) => doc.data() as BroadcastNotificationDoc);
 }
 
 export async function listBroadcasts(limit = 50): Promise<BroadcastNotificationDoc[]> {
@@ -256,7 +248,6 @@ export async function createBroadcast(
   batch.set(ref, doc);
   batch.set(db.collection(PUSH_JOBS).doc(ref.id), { dueAt: scheduledFor, targeted: Boolean(targetBusinessId) });
   await batch.commit();
-  broadcastCache = null;
 
   await writeAuditLog({
     adminUid,
@@ -296,7 +287,6 @@ export async function cancelBroadcast(
     snap.ref.delete(),
     db.collection(PUSH_JOBS).doc(id).delete(),
   ]);
-  broadcastCache = null;
 
   await writeAuditLog({
     adminUid,
@@ -319,7 +309,7 @@ export async function listActiveBroadcastsForUser(params: {
 }): Promise<BroadcastNotificationDoc[]> {
   const nowMs = Date.now();
   const [recentBroadcasts, dismissedSnap, businessBroadcasts] = await Promise.all([
-    getCachedRecentBroadcasts(),
+    getRecentBroadcasts(),
     db.collection('users').doc(params.uid).collection('dismissedNotifications').get(),
     params.businessId ? db.collection(TARGETED_BROADCASTS).where('targetBusinessId', '==', params.businessId)
       .orderBy('createdAt', 'desc').limit(50).get() : null,

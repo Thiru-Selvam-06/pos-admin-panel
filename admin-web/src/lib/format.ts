@@ -13,7 +13,16 @@ export function formatPercent(value: number | null): string {
 }
 
 export function formatDate(epochMs: unknown, timeZone: string): string {
-  const ms = typeof epochMs === 'number' ? epochMs : Number(epochMs ?? 0);
+  let ms: number;
+  if (typeof epochMs === 'number') {
+    ms = epochMs;
+  } else if (typeof epochMs === 'string') {
+    const trimmed = epochMs.trim();
+    if (!trimmed) return '—';
+    ms = /^\d+$/.test(trimmed) ? Number(trimmed) : Date.parse(trimmed);
+  } else {
+    ms = Number(epochMs ?? 0);
+  }
   if (!Number.isFinite(ms) || ms <= 0) return '—';
   return new Intl.DateTimeFormat('en-IN', {
     timeZone,
