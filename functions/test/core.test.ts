@@ -16,6 +16,8 @@ import { canPurgeBusiness } from '../src/lib/business-service';
 import { matchesBroadcastTarget } from '../src/lib/broadcast-target';
 import { deviceMetadata, parseDiagnostic } from '../src/lib/device-support';
 import { resolveEffectivePolicyFromRules } from '../src/lib/app-rollout-service';
+import { isAppBelowMinimum } from '../src/lib/client-app-policy';
+import { isEligibleSaleForTotals } from '../src/lib/report-service';
 import type { AppRolloutRuleDoc } from '../src/types';
 
 describe('Functions Core Security & Logic', () => {
@@ -530,6 +532,42 @@ describe('Functions Core Security & Logic', () => {
       maintenanceMessage: '',
     };
 
+    it('requires a reported build when a numeric minimum is set and otherwise checks the version name', () => {
+      const policy = { ...base, minVersionCode: 10002 };
+      expect(isAppBelowMinimum(policy, '1.0.0', 10001)).to.equal(true);
+      expect(isAppBelowMinimum(policy, '1.0.0', 10002)).to.equal(false);
+      expect(isAppBelowMinimum(policy, '1.0.0')).to.equal(true);
+      expect(isAppBelowMinimum(policy, '0.9.9', 10002)).to.equal(true);
+      expect(isAppBelowMinimum(base, '1.0.0')).to.equal(false);
+    });
+
+    it('raises the build minimum for forced rollouts and keeps the baseline minimum for optional rollouts', () => {
+      const downloadUrl = 'https://updates.example.com/markos/1.5.0';
+      const policy = { ...base, minVersionCode: 10002 };
+      const forceRule: AppRolloutRuleDoc = {
+        id: 'roll_build',
+        releaseId: 'rel_150',
+        versionName: '1.5.0',
+        versionCode: 10500,
+        downloadUrl,
+        mode: 'FORCE',
+        targetAudience: 'ALL',
+        active: true,
+        triggeredAt: '2026-12-11T10:00:00.000Z',
+        triggeredBy: 'admin@markos.test',
+      };
+      const client = { businessId: 'biz_1', subscriptionStatus: 'PAID' as const };
+      const forced = resolveEffectivePolicyFromRules(policy, [forceRule], client);
+      expect(forced).to.include({ minVersionCode: 10500, downloadUrl, updateUrl: downloadUrl });
+
+      const optional = resolveEffectivePolicyFromRules(policy, [{ ...forceRule, mode: 'OPTIONAL' }], client);
+      expect(optional).to.include({ minVersionCode: 10002, downloadUrl, updateUrl: downloadUrl });
+
+      const updateUrl = 'https://updates.example.com/markos/required';
+      const stricter = resolveEffectivePolicyFromRules({ ...policy, minVersionCode: 10600, updateUrl }, [forceRule], client);
+      expect(stricter).to.include({ minVersionCode: 10600, downloadUrl: updateUrl, updateUrl });
+    });
+
     it('applies FORCE rollout only to targeted TRIAL cohort while leaving PAID untouched', () => {
       const trialForceRule = {
         id: 'roll_trial',
@@ -595,6 +633,19 @@ describe('Functions Core Security & Logic', () => {
       expect(res.updateMode).to.equal('SILENT_CONFIG');
       expect(res.latestAppVersion).to.equal('1.4.1');
       expect(res.remoteFlags).to.deep.equal({ newTheme: true, iconVariant: 'vip_gold' });
+    });
+  });
+
+  describe('admin business report sale eligibility', () => {
+    it('excludes VOIDED, CANCELLED, DELETED, REFUNDED, and DRAFT bills from totals while keeping COMPLETED and ADJUSTED', () => {
+      expect(isEligibleSaleForTotals({ deletedFlag: false }, { status: 'COMPLETED' })).to.equal(true);
+      expect(isEligibleSaleForTotals({ deletedFlag: false }, { status: 'ADJUSTED' })).to.equal(true);
+      expect(isEligibleSaleForTotals({ deletedFlag: false }, { status: 'VOIDED' })).to.equal(false);
+      expect(isEligibleSaleForTotals({ deletedFlag: false }, { status: 'CANCELLED' })).to.equal(false);
+      expect(isEligibleSaleForTotals({ deletedFlag: false }, { status: 'DELETED' })).to.equal(false);
+      expect(isEligibleSaleForTotals({ deletedFlag: false }, { status: 'REFUNDED' })).to.equal(false);
+      expect(isEligibleSaleForTotals({ deletedFlag: false }, { status: 'DRAFT' })).to.equal(false);
+      expect(isEligibleSaleForTotals({ deletedFlag: true }, { status: 'COMPLETED' })).to.equal(false);
     });
   });
 });

@@ -785,6 +785,12 @@ describe('Admin action buttons and visible modals', () => {
           severity: 'FATAL',
           code: 'SYNC_FAILED',
           screen: 'BillingScreen',
+          module: 'BILLING',
+          databaseSchemaVersion: 28,
+          screenshotAttached: true,
+          screenshotFilename: 'crash.png',
+          screenshotUrl: 'https://firebasestorage.googleapis.com/v0/b/test/o/crash.png?alt=media&token=1',
+          diagnosticsJson: '{"databaseSchemaVersion":28,"appVersion":"1.4.2"}',
           message: 'Invoice upload rejected due to timeout',
           deviceId: 'pixel-7',
           appVersion: '1.4.2',
@@ -804,6 +810,9 @@ describe('Admin action buttons and visible modals', () => {
     );
     expect(await screen.findByText('Business Error & Crash Logs')).toBeInTheDocument();
     expect(await screen.findByText('Invoice upload rejected due to timeout')).toBeInTheDocument();
+    expect(screen.getByText(/Module\/Screen: BILLING · Room v28/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /View uploaded screenshot/i })).toBeInTheDocument();
+    expect(screen.getByText('Diagnostics JSON')).toBeInTheDocument();
   });
 
   it('shows per-row Delete buttons on AuditLogs & Activity rows and Error Logs nav item', async () => {

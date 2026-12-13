@@ -14,7 +14,12 @@ import {
   dismissBroadcastForUser,
   listActiveBroadcastsForUser,
 } from '../lib/broadcast-service';
-import { InvalidBusinessErrorReport, reportBusinessError } from '../lib/error-log-service';
+import {
+  InvalidBusinessErrorReport,
+  createErrorScreenshotUploadUrl,
+  reportBusinessError,
+  uploadErrorScreenshotDirect,
+} from '../lib/error-log-service';
 import { registerPushDevice } from '../lib/broadcast-push-service';
 import { activeAccessOverrides } from '../lib/access-overrides';
 import { clientDeviceSupport, deviceMetadata, supportId } from '../lib/device-support';
@@ -275,9 +280,19 @@ router.post('/invitations/:id/accept', async (req: PosUserRequest, res) => {
       };
       tx.update(invite, { status: 'ACCEPTED', acceptedByUid: uid, updatedAt: timestamp });
       tx.update(biz, { memberAdmissionAt: timestamp });
-      tx.set(member, { ...record, outletScope: data.outletScope, assignedOutletIds: data.assignedOutletIds || [],
-        invitedByUserId: data.invitedByUserId, invitationId: invite.id, permissions: data.permissions || [],
-        permissionsCustomized: data.permissionsCustomized === true }, { merge: true });
+      tx.set(member, {
+        ...record,
+        name: user.displayName || data.invitedName || user.email || user.phoneNumber || uid,
+        displayName: user.displayName || data.invitedName || user.email || user.phoneNumber || uid,
+        ...(user.email && { email: user.email }),
+        ...(user.phoneNumber && { phone: user.phoneNumber }),
+        outletScope: data.outletScope, assignedOutletIds: data.assignedOutletIds || [],
+        invitedByUserId: data.invitedByUserId,
+        createdByUserId: existing.get('createdByUserId') || data.invitedByUserId || data.ownerUserId,
+        updatedByUserId: uid,
+        invitationId: invite.id, permissions: data.permissions || [],
+        permissionsCustomized: data.permissionsCustomized === true
+      }, { merge: true });
       tx.set(db.collection('users').doc(uid).collection('businessMemberships').doc(biz.id), {
         ...record, businessDisplayName: data.businessDisplayName || biz.id,
       }, { merge: true });
@@ -322,8 +337,12 @@ router.post('/businesses/:businessId/members/:uid/restore', async (req: PosUserR
       if (existing.get('status') !== 'ACTIVE') await checkMemberCapacity(tx, business);
       const updatedAt = FieldValue.serverTimestamp();
       tx.update(business, { memberAdmissionAt: updatedAt });
+      const existingCreator = existing.get('createdByUserId') || existing.get('invitedByUserId') || actorUid;
+      const memberName = existing.get('displayName') || existing.get('name');
       tx.update(member, {
-        role, status: 'ACTIVE', updatedAt, assignedOutletIds: [...new Set(assignedOutletIds)],
+        role, status: 'ACTIVE', updatedAt, updatedByUserId: actorUid, createdByUserId: existingCreator,
+        ...(memberName && { name: memberName, displayName: memberName }),
+        assignedOutletIds: [...new Set(assignedOutletIds)],
         outletScope: assignedOutletIds.length ? 'ASSIGNED_OUTLETS' : 'ALL_OUTLETS',
         ...(permissions !== undefined && { permissions, permissionsCustomized: permissionsCustomized !== false }),
       });
@@ -539,6 +558,8 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
     let blockReason: string | null = null;
 
     const staleReauth = hasStaleForceReauth(biz, req.userAuthTime);
+    const parsedReauthMs = typeof biz.forceReauthAt === 'string' ? Date.parse(biz.forceReauthAt) : NaN;
+    const forceReauthAtMs = Number.isFinite(parsedReauthMs) ? parsedReauthMs : null;
 
     if (deviceRevoked) {
       accessMode = 'BLOCKED';
@@ -591,6 +612,8 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
           ownerUserId: access.ownerUserId,
           status: businessStatus,
           planTier: biz.planTier || 'FREE',
+          forceReauthAt: biz.forceReauthAt || null,
+          forceReauthAtMs,
           updatedAt: toIsoString(biz.updatedAt ?? biz.createdAt, biz.updatedAtMs ?? biz.createdAtMs),
         },
         membership: {
@@ -638,8 +661,13 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
           updateRequired,
           deviceRevoked,
           forceReauthAt: biz.forceReauthAt || null,
+          forceReauthAtMs,
         },
-        appPolicy,
+        appPolicy: {
+          ...appPolicy,
+          updateRequired,
+        },
+        policyVersion: signedTicket.policyVersion,
         ticket: accessMode === 'BLOCKED' ? null : signedTicket,
         serverTime: new Date().toISOString(),
       },
@@ -826,10 +854,16 @@ router.post('/ack', async (req: PosUserRequest, res) => {
  * Fetch active admin broadcast popup notifications (immediate or scheduled & due)
  */
 router.post('/notifications/register', async (req: PosUserRequest, res) => {
-  const { businessId, deviceId, token } = req.body || {};
+  const { businessId, deviceId, token, fcmToken } = req.body || {};
+  const rawPushToken =
+    typeof token === 'string' && token.trim()
+      ? token.trim()
+      : typeof fcmToken === 'string' && fcmToken.trim()
+        ? fcmToken.trim()
+        : '';
   if (typeof businessId !== 'string' || !/^[\w-]{1,128}$/.test(businessId) ||
       typeof deviceId !== 'string' || !/^[\w-]{1,140}$/.test(deviceId) ||
-      typeof token !== 'string' || !/^[\w:-]{40,2500}$/.test(token)) {
+      (rawPushToken && !/^[\w:-]{40,2500}$/.test(rawPushToken))) {
     res.status(400).json({ success: false, error: 'Valid business, device and push registration are required' });
     return;
   }
@@ -843,8 +877,10 @@ router.post('/notifications/register', async (req: PosUserRequest, res) => {
     }
     const denial = await admitDevice(businessId, uid, deviceId, 'push', deviceMetadata(req.body || {}));
     if (denial) { res.status(403).json({ success: false, code: denial.code, error: denial.message }); return; }
-    await registerPushDevice({ uid, businessId, deviceId, token });
-    res.json({ success: true, data: { registered: true } });
+    if (rawPushToken) {
+      await registerPushDevice({ uid, businessId, deviceId, token: rawPushToken });
+    }
+    res.json({ success: true, data: { registered: Boolean(rawPushToken), metadataUpdated: true } });
   } catch {
     res.status(500).json({ success: false, error: 'Push registration temporarily unavailable' });
   }
@@ -949,42 +985,99 @@ async function deviceSupportRequest(req: PosUserRequest, res: import('express').
 router.get('/support', deviceSupportRequest);
 router.post('/support', deviceSupportRequest);
 
+async function validateErrorClientContext(
+  req: PosUserRequest,
+  res: import('express').Response,
+): Promise<{ uid: string; businessId: string; bizName: string } | null> {
+  const uid = req.userUid!;
+  const businessId = String(req.body?.businessId || '').trim();
+  if (!businessId) {
+    res.status(400).json({ success: false, code: 'BUSINESS_ID_REQUIRED', error: 'businessId is required' });
+    return null;
+  }
+
+  const access = await verifyPosBusinessAccess(businessId, uid);
+  if (!access) {
+    res.status(404).json({ success: false, code: 'BUSINESS_NOT_FOUND', error: 'Business not found' });
+    return null;
+  }
+  if (!access.authorized) {
+    res.status(403).json({ success: false, code: 'MEMBER_REVOKED', error: 'Access revoked or not authorized for this business' });
+    return null;
+  }
+  if (hasStaleForceReauth(access.businessData, req.userAuthTime)) {
+    res.status(401).json({ success: false, code: 'FORCE_REAUTH_REQUIRED', error: 'Fresh sign-in required by administrator' });
+    return null;
+  }
+
+  const rawDevId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim() : '';
+  if (rawDevId && !rawDevId.includes('/') && rawDevId.length <= 140) {
+    const devSnap = await db.collection('businesses').doc(businessId).collection('devices').doc(rawDevId).get();
+    if (devSnap.exists && devSnap.get('status') === 'REVOKED') {
+      res.status(403).json({ success: false, code: 'DEVICE_REVOKED', error: 'This device has been revoked' });
+      return null;
+    }
+  }
+
+  const bizName = String(
+    access.businessData?.displayName || access.businessData?.name || access.businessData?.businessPhone || businessId,
+  );
+  return { uid, businessId, bizName };
+}
+
+router.post('/errors/screenshot-upload-url', async (req: PosUserRequest, res) => {
+  try {
+    const ctx = await validateErrorClientContext(req, res);
+    if (!ctx) return;
+    const data = await createErrorScreenshotUploadUrl({
+      businessId: ctx.businessId,
+      uid: ctx.uid,
+      contentType: req.body?.contentType,
+      filename: req.body?.filename,
+      sizeBytes: req.body?.sizeBytes,
+    });
+    res.json({ success: true, data });
+  } catch (error) {
+    if (error instanceof InvalidBusinessErrorReport) {
+      res.status(400).json({ success: false, error: error.message });
+      return;
+    }
+    console.error('Client /errors/screenshot-upload-url error:', error);
+    res.status(503).json({ success: false, error: 'Screenshot upload initialization temporarily unavailable' });
+  }
+});
+
+router.post('/errors/screenshot', async (req: PosUserRequest, res) => {
+  try {
+    const ctx = await validateErrorClientContext(req, res);
+    if (!ctx) return;
+    const data = await uploadErrorScreenshotDirect({
+      businessId: ctx.businessId,
+      uid: ctx.uid,
+      contentType: req.body?.contentType,
+      filename: req.body?.filename,
+      dataBase64: req.body?.dataBase64,
+    });
+    res.status(201).json({ success: true, data });
+  } catch (error) {
+    if (error instanceof InvalidBusinessErrorReport) {
+      res.status(400).json({ success: false, error: error.message });
+      return;
+    }
+    console.error('Client /errors/screenshot upload error:', error);
+    res.status(503).json({ success: false, error: 'Could not upload screenshot image' });
+  }
+});
+
 router.post('/errors', async (req: PosUserRequest, res) => {
   try {
-    const uid = req.userUid!;
-    const businessId = String(req.body?.businessId || '').trim();
-    if (!businessId) {
-      res.status(400).json({ success: false, code: 'BUSINESS_ID_REQUIRED', error: 'businessId is required' });
-      return;
-    }
-
-    const access = await verifyPosBusinessAccess(businessId, uid);
-    if (!access) {
-      res.status(404).json({ success: false, code: 'BUSINESS_NOT_FOUND', error: 'Business not found' });
-      return;
-    }
-    if (!access.authorized) {
-      res.status(403).json({ success: false, code: 'MEMBER_REVOKED', error: 'Access revoked or not authorized for this business' });
-      return;
-    }
-
-    const rawDevId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim() : '';
-    if (rawDevId && !rawDevId.includes('/') && rawDevId.length <= 140) {
-      const devSnap = await db.collection('businesses').doc(businessId).collection('devices').doc(rawDevId).get();
-      if (devSnap.exists && devSnap.get('status') === 'REVOKED') {
-        res.status(403).json({ success: false, code: 'DEVICE_REVOKED', error: 'This device has been revoked' });
-        return;
-      }
-    }
-
-    const bizName = String(
-      access.businessData?.displayName || access.businessData?.name || access.businessData?.businessPhone || businessId,
-    );
+    const ctx = await validateErrorClientContext(req, res);
+    if (!ctx) return;
 
     const created = await reportBusinessError({
-      businessId,
-      businessName: bizName,
-      uid,
+      businessId: ctx.businessId,
+      businessName: ctx.bizName,
+      uid: ctx.uid,
       userEmail: req.userEmail,
       deviceId: req.body?.deviceId,
       appVersion: req.body?.appVersion,
@@ -999,17 +1092,25 @@ router.post('/errors', async (req: PosUserRequest, res) => {
       clientEventId: req.body?.clientEventId,
       severity: req.body?.severity,
       code: req.body?.code,
-      screen: req.body?.screen,
+      screen: req.body?.screen ?? req.body?.module,
+      module: req.body?.module,
+      diagnosticsJson: req.body?.diagnosticsJson,
+      databaseSchemaVersion: req.body?.databaseSchemaVersion,
+      screenshotAttached: req.body?.screenshotAttached,
+      screenshotKey: req.body?.screenshotKey,
+      screenshotUrl: req.body?.screenshotUrl,
+      screenshotFilename: req.body?.screenshotFilename,
+      screenshotSizeBytes: req.body?.screenshotSizeBytes,
       message: String(req.body?.message || ''),
       stackTrace: req.body?.stackTrace,
       metadata: typeof req.body?.metadata === 'object' ? req.body.metadata : undefined,
     });
 
     if ('duplicate' in created) {
-      res.status(200).json({ success: true, data: created });
+      res.status(200).json({ success: true, data: { ...created, errorId: created.id } });
       return;
     }
-    res.status(201).json({ success: true, data: created.entry });
+    res.status(201).json({ success: true, data: { ...created.entry, errorId: created.entry.id } });
   } catch (error) {
     if (error instanceof InvalidBusinessErrorReport) {
       res.status(400).json({ success: false, error: error.message });

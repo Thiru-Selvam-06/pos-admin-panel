@@ -16,20 +16,65 @@ export function ErrorLogDetails({
 }) {
   const [saving, setSaving] = useState(false);
   const toast = useToast();
+  const device = [
+    error.manufacturer && !error.model?.toLowerCase().startsWith(error.manufacturer.toLowerCase()) ? error.manufacturer : null,
+    error.model,
+    error.androidVersion ? `Android ${error.androidVersion}` : null,
+    error.androidSdkInt ? `API ${error.androidSdkInt}` : null,
+    error.appVersionCode ? `Build ${error.appVersionCode}` : null,
+  ].filter(Boolean).join(' · ');
+  const screenOrModule = error.module || error.screen;
   return (
     <details className="pos-technical">
       <summary style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
         <FileText size={13} strokeWidth={2} />
         {error.occurrences && error.occurrences > 1 ? `${error.occurrences} occurrences · Details` : 'Error details'}
       </summary>
-      <p>Occurred {formatDate(error.occurredAt || error.createdAt, reportingTimeZone)}</p>
-      {error.firstSeenAt && <p>First received {formatDate(error.firstSeenAt, reportingTimeZone)}</p>}
-      {error.model && (
+      <p>Occurred {formatDate(error.occurredAtMs ?? Date.parse(error.occurredAt || error.createdAt), reportingTimeZone)}</p>
+      {error.firstSeenAt && <p>First received {formatDate(Date.parse(error.firstSeenAt), reportingTimeZone)}</p>}
+      {(screenOrModule || error.databaseSchemaVersion) && (
+        <p>
+          {screenOrModule ? `Module/Screen: ${screenOrModule}` : ''}
+          {screenOrModule && error.databaseSchemaVersion ? ' · ' : ''}
+          {error.databaseSchemaVersion ? `Room v${error.databaseSchemaVersion}` : ''}
+        </p>
+      )}
+      {(error.deviceId || error.clientEventId || error.userEmail || error.uid) && (
+        <p className="text-muted">
+          {[
+            error.deviceId ? `Device: ${error.deviceId}` : null,
+            error.userEmail || error.uid ? `User: ${error.userEmail || error.uid}` : null,
+            error.clientEventId ? `Event ID: ${error.clientEventId}` : null,
+          ].filter(Boolean).join(' · ')}
+        </p>
+      )}
+      {device && (
         <p style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
           <Smartphone size={13} strokeWidth={2} />
-          {error.model}
-          {error.androidVersion ? ` · Android ${error.androidVersion}` : ''}
+          {device}
         </p>
+      )}
+      {(error.screenshotUrl || error.screenshotAttached) && (
+        <p>
+          Screenshot:{' '}
+          {error.screenshotUrl ? (
+            <a href={error.screenshotUrl} target="_blank" rel="noopener noreferrer">
+              View uploaded screenshot{error.screenshotFilename ? ` (${error.screenshotFilename})` : ''}
+            </a>
+          ) : (
+            <span>
+              Attached locally on device
+              {error.screenshotFilename ? ` (${error.screenshotFilename})` : ''}
+              {error.screenshotSizeBytes ? ` · ${(error.screenshotSizeBytes / 1024).toFixed(0)} KB` : ''}
+            </span>
+          )}
+        </p>
+      )}
+      {error.diagnosticsJson && (
+        <details className="pos-technical">
+          <summary>Diagnostics JSON</summary>
+          <pre className="json-diff-block">{error.diagnosticsJson}</pre>
+        </details>
       )}
       {error.stackTrace && <pre className="json-diff-block">{error.stackTrace}</pre>}
       {error.resolutionNote && <p>{error.resolutionNote}</p>}

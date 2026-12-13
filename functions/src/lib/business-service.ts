@@ -17,6 +17,7 @@ import { createAdminNotification } from './notification-service';
 import { checkMemberCapacity } from './member-capacity';
 import { auth, db } from './firebase-admin';
 import { sendBusinessSyncPush } from './broadcast-push-service';
+import { appUpdateUrl, validVersionCode } from './client-app-policy';
 
 export function toIsoString(value: any, fallbackMs?: any): string {
   if (typeof value === 'string' && value.trim()) return value;
@@ -1001,9 +1002,14 @@ export async function setBusinessMemberStatus(
     tx.set(memberRef, {
       ...(!member.exists && {
         businessId, userId: uid, role: 'OWNER', outletScope: 'ALL_OUTLETS', assignedOutletIds: [],
-        invitedByUserId: uid, createdAt: FieldValue.serverTimestamp(),
+        invitedByUserId: uid, createdByUserId: uid, createdAt: FieldValue.serverTimestamp(),
       }),
+      ...(member.exists && !member.get('createdByUserId') && {
+        createdByUserId: member.get('invitedByUserId') || business.ownerUserId || business.ownerUid || uid,
+      }),
+      ...(previous.displayName && { name: previous.name || previous.displayName }),
       role, status, adminRevoked: status === 'REVOKED', ownerTransferRevocationAt: FieldValue.delete(),
+      updatedByUserId: adminUid,
       updatedAt: FieldValue.serverTimestamp(),
     }, { merge: true });
     tx.set(indexRef, {
@@ -1173,12 +1179,16 @@ export async function getClientAppPolicy(): Promise<ClientAppPolicyDoc> {
     return DEFAULT_CLIENT_POLICY;
   }
   const raw = snap.data() as Partial<ClientAppPolicyDoc>;
+  const updateUrl = appUpdateUrl(raw.updateUrl) ?? appUpdateUrl(raw.downloadUrl);
   const policy: ClientAppPolicyDoc = {
     minSupportedAppVersion: raw.minSupportedAppVersion || '1.0.0',
+    minVersionCode: validVersionCode(raw.minVersionCode),
     latestAppVersion: raw.latestAppVersion || '1.0.0',
     forceUpdate: Boolean(raw.forceUpdate),
     maintenanceMode: Boolean(raw.maintenanceMode),
     maintenanceMessage: typeof raw.maintenanceMessage === 'string' ? raw.maintenanceMessage : '',
+    downloadUrl: updateUrl,
+    updateUrl,
     updatedAt: raw.updatedAt,
     updatedBy: raw.updatedBy,
   };
@@ -1187,7 +1197,7 @@ export async function getClientAppPolicy(): Promise<ClientAppPolicyDoc> {
 }
 
 export async function updateClientAppPolicy(
-  payload: Partial<ClientAppPolicyDoc>,
+  payload: Partial<Omit<ClientAppPolicyDoc, 'minVersionCode'>> & { minVersionCode?: number | null },
   adminUid: string,
   adminEmail: string,
 ): Promise<ClientAppPolicyDoc> {
@@ -1197,21 +1207,33 @@ export async function updateClientAppPolicy(
   if (!semverRe.test(minVer) || !semverRe.test(latestVer)) {
     throw new Error('App versions must be in semantic X.Y.Z format (e.g., 1.4.0)');
   }
+  const before = await getClientAppPolicy();
+  const minVersionCode = payload.minVersionCode === undefined ? before.minVersionCode : validVersionCode(payload.minVersionCode);
+  if (payload.minVersionCode != null && minVersionCode === undefined) {
+    throw new Error('Minimum Android build must be a positive whole number');
+  }
+  const requestedUrl = payload.updateUrl ?? payload.downloadUrl;
+  const updateUrl = requestedUrl === undefined ? before.updateUrl : appUpdateUrl(requestedUrl);
+  if (requestedUrl !== undefined && requestedUrl !== '' && !updateUrl) {
+    throw new Error('Enter a valid HTTPS update link or leave it blank');
+  }
 
   const now = new Date().toISOString();
   const next: ClientAppPolicyDoc = {
     minSupportedAppVersion: minVer,
+    minVersionCode,
     latestAppVersion: latestVer,
     forceUpdate: Boolean(payload.forceUpdate),
     maintenanceMode: Boolean(payload.maintenanceMode),
     maintenanceMessage: typeof payload.maintenanceMessage === 'string'
       ? payload.maintenanceMessage.trim().slice(0, 300)
       : '',
+    updateUrl,
+    downloadUrl: updateUrl,
     updatedAt: now,
     updatedBy: adminEmail,
   };
 
-  const before = await getClientAppPolicy();
   await db.collection('platformConfig').doc('clientPolicy').set(next);
   clientPolicyCache = { value: next, expiresAtMs: Date.now() + 15_000 };
 

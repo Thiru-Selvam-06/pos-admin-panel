@@ -55,6 +55,8 @@ app.use(cors({
   },
   credentials: true,
 }));
+// Allow compressed support screenshots up to 5 MB (~7 MB base64 JSON) only on the screenshot upload route
+app.use('/client/errors/screenshot', express.json({ limit: '7mb' }));
 app.use(express.json({ limit: '1mb' }));
 app.use(sanitizeInputs);
 

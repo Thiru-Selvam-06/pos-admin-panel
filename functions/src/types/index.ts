@@ -81,6 +81,7 @@ export interface BusinessDoc {
     email?: string;
     deviceId: string;
     appVersion: string;
+    appVersionCode?: number;
     acknowledgedPlanId?: string | null;
     acknowledgedPolicyVersion?: string | null;
     acknowledgedPlanVersion?: number | null;
@@ -354,8 +355,11 @@ export interface BusinessErrorLogDoc {
   appVersion?: string;
   model?: string;
   androidVersion?: string;
+  manufacturer?: string;
+  androidSdkInt?: number;
   appVersionCode?: number;
   occurredAt?: string;
+  occurredAtMs?: number;
   firstSeenAt?: string;
   occurrences?: number;
   uid?: string;
@@ -363,6 +367,15 @@ export interface BusinessErrorLogDoc {
   severity: 'WARN' | 'ERROR' | 'FATAL';
   code?: string;
   screen?: string;
+  module?: string;
+  clientEventId?: string;
+  diagnosticsJson?: string;
+  databaseSchemaVersion?: number;
+  screenshotAttached?: boolean;
+  screenshotKey?: string;
+  screenshotUrl?: string;
+  screenshotFilename?: string;
+  screenshotSizeBytes?: number;
   message: string;
   stackTrace?: string;
   metadata?: Record<string, any>;
@@ -384,13 +397,16 @@ export type AppRolloutAudience =
 
 export interface ClientAppPolicyDoc {
   minSupportedAppVersion: string;
+  minVersionCode?: number;
   latestAppVersion: string;
   forceUpdate: boolean;
+  updateRequired?: boolean;
   maintenanceMode: boolean;
   maintenanceMessage: string;
   updateMode?: AppRolloutMode;
   rolloutId?: string;
   downloadUrl?: string;
+  updateUrl?: string;
   releaseNotes?: string;
   remoteFlags?: Record<string, boolean | string | number>;
   updatedAt?: string;

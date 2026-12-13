@@ -65,14 +65,15 @@ Returns the user's UID, email, and every non-trash business they own or actively
 Call on app launch, foreground resume, login, and whenever a Firestore snapshot fires. Optional `appVersion` and `deviceId` enable remote force-update checks and per-device revocation enforcement.
 
 Response `data`:
-- `business`: `{ id, name, displayName, phone, ownerUserId, status, planTier, updatedAt }`
+- `business`: `{ id, name, displayName, phone, ownerUserId, status, planTier, forceReauthAt, forceReauthAtMs, updatedAt }`
 - `membership`: `{ uid, role, status, displayName, outletScope, assignedOutletIds, permissions, permissionsCustomized, updatedAt }`
 - `subscription`: `{ businessId, planId, planName, planVersion, status, isUnassignedTrial, startsAt, expiresAt, trialEndsAt, updatedAt }`
 - `plan`: `{ planId, name, currentVersion, visibility, capabilities, limits, hasCustomOverrides, requiresReportPolicy, reportPolicyCompatible }`
   > **Important:** `plan.capabilities` & `plan.limits` already include per-business admin overrides (`accessOverrides`) merged on top of the assigned plan defaults. Always gate features like billing, reports, multi-outlet, or offline mode from `plan.capabilities`!
-- `enforcement`: `{ accessMode: "FULL" | "EXPIRING_WARNING" | "READ_ONLY" | "BLOCKED", canRead, canWrite, blockReason, daysUntilExpiry, updateRequired, deviceRevoked, forceReauthAt }`
-- `appPolicy`: `{ minSupportedAppVersion, latestAppVersion, forceUpdate, maintenanceMode, maintenanceMessage }`
-- `ticket`: `{ ticket, expiresAt, mustSyncBefore, businessId, planId, planVersion, state, capabilities, limits }`
+- `enforcement`: `{ accessMode: "FULL" | "EXPIRING_WARNING" | "READ_ONLY" | "BLOCKED", canRead, canWrite, blockReason, daysUntilExpiry, updateRequired, deviceRevoked, forceReauthAt, forceReauthAtMs }`
+- `appPolicy`: `{ minSupportedAppVersion, minVersionCode, latestAppVersion, forceUpdate, updateRequired, updateUrl, downloadUrl, maintenanceMode, maintenanceMessage, updateMode, rolloutId, releaseNotes, remoteFlags }`
+- `policyVersion`: Top-level 16-char policy hash matching `ticket.policyVersion` (present even when `ticket` is `null` if blocked).
+- `ticket`: `{ ticket, policyVersion, requiresReportPolicy, expiresAt, mustSyncBefore, businessId, planId, planVersion, state, capabilities, limits }`
 
 ### D. `POST /client/ticket` *(Auth Required)*
 Body: `{ "businessId": "<businessId>" }`  
@@ -97,7 +98,7 @@ Writes `businesses/{businessId}.lastClientSync` and registers/updates `businesse
 Returns active broadcast notifications where `status != 'CANCELLED'`, `scheduledFor <= now`, not yet expired (`expiresAt`), matching the business subscription audience (`ALL`, `TRIAL`, or `PAID`), and not dismissed by this user (`users/{uid}/dismissedNotifications`).
 Response `data`: `{ notifications: [{ id, kind, title, message, imageUrl, priority, targetAudience, sendMode, scheduledFor, expiresAt, displaySeconds, showAsPopup, createdAt }] }`. Both reminders and alerts use Android notifications when permission is granted. Urgent notices and notices with images use expanded notifications when MarkOS is in the background and centered cards while it is open. MarkOS can show a compact in-app fallback for text when Android notifications are unavailable.
 
-MarkOS registers for Firebase Cloud Messaging through `POST /client/notifications/register` after a user opens an authorized workspace. Immediate and scheduled jobs send a broadcast ID to eligible devices. MarkOS fetches the message with the current user's Firebase token before displaying it. Live delivery requires the broadcast Functions and scheduler in the same Firebase project as the app.
+MarkOS registers for Firebase Cloud Messaging through `POST /client/notifications/register` (`{ businessId, deviceId, token?, fcmToken?, model?, androidVersion?, appVersion?, manufacturer?, androidSdkInt?, appVersionCode? }`) after a user opens an authorized workspace (sending device metadata even before FCM auto-init provides a push token is accepted and updates the device record). Immediate and scheduled jobs send a broadcast ID to eligible devices. MarkOS fetches the message with the current user's Firebase token before displaying it. Live delivery requires the broadcast Functions and scheduler in the same Firebase project as the app.
 
 **Businesses → Connected devices** shows recent contact from successful requests. Expand a row to see the latest recorded time for each endpoint. MarkOS sends model and Android version during notification refresh. Legacy devices may only have a sync acknowledgment.
 
@@ -114,21 +115,36 @@ The signed-in Android workspace checks on resume and every 15 seconds in the for
 ### G. `POST /client/notifications/{notificationId}/dismiss` *(Auth Required)*
 Marks `notificationId` dismissed for the authenticated Firebase Auth user so the popup does not appear again on subsequent syncs.
 
-### H. `POST /client/errors` *(Auth Required — POS Crash & Sync Telemetry)*
-Body:
+### H. `POST /client/errors`, `POST /client/errors/screenshot-upload-url` & `POST /client/errors/screenshot` *(Auth Required — POS Crash & Support Telemetry)*
+Body for `POST /client/errors`:
 ```json
 {
   "businessId": "biz_2afad86e91d64b72",
   "deviceId": "android-pixel7-01",
+  "clientEventId": "uuid-v4",
   "appVersion": "1.4.0",
+  "appVersionCode": 10400,
+  "model": "Pixel 7",
+  "manufacturer": "Google",
+  "androidVersion": "14",
+  "androidSdkInt": 34,
+  "occurredAtMs": 1797168000000,
   "severity": "ERROR",
   "code": "SYNC_TIMEOUT",
+  "module": "BILLING",
   "screen": "BillingActivity",
   "message": "Failed to upload queued invoice batch",
+  "diagnosticsJson": "{\"databaseSchemaVersion\":28,\"appVersion\":\"1.4.0\"}",
+  "screenshotKey": "errorScreenshots/biz_2afad86e91d64b72/uuid.png",
+  "screenshotUrl": "https://...",
   "stackTrace": "..."
 }
 ```
-Stores POS app/sync/crash diagnostics directly in the Admin Panel (**Business Details -> Business Error & Crash Logs** and **Activity -> Business Errors**) so admins can triage issues per business.
+- **Screenshot upload (optional before `/client/errors`):**
+  - `POST /client/errors/screenshot-upload-url` (`{ businessId, deviceId?, contentType, filename?, sizeBytes? }`) returns `{ uploadUrl?, screenshotUrl?, screenshotKey, method, contentType, directUploadEndpoint }`.
+  - `POST /client/errors/screenshot` (`{ businessId, deviceId?, contentType, filename?, dataBase64 }` up to 5 MB image) uploads via Admin Storage and returns `{ screenshotKey, screenshotUrl, screenshotFilename, screenshotSizeBytes, contentType }`.
+- Returns `{ id, errorId, ... }` on creation (HTTP `201`) or `{ duplicate: true, id, errorId }` (HTTP `200`) when retried with the same `(businessId, deviceId, clientEventId)`.
+- Stores POS app/sync/crash/support diagnostics directly in the Admin Panel (**Operations / Business Details -> Business Error & Crash Logs** and **Activity -> Business Errors**).
 
 ---
 

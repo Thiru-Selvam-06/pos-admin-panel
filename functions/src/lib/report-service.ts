@@ -40,15 +40,29 @@ function extractAmount(payload: Record<string, any>): number {
   return 0;
 }
 
+const EXCLUDED_SALE_STATUSES = new Set(['VOIDED', 'CANCELLED', 'DELETED', 'REFUNDED', 'DRAFT']);
+
 function isSaleEntity(entityType: string): boolean {
   const t = entityType.toLowerCase();
+  if (t.includes('return') || t.includes('refund') || t.includes('payment')) return false;
   return (
+    t === 'sale' ||
     t.includes('sale') ||
     t.includes('invoice') ||
     t.includes('bill') ||
     t.includes('order') ||
     t.includes('receipt')
   );
+}
+
+function resolveSaleStatus(rec: Record<string, any>, payload: Record<string, any>): string {
+  if (rec.deletedFlag === true) return 'DELETED';
+  const raw = String(payload.status || rec.status || 'COMPLETED').trim().toUpperCase();
+  return raw || 'COMPLETED';
+}
+
+export function isEligibleSaleForTotals(rec: Record<string, any>, payload: Record<string, any>): boolean {
+  return !EXCLUDED_SALE_STATUSES.has(resolveSaleStatus(rec, payload));
 }
 
 function isInventoryEntity(entityType: string): boolean {
@@ -115,13 +129,19 @@ export async function generateBusinessReport(
 
       if (isSaleEntity(entityType)) {
         if (!Number.isFinite(createdMs) || createdMs >= thirtyDaysAgoMs) {
+          const saleStatus = resolveSaleStatus(rec, payload);
+          const validForTotals = !EXCLUDED_SALE_STATUSES.has(saleStatus);
           salesLast30Days.push({
             outletId: outletDoc.id,
             outletName,
             recordId: recDoc.id,
             entityType,
+            status: saleStatus,
+            validForTotals,
             invoiceNumber: payload.invoiceNumber || payload.billNumber || payload.orderNumber || rec.localRecordKey || recDoc.id,
             customerName: payload.customerName || payload.partyName || '',
+            billedBy: payload.billedBy || payload.cashierName || payload.createdByName || '',
+            deletedBy: payload.deletedBy || payload.cancelledBy || '',
             paymentMode: payload.paymentMode || payload.paymentMethod || '',
             amount: extractAmount(payload),
             createdAt: createdAtIso,
@@ -166,7 +186,10 @@ export async function generateBusinessReport(
     }
   }
 
-  const totalSales30d = salesLast30Days.reduce((acc, s) => acc + (Number(s.amount) || 0), 0);
+  const eligibleSales30d = salesLast30Days.filter((s) => s.validForTotals);
+  const excludedSales30d = salesLast30Days.filter((s) => !s.validForTotals);
+  const totalSales30d = eligibleSales30d.reduce((acc, s) => acc + (Number(s.amount) || 0), 0);
+  const excludedAmount30d = excludedSales30d.reduce((acc, s) => acc + (Number(s.amount) || 0), 0);
   const dateTag = new Date(nowMs).toISOString().slice(0, 10);
 
   if (format === 'json') {
@@ -179,8 +202,10 @@ export async function generateBusinessReport(
             businessId: trimmedId,
             businessName: bizName,
             currencyCode: bizRaw.currencyCode || 'INR',
-            totalSalesCount: salesLast30Days.length,
+            totalSalesCount: eligibleSales30d.length,
             totalSalesAmount: Number(totalSales30d.toFixed(2)),
+            excludedNonActiveCount: excludedSales30d.length,
+            excludedNonActiveAmount: Number(excludedAmount30d.toFixed(2)),
             sales: salesLast30Days,
           }
         : {
@@ -201,8 +226,10 @@ export async function generateBusinessReport(
             inventoryCount: inventoryItems.length,
             inventory: inventoryItems,
             salesLast30DaysSummary: {
-              count: salesLast30Days.length,
+              count: eligibleSales30d.length,
               totalAmount: Number(totalSales30d.toFixed(2)),
+              excludedNonActiveCount: excludedSales30d.length,
+              excludedNonActiveAmount: Number(excludedAmount30d.toFixed(2)),
             },
             salesLast30Days,
             stockMovementsLast30Days: stockMovements30d,
@@ -219,14 +246,18 @@ export async function generateBusinessReport(
   // CSV format
   if (type === 'sales30d') {
     const csv = toCsv(
-      ['Business', 'Outlet', 'Record ID', 'Type', 'Invoice / Ref', 'Customer', 'Payment Mode', 'Amount', 'Date'],
+      ['Business', 'Outlet', 'Record ID', 'Type', 'Status', 'Counted In Totals', 'Invoice / Ref', 'Customer', 'Billed By', 'Deleted By', 'Payment Mode', 'Amount', 'Date'],
       salesLast30Days.map((s) => [
         bizName,
         s.outletName,
         s.recordId,
         s.entityType,
+        s.status,
+        s.validForTotals ? 'YES' : 'NO',
         s.invoiceNumber,
         s.customerName,
+        s.billedBy,
+        s.deletedBy,
         s.paymentMode,
         s.amount,
         s.createdAt,
@@ -242,7 +273,7 @@ export async function generateBusinessReport(
   // Full report CSV combines Inventory + Last 30d Sales sections cleanly
   const rows: unknown[][] = [
     ['SUMMARY', 'Business', bizName, 'Status', bizRaw.status || 'ACTIVE', 'Outlets', outletsSnap.size, 'Members', membersSnap.size],
-    ['SUMMARY', 'Last 30d Sales Count', salesLast30Days.length, 'Last 30d Sales Total', Number(totalSales30d.toFixed(2)), 'Inventory Items', inventoryItems.length, 'Currency', bizRaw.currencyCode || 'INR'],
+    ['SUMMARY', 'Valid 30d Sales Count', eligibleSales30d.length, 'Valid 30d Sales Total', Number(totalSales30d.toFixed(2)), 'Inventory Items', inventoryItems.length, 'Currency', bizRaw.currencyCode || 'INR'],
     ...inventoryItems.map((item) => [
       'INVENTORY',
       item.outletName,

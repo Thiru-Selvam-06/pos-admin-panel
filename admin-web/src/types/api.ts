@@ -400,8 +400,11 @@ export interface BusinessErrorLog {
   appVersion?: string;
   model?: string;
   androidVersion?: string;
+  manufacturer?: string;
+  androidSdkInt?: number;
   appVersionCode?: number;
   occurredAt?: string;
+  occurredAtMs?: number;
   firstSeenAt?: string;
   occurrences?: number;
   uid?: string;
@@ -409,6 +412,15 @@ export interface BusinessErrorLog {
   severity: 'WARN' | 'ERROR' | 'FATAL';
   code?: string;
   screen?: string;
+  module?: string;
+  clientEventId?: string;
+  diagnosticsJson?: string;
+  databaseSchemaVersion?: number;
+  screenshotAttached?: boolean;
+  screenshotKey?: string;
+  screenshotUrl?: string;
+  screenshotFilename?: string;
+  screenshotSizeBytes?: number;
   message: string;
   stackTrace?: string;
   metadata?: Record<string, unknown>;
@@ -507,6 +519,7 @@ export type AppRolloutAudience =
 
 export interface ClientAppPolicy {
   minSupportedAppVersion: string;
+  minVersionCode?: number;
   latestAppVersion: string;
   forceUpdate: boolean;
   maintenanceMode: boolean;
@@ -514,11 +527,14 @@ export interface ClientAppPolicy {
   updateMode?: AppRolloutMode;
   rolloutId?: string;
   downloadUrl?: string;
+  updateUrl?: string;
   releaseNotes?: string;
   remoteFlags?: Record<string, boolean | string | number>;
   updatedAt?: string;
   updatedBy?: string;
 }
+
+export type ClientAppPolicyUpdate = Omit<ClientAppPolicy, 'minVersionCode'> & { minVersionCode?: number | null };
 
 export interface AppRelease {
   id: string;

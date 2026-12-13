@@ -161,12 +161,27 @@ router.post('/staff', requireCapability('biz.edit'), async (req: AuthenticatedRe
       const name = biz.get('displayName') || biz.get('name') || businessId;
       const timestamp = FieldValue.serverTimestamp();
       if (!user) {
-        tx.set(ref, { ...access, businessId, invitationId: ref.id, ownerUserId: owner, invitedByUserId: owner,
-          businessDisplayName: name, invitedPhoneE164: phone, invitedName: phone, status: 'PENDING', createdAt: timestamp, updatedAt: timestamp });
+        tx.set(ref, {
+          ...access, businessId, invitationId: ref.id, ownerUserId: owner, invitedByUserId: owner,
+          createdByUserId: owner, updatedByUserId: req.adminUid,
+          businessDisplayName: name, invitedPhoneE164: phone, invitedName: phone, status: 'PENDING', createdAt: timestamp, updatedAt: timestamp,
+        });
       } else {
-        const member = { businessId, userId: user.uid, role, status: 'ACTIVE', updatedAt: timestamp };
+        const staffName = user.displayName || user.email || user.phoneNumber || user.uid;
+        const member = {
+          businessId, userId: user.uid, role, status: 'ACTIVE',
+          name: staffName, displayName: staffName,
+          ...(user.email && { email: user.email }),
+          ...(user.phoneNumber && { phone: user.phoneNumber }),
+          updatedByUserId: req.adminUid,
+          updatedAt: timestamp,
+        };
         tx.update(business, { memberAdmissionAt: timestamp });
-        tx.set(ref, { ...member, ...access, ...(!existing.exists && { createdAt: timestamp, invitedByUserId: owner }) }, { merge: true });
+        tx.set(ref, {
+          ...member, ...access,
+          createdByUserId: existing.get('createdByUserId') || existing.get('invitedByUserId') || owner,
+          ...(!existing.exists && { createdAt: timestamp, invitedByUserId: owner }),
+        }, { merge: true });
         const index = db.collection('users').doc(user.uid).collection('businessMemberships').doc(businessId);
         tx.set(index, { ...member, businessDisplayName: name, ...(!existing.exists && { createdAt: timestamp }) }, { merge: true });
       }
