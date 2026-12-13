@@ -336,11 +336,14 @@ export function Businesses(): React.JSX.Element {
       label: 'CONTACT',
       sortable: true,
       render: (biz) => (
-        <div data-testid="business-owner">
-          <div>{biz.phone || biz.ownerEmail || '—'}</div>
-          {biz.phone && biz.ownerEmail ? (
-            <div><small className="muted">{biz.ownerEmail}</small></div>
+        <div data-testid="business-owner" className="pos-contact-stack">
+          {biz.phone ? (
+            <div className="pos-phone-line">{biz.phone}</div>
           ) : null}
+          {biz.ownerEmail ? (
+            <div className="pos-email-line">{biz.ownerEmail}</div>
+          ) : null}
+          {!biz.phone && !biz.ownerEmail ? <div>—</div> : null}
         </div>
       ),
     },

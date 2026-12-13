@@ -875,7 +875,7 @@
 }
 
 .compact-activity-table {
-  table-layout: fixed;
+  table-layout: auto;
   width: 100%;
 }
 
@@ -883,8 +883,6 @@
 .compact-activity-table td {
   padding: var(--space-2) var(--space-3);
   vertical-align: top;
-  overflow-wrap: anywhere;
-  word-break: break-word;
 }
 
 .compact-activity-table .activity-admin-cell,
@@ -895,9 +893,34 @@
 }
 
 .compact-activity-table .activity-time-cell {
-  width: 108px;
-  white-space: normal;
+  white-space: nowrap;
   font-size: var(--font-size-xs);
+}
+
+.pos-biz-cell,
+.pos-contact-stack {
+  display: grid;
+  gap: 0.14rem;
+  min-width: 0;
+}
+
+.pos-phone-line {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--color-main-text);
+}
+
+.pos-email-line {
+  white-space: nowrap;
+  font-size: 0.8rem;
+  color: var(--color-secondary-text);
+}
+
+.pos-id-line {
+  font-family: var(--font-mono);
+  white-space: nowrap;
 }
 
 .activity-toolbar {

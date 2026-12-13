@@ -428,7 +428,8 @@ describe('Admin action buttons and visible modals', () => {
         {
           id: 'biz_new_1',
           name: 'Thiru Mart',
-          ownerEmail: 'thiru@example.com',
+          phone: '+918939889471',
+          ownerEmail: 'thiru@gmail.com',
           status: 'ACTIVE',
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
@@ -455,7 +456,9 @@ describe('Admin action buttons and visible modals', () => {
       hasMore: false,
     });
     renderWithProviders(<Dashboard />);
-    expect(await screen.findByText(/Thiru Mart/)).toBeInTheDocument();
+    expect(await screen.findByText('Thiru Mart')).toBeInTheDocument();
+    expect(screen.getAllByText('+918939889471').length).toBe(2);
+    expect(screen.getAllByText('thiru@gmail.com').length).toBe(2);
     expect(screen.getByTestId('dashboard-trial-link')).toHaveTextContent('1 trial');
   });
 

@@ -1,0 +1,50 @@
+# MarkOS Admin Panel (`pos-admin-panel`) — Engineering Work Summary & Next-Agent Context
+
+**Repository:** `Thiru-Selvam-06/pos-admin-panel` (`master`)  
+**Firebase Project:** `pos-development-7fa10` (`asia-south1`, codebase `admin-panel`)  
+**Live Hosting URL:** `https://pos-development-7fa10.web.app`  
+**Live Admin & Client API:** `https://asia-south1-pos-development-7fa10.cloudfunctions.net/api`  
+**Deploy Command (Critical):** Always deploy ONLY `functions:admin-panel,hosting` (`firebase deploy --only functions:admin-panel,hosting --project pos-development-7fa10 --non-interactive`) — NEVER use `--force` or touch the separate Android POS backend `default` codebase functions.
+
+---
+
+## 1. Summary of Work Completed in Recent Commits (`7ae0f59` -> `5d00ff4`+)
+
+1. **Android `/client/*` Contract & Cloud Synchronization (`7ae0f59`, `a28f34d`, `a4d6a1d`)**
+   - `functions/src/routes/client.ts` & `functions/src/middleware/pos-user-auth.ts`: Added `verifyPosBusinessAccess`, `hasStaleForceReauth`, auto-linking for unclaimed Gmail businesses in `GET /client/me`, Firestore `Timestamp` preservation & repair, `POST /client/ack` `policyVersionMatched` verification, `POST /client/invitations/:id/accept`, `POST /client/businesses/:businessId/members/:uid/restore`, and read-only revoked-device rejection on `POST /client/errors`.
+   - `functions/src/lib/broadcast-push-service.ts`: Removed the 50-device cap in `sendBusinessSyncPush` (now batches 500 per FCM call) and included recipient `uid` targeting in `markos_sync` and `markos_rollout` pushes.
+   - `admin-web/src/pages/Businesses.tsx` & `BusinessDetails.tsx`: Added `Archived` and `Trash` tabs with one-click `Unarchive`, `Restore from Trash`, and permanent delete (`DELETE /businesses/:id/purge?force=true` typed `DELETE` confirmation).
+
+2. **Default-Allow Entitlements & Whole-Business Restrictions (`c3cb159`)**
+   - `functions/src/lib/plan-service.ts` & `functions/src/lib/ticket-service.ts`: Set `DEFAULT_CATALOG` capabilities (`pos.billing`, `pos.inventory`, `pos.offline`, `pos.reports`, `pos.multiOutlet`, `pos.loyalty`, `pos.apiAccess`) to default-allow (`true`) for both Owners and Staff on active non-frozen businesses unless explicitly restricted by an admin override (`false`). When any section/report key is blocked (`false`), `pos.*` wildcard is omitted while non-blocked capabilities remain `true` across the entire business (owner + all staff).
+   - `admin-web/src/pages/BusinessDetails.tsx`: Fixed `ReportAccessEditor` `onChange` to merge rather than overwrite non-report capability overrides (`pos.inventory`, etc.) and updated `assignedPlanCapabilities` to reflect default-allow states.
+
+3. **Operations Diagnostics UX, Hierarchy Repair & Connected Mobile Telemetry (`c3cb159`, `b008dbc`, `98a10f5`)**
+   - `functions/src/lib/business-service.ts` & `functions/src/routes/businesses.ts`: Added `POST /businesses/:id/repair-links` (`repairBusinessHierarchyAndLinks`, which normalizes `ownerUid`/`ownerUserId`, ensures `OWNER` member doc & `users/{uid}/businessMemberships` links, demotes extra stale `OWNER` rows to `MANAGER`, creates `Main Outlet` if missing, and auto-creates/links an `accounts` doc when an active Firebase Auth user exists), `POST /businesses/:id/sync-push`, and `phone` / `ownerPhoneE164` updates on `PATCH /businesses/:id`.
+   - `admin-web/src/pages/Operations.tsx`: Replaced `DEGRADED · X/10 OK` labels with clear status text (`All Connected`, `Setup Incomplete`, `Action Required`, `Connected`, `Needs Attention`, `Passed`, `Needs Setup`, `Broken`), added animated progress bar + completion toast on `Re-run check`, added one-click Fix buttons (`Fix Hierarchy & Links`, `Edit Contact Info` modal, `Send Sync Push`, `Assign / Renew Plan`, `Inspect Errors`, `View Devices`, `Configure Rollout`, `Resume Business`), added `Business Ownership & Outlet Hierarchy` cards inside `Team Access`, and made pillar/check cards icon-led and concise.
+   - `admin-web/src/components/PosDeviceTable.tsx` & `functions/src/lib/business-service.ts`: Displayed separate `App: vX.Y` and `Mobile: Android X (API Y)` / `Not reported` version pills per device.
+
+4. **Staff Onboarding, BusinessDetails Team Roles & Payment Plan Auto-Fill (`c3cb159`, `b008dbc`, `e4f48db`)**
+   - `functions/src/routes/users.ts` & `admin-web/src/pages/Users.tsx`: Added Business dropdown auto-loading outlets & current team, `Invite new staff (no POS account yet)` vs `Add existing POS user` (`existingLookup` email/phone/UID resolution), and dynamic `Android Backend Default Access` preview for `CASHIER`, `ACCOUNTANT`, and `MANAGER`.
+   - `admin-web/src/pages/BusinessDetails.tsx`: Added clickable `Owners (X)` & `Staff (Y)` team composition pills inspecting specified roles, clarified `Linked POS Account` scope (single owner workspace login shared across all outlets; staff use personal logins under `Users`), and added `Record payment` CTA in a two-row organized header toolbar.
+   - `admin-web/src/components/RecordPaymentModal.tsx`, `functions/src/lib/payment-service.ts`, `functions/src/routes/payments.ts`, `functions/src/lib/subscription-service.ts`: Added **Plan (auto-fills amount & validity)** preset selector (`amountMinor`, `currency`, `extensionDays`, `notes`) supporting atomic subscription activation on unassigned Free Trials as well as renewals.
+
+5. **Dashboard Analytics, Sidebar Collapse, Audit Logs Alignment & Mobile Adaptability (`e4f48db`, `98a10f5`, `5d00ff4`, current task)**
+   - `admin-web/src/pages/Dashboard.tsx`: Added `Growth & Revenue Analytics` (`1 Week`, `1 Month`, `Yearly`, `Custom` date range pickers) and `Plan Usage & Conversion Analytics` Recharts panels, plus visual Lucide icons on all panels and table cells.
+   - `admin-web/src/components/AppShell.tsx`, `AuditLogs.tsx`, `components.css`, `dark-mode.css`, `global.css`, `design-tokens.css`: Added persistent sidebar collapse/expand button (`64px` <-> `256px`), mobile drawer expansion override, aligned `.audit-filter-bar` CSS Grid with responsive breakpoints, `JetBrains Mono` / `Plus Jakarta Sans` / `Inter` typography & dark/light theme polish, and single-line non-wrapping phone + optional Gmail formatting in Dashboard `Recent activity -> New Businesses`.
+
+---
+
+## 2. Context Acknowledged from Latest Android Dev Documents
+
+The Android developer provided updated reports (`MARKOS_CONSISTENCY_IMPLEMENTATION_REPORT.md`, `MARKOS_BUSINESS_CONSISTENCY_MATRIX.md`, `ADMIN_BACKEND_DEPENDENCIES.md`, and `ANDROID_HANDOFF_CHECKLIST.md`) documenting Room v28, local regression completion (76/76 debug test suites, 607 passing, 6 emulator-dependent skipped), and exact server-side dependencies still relevant to `pos-admin-panel` and the separate POS backend repo:
+
+### Items Already Live in `pos-admin-panel`
+- `GET /pos/jwks`, `GET /client/me`, `GET /client/entitlements?reportPolicySchema=1`, `POST /client/ticket`, `POST /client/ack` (including `acknowledgedPolicyVersion` + `policyVersionMatched`), `POST /client/notifications/register`, `GET /client/notifications`, `POST /client/notifications/:id/dismiss`, `POST /client/errors`, `GET/POST /client/support`, `POST /client/invitations/:id/accept`, and `POST /client/businesses/:businessId/members/:uid/restore`.
+- `forceReauthAt` server-side cutoff check in `hasStaleForceReauth` (`client.ts`) returning `401` `FORCE_REAUTH_REQUIRED`.
+
+### Open Joint / Backend Items for the Next Agent (Do Not Claim Already Done Unless Implemented)
+1. **Optional Screenshot Upload URL (`POST /client/errors/screenshot-upload-url`):** Android `SupportBugReportCard` currently uses local Photo Picker metadata (`[Screenshot attached locally on device]`). If remote screenshot viewing in Admin Error Logs is needed, add a signed upload URL endpoint and wire upload in `AdminErrorTelemetryReporter.kt`.
+2. **`POST /client/errors` Server Idempotency & Extra Columns:** Support optional `clientEventId` deduplication (`(businessId, deviceId, clientEventId)`) and dedicated top-level metadata fields (`occurredAtMs`, `manufacturer`, `androidSdkInt`, `appVersionCode`) alongside `message`/`stackTrace`.
+3. **App Policy `updateUrl` & Numeric `minVersionCode` Alignment:** Android requested `updateUrl` (map alongside existing `downloadUrl`) and `minVersionCode` cleanly on `appPolicy` responses so `WorkspaceBlockedOverlay` can open a direct Update CTA on HTTP `426` / `forceUpdate`.
+4. **Separate POS Backend Repo (`default` codebase) + Android Physical-Device Verification:** `requestTwoFactorSms`, `verifyTwoFactorSms`, `commitAtomicCheckout`, and `reviewAtomicCheckout` are managed in the separate POS backend repo; `firestore.rules` monotonic terminal status rule (`VOIDED`/`CANCELLED`/`DELETED`/`REFUNDED` cannot revert to `COMPLETED`), FCM service enablement in Android `MarkOsCloudFoundation.kt`, Firebase Emulator CI, and physical tablet 5-minute soak tests remain to be verified end-to-end across both repos.

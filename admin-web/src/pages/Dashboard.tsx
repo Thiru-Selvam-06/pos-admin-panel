@@ -29,7 +29,7 @@ import {
   useSubscriptions,
   useUpdateClientAppPolicy,
 } from '../data/useAdminData';
-import { formatBusinessLabel, formatDate, formatMinor } from '../lib/format';
+import { formatBusinessLabel, formatBusinessName, formatDate, formatMinor } from '../lib/format';
 import { formatAuditAction } from '../lib/audit-labels';
 import { reportingTimeZone } from '../lib/firebase';
 import { Badge, EmptyState, ErrorState, LoadingRows, MetricCard, Modal, Panel } from '../components/ui';
@@ -738,21 +738,41 @@ export function Dashboard(): React.JSX.Element {
                           onClick={() => navigate(`/businesses/${biz.id}`)}
                         >
                           <td>
-                            <div className="pos-cell-icon">
+                            <div className="pos-cell-icon" style={{ alignItems: 'flex-start' }}>
                               <span className="pos-cell-avatar" aria-hidden="true">
                                 <Store size={13} strokeWidth={2} />
                               </span>
-                              <div>
-                                <strong>{formatBusinessLabel(biz)}</strong>
-                                <div><small className="muted">{biz.id}</small></div>
+                              <div className="pos-biz-cell">
+                                <strong>{formatBusinessName(biz)}</strong>
+                                {biz.phone ? (
+                                  <div className="pos-phone-line">{biz.phone}</div>
+                                ) : null}
+                                {biz.ownerEmail ? (
+                                  <div className="pos-email-line">{biz.ownerEmail}</div>
+                                ) : null}
+                                <div><small className="muted pos-id-line">{biz.id}</small></div>
                               </div>
                             </div>
                           </td>
                           <td>
-                            <span className="pos-cell-icon">
-                              {biz.phone ? <Phone size={12} strokeWidth={2} className="muted" /> : <Mail size={12} strokeWidth={2} className="muted" />}
-                              <span>{biz.phone || biz.ownerEmail || '—'}</span>
-                            </span>
+                            {biz.phone || biz.ownerEmail ? (
+                              <div className="pos-contact-stack">
+                                {biz.phone ? (
+                                  <div className="pos-cell-icon pos-phone-line">
+                                    <Phone size={12} strokeWidth={2} className="muted" />
+                                    <span>{biz.phone}</span>
+                                  </div>
+                                ) : null}
+                                {biz.ownerEmail ? (
+                                  <div className="pos-cell-icon pos-email-line">
+                                    <Mail size={12} strokeWidth={2} className="muted" />
+                                    <span>{biz.ownerEmail}</span>
+                                  </div>
+                                ) : null}
+                              </div>
+                            ) : (
+                              <span>—</span>
+                            )}
                           </td>
                           <td>
                             {subStatus === 'PAID' ? (
