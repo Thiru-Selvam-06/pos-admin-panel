@@ -4,6 +4,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowLeft,
+  BellRing,
   Building2,
   CheckCircle2,
   Cloud,
@@ -37,6 +38,7 @@ import {
   useUpdateBusinessMemberStatus,
 } from '../data/useAdminData';
 import {
+  createBroadcast,
   repairBusinessLinks,
   resumeBusiness,
   sendBusinessSyncPush,
@@ -138,6 +140,10 @@ export function Operations(): React.JSX.Element {
   const [contactPhone, setContactPhone] = useState('');
   const [contactEmail, setContactEmail] = useState('');
   const [savingContact, setSavingContact] = useState(false);
+  const [reminderModalOpen, setReminderModalOpen] = useState(false);
+  const [reminderTitle, setReminderTitle] = useState('');
+  const [reminderMessage, setReminderMessage] = useState('');
+  const [sendingReminder, setSendingReminder] = useState(false);
   const [businessOutlets, setBusinessOutlets] = useState<{ id: string; name: string }[]>([]);
   const recheckToastRef = useRef(false);
 
@@ -369,6 +375,50 @@ export function Operations(): React.JSX.Element {
     setContactModalOpen(true);
   };
 
+  const openReminderModal = () => {
+    const hasPhone = Boolean((biz?.ownerPhoneE164 || biz?.phone || '').trim());
+    const hasEmail = Boolean((biz?.ownerEmail || '').trim());
+    const missingLabel = !hasPhone && !hasEmail
+      ? 'phone number (with country code, e.g. +91...) and owner email'
+      : !hasPhone
+        ? 'phone number (with country code, e.g. +91...)'
+        : 'owner email address';
+    setReminderTitle('Complete Business Contact Info');
+    setReminderMessage(
+      `Please add your ${missingLabel} in Store Profile / Account Settings on MarkOS POS so account recovery and support stay active.`,
+    );
+    setReminderModalOpen(true);
+  };
+
+  const handleSendContactReminder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedId) return;
+    if (!reminderTitle.trim() || !reminderMessage.trim()) {
+      toast.warning('Reminder title and message are required');
+      return;
+    }
+    setSendingReminder(true);
+    try {
+      await createBroadcast({
+        kind: 'REMINDER',
+        title: reminderTitle.trim(),
+        message: reminderMessage.trim(),
+        priority: 'WARNING',
+        targetAudience: 'ALL',
+        targetBusinessId: selectedId,
+        sendMode: 'IMMEDIATE',
+        displaySeconds: 15,
+        showAsPopup: true,
+      });
+      toast.success('Popup reminder sent to business POS devices');
+      setReminderModalOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to send reminder popup');
+    } finally {
+      setSendingReminder(false);
+    }
+  };
+
   const handleSaveContactInfo = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedId) return;
@@ -412,14 +462,24 @@ export function Operations(): React.JSX.Element {
         );
       case 'contact_directory':
         return (
-          <button
-            type="button"
-            className="button button-secondary"
-            style={{ padding: '0.28rem 0.65rem', fontSize: '0.78rem' }}
-            onClick={openContactModal}
-          >
-            <Wrench size={12} strokeWidth={2} /> Edit Contact Info
-          </button>
+          <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="button button-primary"
+              style={{ padding: '0.28rem 0.65rem', fontSize: '0.78rem' }}
+              onClick={openReminderModal}
+            >
+              <BellRing size={12} strokeWidth={2} /> Send Reminder Popup
+            </button>
+            <button
+              type="button"
+              className="button button-secondary"
+              style={{ padding: '0.28rem 0.65rem', fontSize: '0.78rem' }}
+              onClick={openContactModal}
+            >
+              <Wrench size={12} strokeWidth={2} /> Edit Contact Info
+            </button>
+          </div>
         );
       case 'client_ack':
       case 'force_reauth':
@@ -1300,7 +1360,7 @@ export function Operations(): React.JSX.Element {
                               </small>
                             ) : null}
                           </td>
-                          <td>{formatDate(errLog.occurredAt || errLog.createdAt, reportingTimeZone)}</td>
+                          <td>{formatDate(errLog.occurredAtMs ?? Date.parse(errLog.occurredAt || errLog.createdAt), reportingTimeZone)}</td>
                           <td>
                             <CapabilityGate capability="biz.edit">
                               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', alignItems: 'flex-start' }}>
@@ -1406,6 +1466,57 @@ export function Operations(): React.JSX.Element {
                 value={contactEmail}
                 onChange={(e) => setContactEmail(e.target.value)}
                 placeholder="owner@example.com"
+              />
+            </label>
+          </form>
+        </Modal>
+      ) : null}
+
+      {reminderModalOpen ? (
+        <Modal
+          title="Send Contact Setup Reminder Popup"
+          subtitle="Sends an immediate popup reminder to this business's Android POS asking the user to add their phone or email"
+          onClose={() => setReminderModalOpen(false)}
+          footer={
+            <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => setReminderModalOpen(false)}
+                disabled={sendingReminder}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="ops-contact-reminder-form"
+                className="button button-primary"
+                disabled={sendingReminder}
+              >
+                <BellRing size={14} strokeWidth={2} />
+                {sendingReminder ? 'Sending…' : 'Send Popup Now'}
+              </button>
+            </div>
+          }
+        >
+          <form id="ops-contact-reminder-form" onSubmit={handleSendContactReminder} style={{ display: 'grid', gap: '0.9rem' }}>
+            <label className="form-field">
+              Popup Title*
+              <input
+                required
+                value={reminderTitle}
+                onChange={(e) => setReminderTitle(e.target.value)}
+                maxLength={120}
+              />
+            </label>
+            <label className="form-field">
+              Reminder Message*
+              <textarea
+                required
+                rows={4}
+                value={reminderMessage}
+                onChange={(e) => setReminderMessage(e.target.value)}
+                maxLength={600}
               />
             </label>
           </form>

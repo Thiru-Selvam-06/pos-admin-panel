@@ -195,6 +195,9 @@ export function PosDeviceTable({
                   : device.androidSdkInt
                     ? `API ${device.androidSdkInt}`
                     : 'Not reported';
+                const mobileModelText = formatDeviceTitle(device) !== 'Android POS Mobile'
+                  ? formatDeviceTitle(device)
+                  : device.model || device.manufacturer || 'Not reported';
 
                 return (
                   <Fragment key={device.deviceId}>
@@ -208,10 +211,13 @@ export function PosDeviceTable({
                             <strong>{formatDeviceTitle(device)}</strong>
                             <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', marginTop: '0.2rem' }}>
                               <span className="pos-outlet-pill" style={{ fontSize: '0.72rem', padding: '0.12rem 0.45rem' }}>
-                                App: {appVersionText}
+                                Mobile: {mobileModelText}
                               </span>
                               <span className="pos-outlet-pill" style={{ fontSize: '0.72rem', padding: '0.12rem 0.45rem' }}>
-                                Mobile: {androidVersionText}
+                                Android OS: {androidVersionText}
+                              </span>
+                              <span className="pos-outlet-pill" style={{ fontSize: '0.72rem', padding: '0.12rem 0.45rem' }}>
+                                App: {appVersionText}
                               </span>
                             </div>
                           </div>
@@ -282,12 +288,16 @@ export function PosDeviceTable({
                         <td colSpan={5}>
                           <dl>
                             <div>
-                              <dt>App version</dt>
-                              <dd>{appVersionText}</dd>
+                              <dt>Mobile model</dt>
+                              <dd>{mobileModelText}</dd>
                             </div>
                             <div>
-                              <dt>Mobile / Android version</dt>
+                              <dt>Android OS version</dt>
                               <dd>{androidVersionText}</dd>
+                            </div>
+                            <div>
+                              <dt>App version</dt>
+                              <dd>{appVersionText}</dd>
                             </div>
                             <div>
                               <dt>Last policy acknowledgment</dt>

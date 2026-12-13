@@ -935,8 +935,9 @@ describe('Admin action buttons and visible modals', () => {
     expect(screen.getByTestId('broken-connections-box')).toHaveTextContent('POS login account is DISABLED');
     expect(screen.getByTestId('missing-items-box')).toHaveTextContent('No /client/ack handshake');
     expect(await screen.findByText('Pixel 7')).toBeInTheDocument();
+    expect(screen.getByText('Mobile: Pixel 7')).toBeInTheDocument();
+    expect(screen.getByText('Android OS: Android 14 (API 34)')).toBeInTheDocument();
     expect(screen.getByText('App: v1.4.0')).toBeInTheDocument();
-    expect(screen.getByText('Mobile: Android 14 (API 34)')).toBeInTheDocument();
     expect(screen.queryByText('android-pixel7-01')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'View details' }));
     expect(screen.getByText('GET /client/entitlements')).toBeVisible();
@@ -953,6 +954,15 @@ describe('Admin action buttons and visible modals', () => {
     fireEvent.click(policyBtn);
     expect(screen.getByRole('dialog', { name: /Client App Policy/i })).toBeInTheDocument();
     expect(screen.getByLabelText('Minimum Supported Version')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Minimum Android build (optional)'), { target: { value: '10400' } });
+    fireEvent.change(screen.getByLabelText('Android update link (optional)'), {
+      target: { value: 'https://updates.example.com/markos' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save policy' }));
+    await waitFor(() => expect(api.updateClientAppPolicy).toHaveBeenCalledWith(expect.objectContaining({
+      minVersionCode: 10400,
+      updateUrl: 'https://updates.example.com/markos',
+    })));
   });
 
   it('shows Effective Access badge & saved banner for accessOverrides and avoids PAID+UNPAID conflict on Subscriptions', async () => {
@@ -1298,5 +1308,57 @@ describe('Admin action buttons and visible modals', () => {
 
     const auditView = renderWithProviders(<AuditLogs />);
     expect(within(auditView.container).getByRole('search', { name: 'Filter audit logs' })).toHaveClass('audit-filter-bar');
+    auditView.unmount();
+
+    vi.mocked(api.getBusinessDiagnostics).mockResolvedValueOnce({
+      businessId: 'biz_sec_1',
+      checkedAt: '2026-12-13T10:00:00.000Z',
+      overallStatus: 'DEGRADED',
+      score: { passed: 9, warned: 1, broken: 0, total: 10 },
+      pillars: {
+        adminBackend: { status: 'CONNECTED', summary: 'Synced', syncAgeHours: 1, activeDevices: 1, revokedDevices: 0, forceReauthPending: false },
+        cloud: { status: 'DEGRADED', summary: 'Contact gap', hasPosAccount: true, authUserExists: true, authDisabled: false, activeMembersCount: 1, revokedMembersCount: 0, ownerMembershipIndexed: true, hasValidPhoneE164: false },
+        operations: { status: 'HEALTHY', summary: 'OK', businessStatus: 'ACTIVE', subscriptionStatus: 'PAID', planName: 'Monthly', hasAssignedPlan: true, unresolvedErrorCount: 0, unresolvedFatalCount: 0, policyBlocked: false },
+      },
+      checks: [
+        { id: 'contact_directory', pillar: 'CLOUD', label: 'Contact & Phone Lookup Integrity', status: 'WARN', detail: 'Missing business phone number.' },
+      ],
+      brokenConnections: [],
+      missingItems: [
+        { id: 'contact_directory', pillar: 'CLOUD', label: 'Contact & Phone Lookup Integrity', status: 'WARN', detail: 'Missing business phone number.' },
+      ],
+    });
+    vi.mocked(api.createBroadcast).mockResolvedValueOnce({
+      id: 'bc_rem_1',
+      kind: 'REMINDER',
+      title: 'Complete Business Contact Info',
+      message: 'Please add your contact info.',
+      priority: 'WARNING',
+      targetAudience: 'ALL',
+      targetBusinessId: 'biz_sec_1',
+      sendMode: 'IMMEDIATE',
+      scheduledFor: '2026-12-13T10:00:00.000Z',
+      showAsPopup: true,
+      status: 'SENT',
+      createdAt: '2026-12-13T10:00:00.000Z',
+      createdByUid: 'admin_1',
+      createdByEmail: 'aidhuntinformatics@gmail.com',
+    });
+
+    renderWithProviders(<Operations />);
+    const remBtns = await screen.findAllByRole('button', { name: /Send Reminder Popup/i });
+    fireEvent.click(remBtns[0]);
+    const remDialog = await screen.findByRole('dialog', { name: /Send Contact Setup Reminder Popup/i });
+    fireEvent.click(within(remDialog).getByRole('button', { name: /Send Popup Now/i }));
+    await waitFor(() => {
+      expect(api.createBroadcast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'REMINDER',
+          targetBusinessId: 'biz_sec_1',
+          showAsPopup: true,
+          sendMode: 'IMMEDIATE',
+        }),
+      );
+    });
   });
 });

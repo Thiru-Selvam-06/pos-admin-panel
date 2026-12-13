@@ -6,7 +6,7 @@ import { PosUserRequest } from '../middleware/pos-user-auth';
 import { db } from '../lib/firebase-admin';
 import { toIsoString } from '../lib/business-service';
 import { getResolvedClientPolicy } from '../lib/app-rollout-service';
-import { compareSemver } from '../middleware/sanitize';
+import { appUpdateRequiredMessage, isAppBelowMinimum } from '../lib/client-app-policy';
 import { getSubscription, ensureBusinessRulePolicy } from '../lib/subscription-service';
 import { buildSignedTicketForBusiness } from '../lib/ticket-service';
 import { getPlan } from '../lib/plan-service';
@@ -14,7 +14,7 @@ import {
   dismissBroadcastForUser,
   listActiveBroadcastsForUser,
 } from '../lib/broadcast-service';
-import { reportBusinessError } from '../lib/error-log-service';
+import { InvalidBusinessErrorReport, reportBusinessError } from '../lib/error-log-service';
 import { registerPushDevice } from '../lib/broadcast-push-service';
 import { activeAccessOverrides } from '../lib/access-overrides';
 import { clientDeviceSupport, deviceMetadata, supportId } from '../lib/device-support';
@@ -502,8 +502,23 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
     // Legacy APKs without reportPolicySchema remain unlocked unless explicit forceUpdate is active
     const deviceData = deviceSnap.data();
     const deviceRevoked = deviceData?.status === 'REVOKED';
-    const versionBelowMin =
-      compareSemver(appVersion || '0.0.0', appPolicy.minSupportedAppVersion) < 0;
+    const queryMeta = deviceMetadata(req.query);
+    const nonEmptyMeta = Object.fromEntries(
+      Object.entries(queryMeta).filter(([, v]) => v !== undefined),
+    );
+    if (deviceSnap.exists && !deviceRevoked && Object.keys(nonEmptyMeta).length > 0) {
+      const hasMetaDiff = Object.entries(nonEmptyMeta).some(([k, v]) => deviceData?.[k] !== v);
+      if (hasMetaDiff) {
+        await deviceSnap.ref.set(
+          {
+            ...nonEmptyMeta,
+            lastSeenAt: new Date().toISOString(),
+          },
+          { merge: true },
+        ).catch(() => undefined);
+      }
+    }
+    const versionBelowMin = isAppBelowMinimum(appPolicy, appVersion, queryMeta.appVersionCode);
     const updateRequired = versionBelowMin;
 
     const planDoc = subscription?.planId && !subscription.isUnassignedTrial
@@ -544,7 +559,7 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
       accessMode = 'BLOCKED';
       canRead = false;
       canWrite = false;
-      blockReason = `App update required (minimum v${appPolicy.minSupportedAppVersion}). Please update to continue.`;
+      blockReason = appUpdateRequiredMessage(appPolicy);
     } else if (businessStatus === 'SUSPENDED' || businessStatus === 'ARCHIVED') {
       accessMode = 'BLOCKED';
       canRead = false;
@@ -685,13 +700,17 @@ router.post('/ticket', async (req: PosUserRequest, res) => {
     if (policy.maintenanceMode) {
       res.status(403).json({ success: false, code: 'MAINTENANCE_MODE', error: policy.maintenanceMessage || 'Service under maintenance' }); return;
     }
-    if (policy.forceUpdate && compareSemver(String(req.body.appVersion || '0'), policy.minSupportedAppVersion) < 0) {
-      res.status(403).json({ success: false, code: 'UPDATE_REQUIRED', error: `App update required (minimum v${policy.minSupportedAppVersion})` }); return;
+    const installed = deviceMetadata(req.body || {});
+    if (policy.forceUpdate && isAppBelowMinimum(policy, installed.appVersion || '', installed.appVersionCode)) {
+      res.status(426).json({
+        success: false, code: 'UPDATE_REQUIRED', error: appUpdateRequiredMessage(policy), data: { appPolicy: policy },
+      });
+      return;
     }
     if (['SUSPENDED', 'ARCHIVED'].includes(access.businessData.status)) {
       res.status(403).json({ success: false, code: 'BUSINESS_BLOCKED', error: 'Business or application access blocked' }); return;
     }
-    const denial = await admitDevice(businessId, uid, deviceId, 'ticket', deviceMetadata(req.body || {}));
+    const denial = await admitDevice(businessId, uid, deviceId, 'ticket', installed);
     if (denial) { res.status(403).json({ success: false, code: denial.code, error: denial.message }); return; }
     res.status(201).json({ success: true, data: ticket });
   } catch (error) {
@@ -751,12 +770,14 @@ router.post('/ack', async (req: PosUserRequest, res) => {
       typeof appVersion === 'string' && appVersion.trim() ? appVersion.trim().slice(0, 64) : 'unknown';
 
     const ackAt = new Date().toISOString();
+    const deviceInfo = deviceMetadata(req.body);
     const lastClientSync = {
       at: ackAt,
       uid,
       email: req.userEmail || '',
       deviceId: trimmedDeviceId,
       appVersion: trimmedVersion,
+      appVersionCode: deviceInfo.appVersionCode,
       acknowledgedPlanId: acknowledgedPlanId ? String(acknowledgedPlanId) : null,
       acknowledgedPlanVersion: Number.isFinite(Number(acknowledgedPlanVersion))
         ? Number(acknowledgedPlanVersion)
@@ -767,7 +788,7 @@ router.post('/ack', async (req: PosUserRequest, res) => {
     };
 
     const denied = await admitDevice(trimmedBiz, uid, deviceId, 'ack', {
-      ...deviceMetadata(req.body),
+      ...deviceInfo,
       appVersion: trimmedVersion, email: req.userEmail || '', lastSyncAt: ackAt, lastClientSync,
       acknowledgedPolicyVersion: lastClientSync.acknowledgedPolicyVersion,
     });
@@ -969,9 +990,13 @@ router.post('/errors', async (req: PosUserRequest, res) => {
       appVersion: req.body?.appVersion,
       model: req.body?.model,
       androidVersion: req.body?.androidVersion,
+      manufacturer: req.body?.manufacturer,
+      androidSdkInt: req.body?.androidSdkInt,
       appVersionCode: req.body?.appVersionCode,
       occurredAt: req.body?.occurredAt,
+      occurredAtMs: req.body?.occurredAtMs,
       eventId: req.body?.eventId,
+      clientEventId: req.body?.clientEventId,
       severity: req.body?.severity,
       code: req.body?.code,
       screen: req.body?.screen,
@@ -980,12 +1005,20 @@ router.post('/errors', async (req: PosUserRequest, res) => {
       metadata: typeof req.body?.metadata === 'object' ? req.body.metadata : undefined,
     });
 
-    res.status(201).json({ success: true, data: created });
+    if ('duplicate' in created) {
+      res.status(200).json({ success: true, data: created });
+      return;
+    }
+    res.status(201).json({ success: true, data: created.entry });
   } catch (error) {
+    if (error instanceof InvalidBusinessErrorReport) {
+      res.status(400).json({ success: false, error: error.message });
+      return;
+    }
     console.error('Client /errors telemetry error:', error);
-    res.status(400).json({
+    res.status(503).json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to record business error',
+      error: 'Could not record this error report. Retry using the same event ID.',
     });
   }
 });
