@@ -1,6 +1,6 @@
 # MarkOS Android App & POS Backend — Updated Integration Handoff & Checklist
 
-**Admin Panel Repo Revision:** `Thiru-Selvam-06/pos-admin-panel@master` (`18ca753` + uncommitted `business-service.ts` `forceReauthAt` fix — deployed live)  
+**Admin Panel Repo Revision:** `Thiru-Selvam-06/pos-admin-panel@master` (`e5c5c2e` — deployed live)  
 **Android Reference Revision:** `Thiru-Selvam-06/MarkOS@main` (`d4fc766`)  
 **Firebase Project:** `pos-development-7fa10`  
 **Admin Console:** `https://pos-development-7fa10.web.app`  
@@ -15,7 +15,7 @@
 We acknowledged both review documents — `ANDROID_ADMIN_INTEGRATION_REPORT.md` ("Android and Admin
 Panel integration report") and `ADMIN_BACKEND_DEPENDENCIES.md` ("Admin backend dependencies") —
 and implemented & deployed the Admin backend fixes on `Thiru-Selvam-06/pos-admin-panel` (live at
-https://asia-south1-pos-development-7fa10.cloudfunctions.net/api, commit `7ae0f59`).
+https://asia-south1-pos-development-7fa10.cloudfunctions.net/api, commit `e5c5c2e`).
 
 Please pull the latest Admin contract details in `ANDROID_HANDOFF_CHECKLIST.md` and
 `ANDROID_ADMIN_CONNECTOR.md`, restore `MarkOsExcelExporter.kt` in `Thiru-Selvam-06/MarkOS`,
@@ -109,7 +109,7 @@ We formally acknowledge **both** documents from the Android integration review (
 
 ### 5. App Updates, Maintenance & Silent Config Rollouts (`appPolicy`)
 - [ ] **Backend resolves targeted rollouts (`SILENT_CONFIG`, `OPTIONAL`, `FORCE` across `ALL`, `TRIAL`, `PAID`, `SPECIFIC_BUSINESS`, `SPECIFIC_DEVICE`) and returns `downloadUrl`, `releaseNotes`, `remoteFlags`** *(Done — commit `5040c46`).*
-- [ ] Handle `appPolicy.maintenanceMode` full-screen maintenance lock using `appPolicy.maintenanceMessage`.
+- [ ] Handle `appPolicy.maintenanceMode` full-screen maintenance lock using `appPolicy.maintenanceMessage` **in real time (`<= 5s` via `platformConfig/clientPolicy` snapshot listener / FCM / periodic policy poll, not only on cold restart as observed on `versionCode=5`)**, and clear the overlay automatically when `maintenanceMode` returns to `false`.
 - [ ] Handle `appPolicy.updateMode` + `appPolicy.downloadUrl` + `appPolicy.minSupportedAppVersion`:
   - `FORCE` or `updateRequired && forceUpdate` -> Non-dismissible update dialog pointing to trusted `downloadUrl` / Play Store (add an interactive **`Update App`** CTA alongside `Refresh Status` & `Sign Out`, and trigger rollout checks on live listener/poll rather than waiting for cold restart as observed on `versionCode=5`).
   - `OPTIONAL` -> Dismissible update banner comparing `BuildConfig.VERSION_NAME` vs `latestAppVersion`.
@@ -128,7 +128,7 @@ We formally acknowledge **both** documents from the Android integration review (
 - [ ] **Enable FCM & Custom `FirebaseMessagingService`:** Remove `isAutoInitEnabled = false` in `MarkOsCloudFoundation.kt:532` (enable FCM `auto_init = true`), register a custom `MarkOsFirebaseMessagingService` in `AndroidManifest.xml`, and send the real FCM token via `POST /client/notifications/register` on workspace open and `onNewToken`.
 - [ ] **Request Runtime `POST_NOTIFICATIONS` Permission & Use Real Android Push Channels:** Prompt for `android.permission.POST_NOTIFICATIONS` on Android 13+ (API 33+) and create high-importance notification channels (`IMPORTANCE_HIGH` with `setAutoCancel(true)`) so admin alerts arrive as real Android push / heads-up notifications rather than staying only as a static bar inside the app.
 - [ ] **Fix Top-Bar Banner Staying Stuck / Persistent Too Long:** Ensure the foreground in-app notification banner/card strictly honors `displaySeconds` (auto-dismiss timer starts immediately when shown / image finishes loading, defaults cleanly e.g. `10s`, never stays pinned indefinitely in the top bar), immediately dismisses on tap/close, and calls `POST /client/notifications/{id}/dismiss` (with offline retry queue) so dismissed notices do not keep reappearing in the top bar.
-- [ ] **Render Centered `URGENT` / Image Popup Dialog in `PosMainContainer`:** Display centered countdown overlays (`displaySeconds`, `expiresAt`, `imageUrl`) for `URGENT` / `showAsPopup = true` / image notices while keeping standard text notices concise and auto-dismissing.
+- [ ] **Render Centered `URGENT` / Image / Reminder Popup Dialog in `PosMainContainer`:** Display centered countdown overlays (`displaySeconds`, `expiresAt`, `imageUrl`) for `URGENT`, `REMINDER` (`Send Contact Setup Reminder Popup`), and any `showAsPopup = true` / image notices, and keep standard text/trial-expiry banners concise and dismissible rather than pinned permanently across every screen.
 - [ ] **Keep Notification Polling Active & Unlock Paid Operational Sections (`biz_15c2ad50a7f0489e`):** Verify why `versionCode=5` fell back to `"Limited Workspace Access"` on `Quarterly Plan` (`PAID`, `OWNER`) and ensure `GET /client/notifications?businessId=...&deviceId=...` continues firing on launch, `onResume`, every 15s in foreground, and on `markos_broadcast` / `markos_sync` FCM wakeups.
 
 ### 7. Actionable Crash/Error Telemetry & Device Support (`POST /client/errors`, `GET/POST /client/support`)
