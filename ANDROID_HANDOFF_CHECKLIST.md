@@ -1,6 +1,6 @@
 # MarkOS Android App & POS Backend — Updated Integration Handoff & Checklist
 
-**Admin Panel Repo Revision:** `Thiru-Selvam-06/pos-admin-panel@master` (`18ca753` — deployed live)  
+**Admin Panel Repo Revision:** `Thiru-Selvam-06/pos-admin-panel@master` (`18ca753` + uncommitted `business-service.ts` `forceReauthAt` fix — deployed live)  
 **Android Reference Revision:** `Thiru-Selvam-06/MarkOS@main` (`d4fc766`)  
 **Firebase Project:** `pos-development-7fa10`  
 **Admin Console:** `https://pos-development-7fa10.web.app`  
@@ -47,11 +47,29 @@ We formally acknowledge **both** documents from the Android integration review (
 | **`POST /client/errors` device attestation (`client.ts`)** | Rejects `REVOKED` devices (`403`, `code: "DEVICE_REVOKED"`) via read-only lookup without allocating a new device admission slot, while permitting pre-admission bootstrap crash logs. | **Implemented & Deployed** |
 | **Archived / Trash visibility & Permanent Delete (`Businesses.tsx`, `BusinessDetails.tsx`, `business-service.ts`)** | Added **All / Active / Suspended / Archived / Trash** tabs on **Businesses** with one-click **Unarchive**, **Restore**, and Super Admin **Delete permanently** (`DELETE /businesses/:id/purge?force=true`, confirmed by typing `DELETE`). | **Implemented & Deployed** |
 | **`reportPolicySchema` `426` gate & `appPolicy.downloadUrl` (`client.ts`, `app-rollout-service.ts`)** | `GET /client/entitlements` now returns `plan.requiresReportPolicy` and `plan.reportPolicyCompatible`, and `appPolicy` returns `downloadUrl`, `updateMode`, `releaseNotes`, and `remoteFlags` from targeted App Rollouts. *(Note: `reportPolicySchema=1` hard blocking is intentionally kept soft via `reportPolicyCompatible` so legacy APKs are not locked out until you bump `minSupportedAppVersion` via App Rollouts / Client App Policy.)* | **Safe Rollout Ready** |
+| **`Archive / Trash -> Unarchive / Restore / Resume` `forceReauthAt` cleanup (`business-service.ts`)** | Tagged `forceReauthSource` (`'archive'`, `'trash'`, `'manual_logout'`) so `resumeBusiness`, `unarchive`, and `restore` clear `forceReauthAt` automatically unless `forceReauthSource === 'manual_logout'` — preventing unlocked Android devices from remaining stranded on `"Fresh sign-in required by administrator."` after Admin unarchives & resumes a business. | **Implemented & Deployed** |
 
 ### Open Items Still Requiring POS Backend / Android Repo Action (Confirmed Live)
 
 1. **POS Backend Repo (`default` codebase) — Missing Functions:** `firebase functions:list` on `pos-development-7fa10` shows `requestTwoFactorSms`, `verifyTwoFactorSms`, `commitAtomicCheckout`, and `reviewAtomicCheckout` are still missing (causing `"Could not send a code"` on Phone OTP). Admin Panel is isolated under `"codebase": "admin-panel"` (`--only functions:admin-panel`, no `--force`). Redeploy those 4 functions from the POS backend repo under `--only functions:default`.
 2. **Android Repo (`Thiru-Selvam-06/MarkOS`) — Missing File & Firebase JSONs:** `MarkOsExcelExporter.kt` is missing from `app/src/main/java/com/example/utils/` (breaking `MarkOsReportPdfExporter.kt` & `ProductSalesReportScreen.kt`), and Firebase client JSONs must be committed/configured before running Gradle `./gradlew ... :app:assembleDebug`.
+
+### Live End-to-End Verification Matrix (`10BE3C1T530006H` / `I2304` / Android 16 / `versionCode=5`, Business `"G"`)
+
+| Admin Panel Action Tested Live | Result on Phone (`versionCode=5`) | Action Needed (Side) |
+|---|---|---|
+| **Suspend / Resume Business** | **Live `< 5s`** — Lock screen (`"Business is suspended by administrator."`) & live auto-unlock on Resume. | **Working** |
+| **Archive -> Unarchive + Resume** | **Live `< 5s` (after Admin fix)** — Fixed `forceReauthAt` persistence in `business-service.ts`; Resume now auto-unlocks live. | **Fixed & Deployed (Admin)** |
+| **Subscription Assign Plan** (`Free Trial` -> `Monthly Plan` `PAID`) | **Live `< 5s`** — Trial expiry top bar vanished & `Account` plan updated live without restart. | **Working** |
+| **Revoke / Restore Device** | **Revoke required cold restart** to lock (`"This device has been revoked by administrator."`); **Restore auto-unlocked live**. | Add live `devices/{deviceId}` snapshot/FCM handling (`Android`) |
+| **Targeted `FORCE` App Rollout** (`v1.0.5` build 10) | **Applied on cold restart** (`"App update required (minimum v1.0.5, build 10 or later)"`); no live trigger before restart and no **`Update App`** button CTA. | Add live rollout listener/poll + `downloadUrl` button (`Android`) |
+| **Global `Maintenance Mode`** | **Applied on cold restart** (`"System is under scheduled maintenance. Please check back shortly."`); disabled back to `false` in Admin Console. | Add live `platformConfig/clientPolicy` reaction (`Android`) |
+| **Business Name Edit** (`"G"` -> `"G Store Live"` -> `"G"`) | Triggered `MarkOsEntitlementRepo` (`business_snapshot_changed`) and **did NOT trigger Account-only fallback**, but Home & Account labels kept old name until cold restart. | Refresh reactive store name label without restart (`Android`) |
+| **Support Bug Submission (`POST /client/errors`)** | Delivered `ERR_PRN_001` with `databaseSchemaVersion: 28`, `vivo I2304`, `Android 16`, `App v1.0 (Code 5)` cleanly; note `Send to Admin` button sits near bottom `[552,2318][995,2400]` behind edge-to-edge insets/IME. | Add `navigationBarsPadding` + `imePadding` (`Android`) |
+| **Feature & Report Access Overrides** (`pos.inventory: false`, `pos.reports.finance_accounting: false`) | `/client/ack` updated `reportPolicyVersion` (`4bbbd415fbfd0c14`), **but `OWNER` still accessed `Catalogue` & `Profit & Loss`** even after cold restart. | Enforce explicit `false` overrides for `OWNER` too (`Android`) |
+| **Remote Diagnostics (`CHECK_CONNECTION`)** | Command stayed `PENDING` across polls & restarts (`Never run` in Operations). | Wire `GET/POST /client/support` (`Android`) |
+| **Broadcasts, `URGENT`/`WARNING` Popups & Contact Reminder Popup** | Device polled `GET /client/notifications`, but `auto_init = false`, `POST_NOTIFICATIONS: granted=false`, `importance=NONE`, `/register` never called, no popup/heads-up notification shown; trial expiry bar stayed pinned across screens. | Enable FCM, `POST_NOTIFICATIONS`, heads-up channel & popup UI (`Android`) |
+| **Intermittent Account-Only Fallback (`"My POS Store"` / `"Limited Workspace Access"`)** | Triggered during workspace switches/re-logins when `logcat` hit `E/FirestoreError` (`operationType: "list", code: "UNKNOWN"`), resetting cloud discovery to `Businesses: 0` (`Staff`, `Standard Plan`) despite `OWNER` businesses existing on backend (`"X"`, `"T"`, `"Gappyyyy"`). | Preserve cached business / fall back to `GET /client/me` instead of resetting UI (`Android`) |
 
 ---
 
@@ -66,6 +84,8 @@ We formally acknowledge **both** documents from the Android integration review (
 
 ### 2. Sign-In Discovery, Gmail Duplicate Prevention & Recovery (`CloudConnectionViewModel.kt`)
 - [ ] **Backend `GET /client/me` returns normalized `role`, `memberStatus`, `ownerUserId`, `outletScope`, `assignedOutletIds`, `permissions`, `permissionsCustomized`, and auto-claims unclaimed email businesses** *(Done — commit `7ae0f59`).*
+- [ ] **Prevent `"My POS Store"` / `"Staff"` / `"Limited Workspace Access"` Account-Only Fallback on `FirestoreError` `list` (`UNKNOWN`):** Observed live on `10BE3C1T530006H` (`versionCode=5`) that when `Firestore` `list` queries fail transiently (`E/FirestoreError {"operationType":"list","category":"OTHER","code":"UNKNOWN"}`), Android drops from `Businesses: 1` (`OWNER`) to `Businesses: 0 ("Cloud account verified. No cloud business registered yet.")`, even while `/client/me` & `mark_os_session_gate_prefs` (`last_active_business_id`) hold valid active workspaces (`"X"`, `"T"`, `"G"`, etc.). Fall back directly to `GET /client/me` (with exponential retry) and **never** overwrite an authenticated owner session with default `My POS Store` / `Staff` / Account-only UI on a transient Firestore `list` error.
+- [ ] **Refresh Live Store Title on Rename (`business_snapshot_changed`):** Observed that renaming `"G"` -> `"G Store Live"` emits `MarkOsEntitlementRepo: business_snapshot_changed` cleanly without locking Access, but Home/Account headers keep displaying the old store name until cold restart. Recompose/bind UI headers to the live business snapshot.
 - [ ] Integrate `GET /client/me` directly into Android's Google/Phone/Email login & workspace discovery **before** triggering new-business creation.
 - [ ] If `GET /client/me` returns an `ARCHIVED` or `SUSPENDED` business and zero `ACTIVE` businesses, display the workspace locked/archived screen rather than silently creating a duplicate business.
 - [ ] If Phone OTP and Google Sign-In are both used for the same owner account, link providers via Firebase Auth `linkWithCredential` so both resolve to the same `uid`.
@@ -79,7 +99,7 @@ We formally acknowledge **both** documents from the Android integration review (
 
 ### 4. Capabilities, Granular Report Tree & Enforcement States
 - [ ] **Backend normalizes owner vs staff roles (`OWNER` cannot be spoofed by member index), respects explicit `false` overrides, and returns structured error `code`s** *(Done — commit `7ae0f59`).*
-- [ ] Enforce explicit `false` capability denials before `"pos.*"` wildcard across navigation, Home shortcuts, report drill-downs (`pos.reports.*` + `pos.reports.gst.*`), exports/PDF/Excel shares, and background jobs.
+- [ ] Enforce explicit `false` capability denials before `"pos.*"` wildcard across **BOTH Owners (`OWNER`) and Staff** across navigation, Home shortcuts, `Catalogue` / `Add Product`, report drill-downs (`pos.reports.*` + `pos.reports.gst.*`, e.g., `Finance & Accounting -> Profit & Loss`), exports/PDF/Excel shares, and background jobs. *(Verified live on `versionCode=5` that setting `pos.inventory: false` and `pos.reports.finance_accounting: false` synced `policyVersion` via `POST /client/ack`, yet the `OWNER` account still opened `Catalogue` and `Profit & Loss` even after cold restart.)*
 - [ ] Enforce `enforcement.accessMode`:
   - `FULL` (`TRIAL` / `PAID`) -> Read + Write
   - `EXPIRING_WARNING` (`EXPIRING`) -> Read + Write + show `daysUntilExpiry` banner
@@ -91,7 +111,7 @@ We formally acknowledge **both** documents from the Android integration review (
 - [ ] **Backend resolves targeted rollouts (`SILENT_CONFIG`, `OPTIONAL`, `FORCE` across `ALL`, `TRIAL`, `PAID`, `SPECIFIC_BUSINESS`, `SPECIFIC_DEVICE`) and returns `downloadUrl`, `releaseNotes`, `remoteFlags`** *(Done — commit `5040c46`).*
 - [ ] Handle `appPolicy.maintenanceMode` full-screen maintenance lock using `appPolicy.maintenanceMessage`.
 - [ ] Handle `appPolicy.updateMode` + `appPolicy.downloadUrl` + `appPolicy.minSupportedAppVersion`:
-  - `FORCE` or `updateRequired && forceUpdate` -> Non-dismissible update dialog pointing to trusted `downloadUrl` / Play Store.
+  - `FORCE` or `updateRequired && forceUpdate` -> Non-dismissible update dialog pointing to trusted `downloadUrl` / Play Store (add an interactive **`Update App`** CTA alongside `Refresh Status` & `Sign Out`, and trigger rollout checks on live listener/poll rather than waiting for cold restart as observed on `versionCode=5`).
   - `OPTIONAL` -> Dismissible update banner comparing `BuildConfig.VERSION_NAME` vs `latestAppVersion`.
   - `SILENT_CONFIG` -> Apply `appPolicy.remoteFlags` silently (feature toggles, banners, pre-bundled `<activity-alias>` launcher icon variants) with no dialog.
 
@@ -113,8 +133,8 @@ We formally acknowledge **both** documents from the Android integration review (
 
 ### 7. Actionable Crash/Error Telemetry & Device Support (`POST /client/errors`, `GET/POST /client/support`)
 - [ ] **Backend `/client/errors` (rejects `REVOKED` devices without allocating slots) and `/client/support` (`CHECK_CONNECTION`, `REFRESH_ACCESS`, `REGISTER_PUSH`) live** *(Done — commit `7ae0f59`).*
-- [ ] Wire `MarkOsCrashRecorder.kt` / `BackendDiagnostics.kt` to a bounded durable queue sending sanitized error events (`eventId`, original `uid`, `businessId`, `deviceId`, `severity`, `code`, `screen`, `message`, `stackTrace`) to `POST /client/errors` without crossing workspaces on retry.
-- [ ] Wire `SyncAndDevicesScreen.kt` + `AdminPanelConnector.kt` to `GET /client/support` & `POST /client/support` so admins can trigger remote `CHECK_CONNECTION`, `REFRESH_ACCESS`, and `REGISTER_PUSH` commands and receive structured diagnostics (`network`, `auth`, `entitlements`, `ticket`, `ack`, `notifications`, `push`, `sync`).
+- [ ] Wire `MarkOsCrashRecorder.kt` / `BackendDiagnostics.kt` to a bounded durable queue sending sanitized error events (`eventId`, original `uid`, `businessId`, `deviceId`, `severity`, `code`, `screen`, `message`, `stackTrace`) to `POST /client/errors` without crossing workspaces on retry. Also add `navigationBarsPadding()` + `imePadding()` on `Help, Tutorials & Support Center -> Bug` so `Save Report` / `Send to Admin` (`[552,2318][995,2400]` on `I2304`) stay clear of Android 16 edge-to-edge gesture bars and the soft keyboard.
+- [ ] Wire `SyncAndDevicesScreen.kt` + `AdminPanelConnector.kt` to `GET /client/support` & `POST /client/support` so admins can trigger remote `CHECK_CONNECTION`, `REFRESH_ACCESS`, and `REGISTER_PUSH` commands and receive structured diagnostics (`network`, `auth`, `entitlements`, `ticket`, `ack`, `notifications`, `push`, `sync`). *(Verified live on `versionCode=5` that `CHECK_CONNECTION` stayed `PENDING` across polls and cold restarts.)*
 
 ### 8. Team Access & Invitations Parity (`CloudTeamAccessRepository.kt`)
 - [ ] Verify rules parity and wire `POST /client/invitations/{id}/accept` and owner-only `POST /client/businesses/{businessId}/members/{uid}/restore` so plan seat limits (`userLimit`) apply transactionally.
