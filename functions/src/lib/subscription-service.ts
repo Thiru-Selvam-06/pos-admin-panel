@@ -66,11 +66,20 @@ export function buildUnassignedTrialSubscription(
   businessId: string,
   rawBiz: any,
 ): SubscriptionDoc & { status: SubscriptionStatus } {
-  const createdIso = toIsoString(rawBiz?.createdAt, rawBiz?.createdAtMs);
-  const updatedIso = toIsoString(rawBiz?.updatedAt ?? rawBiz?.createdAt, rawBiz?.updatedAtMs ?? rawBiz?.createdAtMs);
-  const startMs = new Date(createdIso).getTime();
-  const safeStartMs = Number.isFinite(startMs) && startMs > 0 ? startMs : Date.now();
-  const trialEndsIso = new Date(safeStartMs + 7 * 24 * 60 * 60 * 1000).toISOString();
+  // Never start a fresh trial from login/ticket issue time. Keep the same
+  // millisecond boundary for Firestore Timestamps and serialized exports.
+  const raw = rawBiz?.createdAt;
+  const seconds = raw?._seconds ?? raw?.seconds;
+  const nanos = raw?._nanoseconds ?? raw?.nanoseconds ?? 0;
+  const startMs = typeof raw?.toMillis === 'function' ? Math.floor(raw.toMillis())
+    : Number.isSafeInteger(seconds) && Number.isInteger(nanos) && nanos >= 0 && nanos < 1e9
+      ? seconds * 1000 + Math.floor(nanos / 1e6)
+      : typeof raw === 'string' ? Date.parse(raw) : raw ?? rawBiz?.createdAtMs;
+  const duration = 7 * 24 * 60 * 60 * 1000;
+  const safeStartMs = Number.isSafeInteger(startMs) && startMs > 0 && startMs <= Date.now() ? startMs : 0;
+  const createdIso = new Date(safeStartMs).toISOString();
+  const updatedIso = toIsoString(rawBiz?.updatedAt ?? createdIso, rawBiz?.updatedAtMs);
+  const trialEndsIso = new Date(safeStartMs + duration).toISOString();
   const planTier =
     typeof rawBiz?.planTier === 'string' && rawBiz.planTier.trim()
       ? rawBiz.planTier.trim()

@@ -5,7 +5,7 @@ import * as functions from 'firebase-functions';
 import { OfflineTicketPayload, OfflineTicketResponse, PlanDoc } from '../types';
 import { writeAuditLog } from './audit-service';
 import { db } from './firebase-admin';
-import { computeStatus } from './subscription-service';
+import { computeStatus, buildUnassignedTrialSubscription } from './subscription-service';
 
 const MAX_OFFLINE_MS = 72 * 60 * 60 * 1000; // 72 hours per Blueprint V3.2
 
@@ -184,18 +184,9 @@ export async function buildSignedTicketForBusiness(
     }
   } else {
     // Unassigned Android business starts in default 7-day trial
-    const createdIso =
-      typeof bizData?.createdAt === 'string'
-        ? bizData.createdAt
-        : typeof bizData?.createdAt?._seconds === 'number'
-          ? new Date(bizData.createdAt._seconds * 1000).toISOString()
-          : typeof bizData?.createdAt?.toDate === 'function'
-            ? bizData.createdAt.toDate().toISOString()
-            : new Date(nowMs).toISOString();
-    const createdMs = new Date(createdIso).getTime();
-    const safeStartMs = Number.isFinite(createdMs) && createdMs > 0 ? createdMs : nowMs;
-    subExpiryIso = new Date(safeStartMs + 7 * 24 * 60 * 60 * 1000).toISOString();
-    state = isBusinessBlocked || new Date(subExpiryIso).getTime() <= nowMs ? 'FROZEN' : 'TRIAL';
+    const trial = buildUnassignedTrialSubscription(trimmedId, bizData);
+    subExpiryIso = trial.expiresAt;
+    state = isBusinessBlocked || trial.status !== 'TRIAL' ? 'FROZEN' : 'TRIAL';
     const isAllowed = state !== 'FROZEN';
     capabilities = {
       ...Object.fromEntries(DEFAULT_POS_CAPABILITY_KEYS.map((k) => [k, isAllowed])),
