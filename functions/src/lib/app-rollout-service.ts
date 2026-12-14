@@ -13,6 +13,7 @@ import { getClientAppPolicy } from './business-service';
 import { compareSemver } from '../middleware/sanitize';
 import { auth, db } from './firebase-admin';
 import { getSubscription } from './subscription-service';
+import { appUpdateUrl, validVersionCode } from './client-app-policy';
 
 const RELEASES_COL = 'appReleases';
 const ROLLOUTS_COL = 'appRollouts';
@@ -50,10 +51,9 @@ function sanitizeUrl(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
-  if (!/^https:\/\/[^\s]+$/i.test(trimmed)) {
-    throw new Error('Download/Store URL must start with https://');
-  }
-  return trimmed.slice(0, 500);
+  const url = appUpdateUrl(trimmed);
+  if (!url) throw new Error('Download/Store URL must be a valid HTTPS link of up to 500 characters');
+  return url;
 }
 
 export async function listAppReleases(): Promise<AppReleaseDoc[]> {
@@ -337,7 +337,9 @@ async function dispatchRolloutPush(rule: AppRolloutRuleDoc): Promise<number> {
             uid,
             versionName: rule.versionName,
             mode: rule.mode,
-            ...(rule.downloadUrl && { downloadUrl: rule.downloadUrl }),
+            ...(rule.downloadUrl && { downloadUrl: rule.downloadUrl, updateUrl: rule.downloadUrl }),
+            ...(rule.versionCode && { versionCode: String(rule.versionCode) }),
+            ...(rule.mode === 'FORCE' && rule.versionCode && { minVersionCode: String(rule.versionCode) }),
             ...(rule.remoteFlags && { remoteFlags: JSON.stringify(rule.remoteFlags) }),
           },
           android: {
@@ -405,6 +407,7 @@ export function resolveEffectivePolicyFromRules(
   rollouts: AppRolloutRuleDoc[],
   context: { businessId: string; deviceId?: string; subscriptionStatus: SubscriptionStatus },
 ): ClientAppPolicyDoc {
+  const baseUrl = appUpdateUrl(basePolicy.updateUrl) ?? appUpdateUrl(basePolicy.downloadUrl);
   const matching = rollouts
     .filter((r) => matchesTarget(r, context))
     .sort((a, b) => {
@@ -414,7 +417,7 @@ export function resolveEffectivePolicyFromRules(
     });
 
   if (matching.length === 0) {
-    return basePolicy;
+    return baseUrl ? { ...basePolicy, downloadUrl: baseUrl, updateUrl: baseUrl } : basePolicy;
   }
 
   // Merge remote flags cleanly from general -> most specific; winning rule sets mode/version/url
@@ -439,15 +442,24 @@ export function resolveEffectivePolicyFromRules(
       ? winning.versionName
       : basePolicy.minSupportedAppVersion
     : basePolicy.minSupportedAppVersion;
+  const releaseCode = validVersionCode(winning.versionCode);
+  const baseMinCode = validVersionCode(basePolicy.minVersionCode);
+  const minVersionCode = isForced ? Math.max(baseMinCode ?? 0, releaseCode ?? 0) || undefined : baseMinCode;
+  const releaseSupportsMinimum = !(isForced || basePolicy.forceUpdate)
+    || (compareSemver(winning.versionName, minVersion) >= 0
+      && (minVersionCode === undefined || (releaseCode !== undefined && releaseCode >= minVersionCode)));
+  const updateUrl = (releaseSupportsMinimum ? appUpdateUrl(winning.downloadUrl) : undefined) ?? baseUrl;
 
   return {
     ...basePolicy,
     minSupportedAppVersion: minVersion,
+    minVersionCode,
     latestAppVersion: latestVersion,
     forceUpdate: Boolean(basePolicy.forceUpdate || isForced),
     updateMode: winning.mode,
     rolloutId: winning.id,
-    downloadUrl: winning.downloadUrl || basePolicy.downloadUrl,
+    downloadUrl: updateUrl,
+    updateUrl,
     releaseNotes: winning.releaseNotes || basePolicy.releaseNotes,
     ...(Object.keys(mergedFlags).length > 0 && { remoteFlags: mergedFlags }),
   };
