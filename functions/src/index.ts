@@ -65,8 +65,7 @@ app.get('/health', rateLimit({ keyPrefix: 'health', maxRequests: 60 }), (_req, r
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
-// Public ES256 verification keyset for Android POS TicketVerifier (no private material)
-app.get('/pos/jwks', rateLimit({ keyPrefix: 'pos-jwks', maxRequests: 60 }), (_req, res) => {
+function sendPublicTicketJwks(_req: express.Request, res: express.Response) {
   try {
     const data = getPublicTicketJwks();
     res.setHeader('Cache-Control', 'public, max-age=300');
@@ -78,7 +77,11 @@ app.get('/pos/jwks', rateLimit({ keyPrefix: 'pos-jwks', maxRequests: 60 }), (_re
       error: error instanceof Error ? error.message : 'Failed to load ticket verification keys',
     });
   }
-});
+}
+
+// Public ES256 verification keyset for Android POS TicketVerifier (no private material)
+app.get('/pos/jwks', rateLimit({ keyPrefix: 'pos-jwks', maxRequests: 60 }), sendPublicTicketJwks);
+app.get('/client/jwks', rateLimit({ keyPrefix: 'pos-jwks', maxRequests: 60 }), sendPublicTicketJwks);
 
 // Authenticated health metrics endpoint
 app.get(
