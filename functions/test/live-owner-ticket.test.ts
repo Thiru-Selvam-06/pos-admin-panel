@@ -10,14 +10,16 @@ describe('Live owner tickets and account/device binding', () => {
   let originalKey: string | undefined;
   let subscription: any;
   let business: any;
+  let plan: any;
   beforeEach(() => {
     originalKey = process.env.TICKET_ES256_PRIVATE_KEY;
     process.env.TICKET_ES256_PRIVATE_KEY = key.privateKey.export({format:'pem',type:'pkcs8'}).toString();
     originalCollection = db.collection;
     business = {ownerUserId:'owner',status:'ACTIVE',createdAt:new Date().toISOString()};
     subscription = null;
+    plan = null;
     (db as any).collection = (collection: string) => ({doc: () => ({get: async () => {
-      const value = collection === 'businesses' ? business : collection === 'subscriptions' ? subscription : null;
+      const value = collection === 'businesses' ? business : collection === 'subscriptions' ? subscription : collection === 'plans' ? plan : null;
       return {exists:value !== null,data:() => value};
     }})});
   });
@@ -72,6 +74,24 @@ describe('Live owner tickets and account/device binding', () => {
     result = await buildSignedTicketForBusiness('business',{uid:'owner',deviceId:'one'});
     expect(result.state).to.equal('FROZEN');
     expect(result.capabilities['pos.*']).not.to.equal(true);
+  });
+
+  it('keeps explicit paid-plan ceilings identical for owners and staff', async () => {
+    subscription = {planId:'LIMITED',planVersion:2,expiresAt:new Date(Date.now()+86400000).toISOString()};
+    plan = {versions:[{version:1,capabilities:{'pos.*':true}},
+      {version:2,capabilities:{'pos.billing':true}}]};
+    for (const uid of ['owner','staff']) {
+      const ticket = await buildSignedTicketForBusiness('business',{uid,deviceId:'phone'});
+      expect(ticket.capabilities['pos.billing']).to.equal(true);
+      expect(ticket.capabilities['pos.inventory']).to.equal(false);
+      expect(ticket.capabilities['pos.*']).not.to.equal(true);
+    }
+    subscription.capabilities = {};
+    expect((await buildSignedTicketForBusiness('business')).capabilities['pos.billing']).to.equal(false);
+    subscription.capabilities = {'pos.*':true,'pos.billing':false};
+    const denied = await buildSignedTicketForBusiness('business');
+    expect(denied.capabilities['pos.billing']).to.equal(false);
+    expect(denied.capabilities['pos.inventory']).to.equal(true);
   });
 
   it('enforces explicit report restrictions for an owner and limits an offline ticket to the exception expiry', async () => {

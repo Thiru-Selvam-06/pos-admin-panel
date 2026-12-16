@@ -141,6 +141,7 @@ export async function buildSignedTicketForBusiness(
   };
   let subExpiryIso: string | null = null;
   let hasPlanReportRules = false;
+  let hasExplicitPlanPolicy = false;
 
   const DEFAULT_POS_CAPABILITY_KEYS = [
     'pos.billing',
@@ -162,13 +163,13 @@ export async function buildSignedTicketForBusiness(
     const isAllowed = !isBusinessBlocked && state !== 'FROZEN';
     capabilities = Object.fromEntries(DEFAULT_POS_CAPABILITY_KEYS.map((k) => [k, isAllowed]));
 
+    let rawPolicy = subData.capabilities ?? bizData.entitlementCapabilities;
     if (subData.planId) {
       const planDoc = await db.collection('plans').doc(String(subData.planId)).get();
       if (planDoc.exists) {
         const plan = planDoc.data() as PlanDoc;
-        const versionObj =
-          (plan.versions || []).find((v) => v.version === subData.planVersion) ||
-          (plan.versions || [])[0];
+        const versionObj = (plan.versions || []).find((v) => v.version === planVersion);
+        rawPolicy ??= versionObj?.capabilities ?? (plan as any).capabilities;
         if (versionObj) {
           hasPlanReportRules = Object.keys(versionObj.capabilities || {}).some((key) =>
             Object.prototype.hasOwnProperty.call(reportLabels, key),
@@ -180,6 +181,19 @@ export async function buildSignedTicketForBusiness(
               );
           limits = versionObj.limits || limits;
         }
+      }
+    }
+    // An absent legacy policy retains its existing defaults. An explicit policy,
+    // including an empty one, is the plan ceiling for owners and staff alike.
+    if (rawPolicy != null) {
+      hasExplicitPlanPolicy = true;
+      const policy: Record<string, boolean> = Array.isArray(rawPolicy)
+        ? Object.fromEntries(rawPolicy.filter((key: unknown) => typeof key === 'string').map((key: string) => [key, true]))
+        : Object.fromEntries(Object.entries(rawPolicy).filter(([, value]) => typeof value === 'boolean')) as Record<string, boolean>;
+      capabilities = Object.fromEntries(Object.entries(policy).map(([key, value]) => [key, isAllowed && value]));
+      for (const key of DEFAULT_POS_CAPABILITY_KEYS) {
+        capabilities[key] = isAllowed && policy[key] !== false && policy['pos.*'] !== false && policy['*'] !== false &&
+          (policy[key] === true || policy['pos.*'] === true || policy['*'] === true);
       }
     }
   } else {
@@ -246,7 +260,7 @@ export async function buildSignedTicketForBusiness(
   // Allow all features by default for both Owner and Staff until Admin blocks something;
   // when anything is blocked, omit pos.* so non-blocked features stay true while blocked
   // features/reports remain false across the entire business.
-  if (!isBusinessBlocked && state !== 'FROZEN' && capabilities['pos.*'] !== false) {
+  if (!hasExplicitPlanPolicy && !isBusinessBlocked && state !== 'FROZEN' && capabilities['pos.*'] !== false) {
     if (hasExplicitFalseRestriction) {
       delete capabilities['pos.*'];
       for (const key of DEFAULT_POS_CAPABILITY_KEYS) {

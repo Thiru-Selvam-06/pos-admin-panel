@@ -19,7 +19,7 @@ describe('Ticket refresh across trial expiry and paid activation', () => {
     const previousKey = process.env.TICKET_ES256_PRIVATE_KEY;
     let now = registration;
     let subscription: Record<string, unknown> | undefined;
-    const plan = { versions: [{ version: 1, capabilities: { 'pos.loyalty': false } }] };
+    const plan = { versions: [{ version: 1, capabilities: { 'pos.*': true, 'pos.loyalty': false } }] };
     const ticket = (uid: string, deviceId: string) =>
       buildSignedTicketForBusiness('demo-business', { uid, deviceId });
     try {
