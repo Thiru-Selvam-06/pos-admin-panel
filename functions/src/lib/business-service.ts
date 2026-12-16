@@ -549,13 +549,23 @@ export async function resumeBusiness(
     throw new Error('Business is not suspended');
   }
 
+  const beforeAny = before as any;
+  const shouldClearArchiveReauth =
+    Boolean(beforeAny?.forceReauthAt) && beforeAny?.forceReauthSource !== 'manual_logout';
   const nowIso = new Date().toISOString();
   await businessRef.update({
     status: 'ACTIVE',
+    ...(shouldClearArchiveReauth && {
+      forceReauthAt: FieldValue.delete(),
+      forceReauthSource: FieldValue.delete(),
+    }),
     updatedAt: FieldValue.serverTimestamp(),
   });
 
-  const after = { ...before, status: 'ACTIVE' as const, updatedAt: nowIso };
+  const { forceReauthAt: _prevReauth, forceReauthSource: _prevSource, ...beforeRest } = beforeAny;
+  const after = shouldClearArchiveReauth
+    ? { ...beforeRest, status: 'ACTIVE' as const, updatedAt: nowIso }
+    : { ...before, status: 'ACTIVE' as const, updatedAt: nowIso };
 
   // Write audit log
   await writeAuditLog({
@@ -789,6 +799,7 @@ export async function archiveBusiness(
   await businessRef.update({
     status: 'ARCHIVED',
     forceReauthAt: now,
+    forceReauthSource: 'archive',
     updatedAt: FieldValue.serverTimestamp(),
   });
 
@@ -841,9 +852,17 @@ export async function changeBusinessRecoveryState(
       if (before.status !== 'ARCHIVED' || before.trash) throw new Error('This business cannot be unarchived');
       after = { status: 'SUSPENDED', trash: null };
     }
+    const shouldClearRecoveryReauth =
+      (action === 'unarchive' || action === 'restore') &&
+      Boolean((business as any).forceReauthAt) &&
+      (business as any).forceReauthSource !== 'manual_logout';
     tx.update(ref, {
       status: after.status, trash: after.trash || FieldValue.delete(), updatedAt: FieldValue.serverTimestamp(),
-      ...(action === 'trash' && { forceReauthAt: updatedAt }),
+      ...(action === 'trash' && { forceReauthAt: updatedAt, forceReauthSource: 'trash' }),
+      ...(shouldClearRecoveryReauth && {
+        forceReauthAt: FieldValue.delete(),
+        forceReauthSource: FieldValue.delete(),
+      }),
     });
     const audit = buildAuditLogEntry({
       adminUid, adminEmail, action: 'biz.' + action, resourceType: 'business', resourceId: businessId, before, after,
@@ -1141,6 +1160,7 @@ export async function forceLogoutBusiness(
   const forceReauthAt = new Date().toISOString();
   await bizRef.update({
     forceReauthAt,
+    forceReauthSource: 'manual_logout',
     updatedAt: FieldValue.serverTimestamp(),
   });
 

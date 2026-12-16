@@ -14,7 +14,7 @@ import { evaluateBusinessDiagnostics } from '../src/lib/business-diagnostics';
 import { activeAccessOverrides } from '../src/lib/access-overrides';
 import { canPurgeBusiness } from '../src/lib/business-service';
 import { matchesBroadcastTarget } from '../src/lib/broadcast-target';
-import { deviceMetadata, parseDiagnostic } from '../src/lib/device-support';
+import { deviceMetadata, normalizeSupportCommandStatus, parseDiagnostic } from '../src/lib/device-support';
 import { resolveEffectivePolicyFromRules } from '../src/lib/app-rollout-service';
 import { isAppBelowMinimum } from '../src/lib/client-app-policy';
 import { isEligibleSaleForTotals } from '../src/lib/report-service';
@@ -54,6 +54,13 @@ describe('Functions Core Security & Logic', () => {
         .to.throw('Invalid diagnostic check');
       expect(deviceMetadata({ model: ' Test phone ', appVersionCode: '15', androidSdkInt: -2 }))
         .to.include({ model: 'Test phone', appVersionCode: 15, androidSdkInt: undefined });
+      expect(normalizeSupportCommandStatus('REJECTED')).to.equal('FAILED');
+      expect(normalizeSupportCommandStatus('COMPLETED')).to.equal('APPLIED');
+      expect(normalizeSupportCommandStatus('UNKNOWN')).to.equal(null);
+      const mapReport = parseDiagnostic({ network: { ok: true, detail: 'Reachable' }, push: 'SKIPPED' }, now, 'cmd-support-123');
+      expect(mapReport.referenceId).to.equal('cmd-support-123');
+      expect(mapReport.checks).to.deep.include({ id: 'network', status: 'PASSED', detail: 'Reachable' });
+      expect(mapReport.checks).to.deep.include({ id: 'push', status: 'SKIPPED', detail: 'SKIPPED' });
     });
   });
 

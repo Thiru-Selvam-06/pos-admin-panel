@@ -647,6 +647,9 @@ router.get('/entitlements', async (req: PosUserRequest, res) => {
           currentVersion: subscription?.planVersion || 1,
           visibility: planDoc?.visibility || 'PUBLIC',
           capabilities: signedTicket.capabilities,
+          deniedCapabilities: Object.entries(signedTicket.capabilities)
+            .filter(([, allowed]) => allowed === false)
+            .map(([capability]) => capability),
           limits: signedTicket.limits,
           hasCustomOverrides: Boolean(activeAccessOverrides(biz.accessOverrides)),
           requiresReportPolicy: Boolean(signedTicket.requiresReportPolicy),
@@ -970,7 +973,10 @@ async function deviceSupportRequest(req: PosUserRequest, res: import('express').
       return;
     }
     const data = await clientDeviceSupport(input.businessId, input.deviceId, req.userUid!, req.method === 'POST' ? {
-      commandId: input.commandId, status: input.status, detail: input.detail, diagnostic: input.diagnostic,
+      commandId: req.params.commandId || input.commandId,
+      status: input.status,
+      detail: input.detail ?? input.message,
+      diagnostic: input.diagnostic ?? input.diagnostics,
     } : undefined);
     if (!data) {
       res.status(403).json({ success: false, code: 'DEVICE_SUPPORT_DENIED', error: 'Device support requires the active workspace and registered user' });
@@ -984,6 +990,7 @@ async function deviceSupportRequest(req: PosUserRequest, res: import('express').
 
 router.get('/support', deviceSupportRequest);
 router.post('/support', deviceSupportRequest);
+router.post('/support/:commandId/ack', deviceSupportRequest);
 
 async function validateErrorClientContext(
   req: PosUserRequest,
@@ -1034,7 +1041,7 @@ router.post('/errors/screenshot-upload-url', async (req: PosUserRequest, res) =>
       uid: ctx.uid,
       contentType: req.body?.contentType,
       filename: req.body?.filename,
-      sizeBytes: req.body?.sizeBytes,
+      sizeBytes: req.body?.sizeBytes ?? req.body?.byteSize,
     });
     res.json({ success: true, data });
   } catch (error) {
@@ -1056,7 +1063,7 @@ router.post('/errors/screenshot', async (req: PosUserRequest, res) => {
       uid: ctx.uid,
       contentType: req.body?.contentType,
       filename: req.body?.filename,
-      dataBase64: req.body?.dataBase64,
+      dataBase64: req.body?.dataBase64 ?? req.body?.base64 ?? req.body?.imageBase64,
     });
     res.status(201).json({ success: true, data });
   } catch (error) {

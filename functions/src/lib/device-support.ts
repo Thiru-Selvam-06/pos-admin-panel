@@ -29,8 +29,68 @@ export function deviceMetadata(source: Record<string, unknown>) {
   };
 }
 
-export function parseDiagnostic(input: unknown, now = new Date()): DeviceDiagnosticReport {
-  const report = input as Partial<DeviceDiagnosticReport> | null;
+export function normalizeSupportCommandStatus(status: unknown): 'APPLIED' | 'FAILED' | null {
+  if (status === 'APPLIED' || status === 'COMPLETED') return 'APPLIED';
+  if (status === 'FAILED' || status === 'REJECTED') return 'FAILED';
+  return null;
+}
+
+function normalizeMapCheckEntry(
+  id: string,
+  value: unknown,
+): { id: DeviceDiagnosticReport['checks'][number]['id']; status: 'PASSED' | 'FAILED' | 'SKIPPED'; detail?: string; httpStatus?: number } | null {
+  if (!diagnosticChecks.has(id) || value === undefined || value === null) return null;
+  const typedId = id as DeviceDiagnosticReport['checks'][number]['id'];
+  if (typeof value === 'boolean') {
+    return { id: typedId, status: value ? 'PASSED' : 'FAILED' };
+  }
+  if (typeof value === 'string') {
+    const upper = value.trim().toUpperCase();
+    const status = upper === 'FAILED' || upper === 'ERROR' || upper === 'FALSE'
+      ? 'FAILED'
+      : upper === 'SKIPPED' ? 'SKIPPED' : 'PASSED';
+    return { id: typedId, status, detail: shortText(value, 240) };
+  }
+  if (typeof value === 'object') {
+    const entry = value as Record<string, unknown>;
+    const rawStatus = typeof entry.status === 'string' ? entry.status.trim().toUpperCase() : '';
+    const status = rawStatus === 'FAILED' || rawStatus === 'ERROR' || entry.ok === false
+      ? 'FAILED'
+      : rawStatus === 'SKIPPED' ? 'SKIPPED' : 'PASSED';
+    const httpStatus = Number.isInteger(entry.httpStatus) && Number(entry.httpStatus) >= 100 && Number(entry.httpStatus) <= 599
+      ? Number(entry.httpStatus) : undefined;
+    return {
+      id: typedId,
+      status,
+      ...(shortText(entry.detail ?? entry.message, 240) !== undefined && { detail: shortText(entry.detail ?? entry.message, 240) }),
+      ...(httpStatus !== undefined && { httpStatus }),
+    };
+  }
+  return null;
+}
+
+export function parseDiagnostic(
+  input: unknown,
+  now = new Date(),
+  fallbackReferenceId?: string,
+): DeviceDiagnosticReport {
+  const report = input as Partial<DeviceDiagnosticReport> & Record<string, unknown> | null;
+  if (report && typeof report === 'object' && !Array.isArray(report.checks)) {
+    const nestedMap = report.checks && typeof report.checks === 'object' && !Array.isArray(report.checks)
+      ? (report.checks as Record<string, unknown>)
+      : report;
+    const mappedChecks = Object.entries(nestedMap)
+      .map(([key, value]) => normalizeMapCheckEntry(key, value))
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+    if (mappedChecks.length > 0 && supportId(report.referenceId || fallbackReferenceId) &&
+        String(report.referenceId || fallbackReferenceId).length >= 8) {
+      const refId = String(report.referenceId || fallbackReferenceId);
+      const timestamp = typeof report.occurredAt === 'string' ? Date.parse(report.occurredAt) : NaN;
+      const occurredAt = Number.isFinite(timestamp) && timestamp <= now.getTime() + 5 * 60_000
+        ? new Date(timestamp).toISOString() : now.toISOString();
+      return { referenceId: refId, occurredAt, receivedAt: now.toISOString(), checks: mappedChecks };
+    }
+  }
   if (!report || !supportId(report.referenceId) || report.referenceId.length < 8 ||
       !Array.isArray(report.checks) || !report.checks.length || report.checks.length > diagnosticChecks.size) {
     throw new Error('Invalid diagnostic report');
@@ -98,7 +158,9 @@ export async function clientDeviceSupport(
   if (!supportId(businessId) || !supportId(deviceId)) throw new Error('Invalid business or device ID');
   const business = db.collection('businesses').doc(businessId);
   const support = business.collection('deviceSupport').doc(deviceId);
-  const diagnostic = submission?.diagnostic === undefined ? undefined : parseDiagnostic(submission.diagnostic);
+  const diagnostic = submission?.diagnostic === undefined
+    ? undefined
+    : parseDiagnostic(submission.diagnostic, new Date(), submission.commandId);
   if (submission && !diagnostic && !submission.commandId) throw new Error('Submit a report or a command result');
   return db.runTransaction(async tx => {
     const [biz, device, member, state] = await Promise.all([
@@ -116,15 +178,16 @@ export async function clientDeviceSupport(
         ? { command: command as DeviceSupportCommand } : {};
     }
     if (submission.commandId) {
+      const normalizedStatus = normalizeSupportCommandStatus(submission.status);
       if (!match || match.id !== submission.commandId) throw new Error('Support action no longer matches this device');
-      if (submission.status !== 'APPLIED' && submission.status !== 'FAILED') throw new Error('Invalid support action result');
+      if (!normalizedStatus) throw new Error('Invalid support action result');
       if (match.status !== 'PENDING') return { referenceId: state.get('diagnostic.referenceId') };
       if (Date.parse(match.expiresAt) <= Date.now()) throw new Error('Support action expired');
-      if (match.action === 'CHECK_CONNECTION' && submission.status === 'APPLIED' && !diagnostic) {
+      if (match.action === 'CHECK_CONNECTION' && normalizedStatus === 'APPLIED' && !diagnostic) {
         throw new Error('Submit the diagnostic results with this action');
       }
       tx.update(support, {
-        'command.status': submission.status,
+        'command.status': normalizedStatus,
         'command.completedAt': new Date().toISOString(),
         'command.detail': shortText(submission.detail, 240) || '',
       });
