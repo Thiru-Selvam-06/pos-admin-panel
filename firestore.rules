@@ -28,28 +28,38 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.admin == true;
     }
 
-    // Subscriptions: Admins and active members/owners of the business can READ; all writes via Cloud Functions
+    // Subscriptions: Admin read-only for all docs; active business members may get/listen to
+    // their own subscriptions/{businessId} document; all writes remain Cloud Functions-only.
     match /subscriptions/{subscriptionId} {
-      allow read: if isAdmin() || (
-        isSignedIn() &&
-        isValidId(subscriptionId) &&
-        (
-          isActiveBusinessMember(subscriptionId) ||
-          get(/databases/$(database)/documents/businesses/$(subscriptionId)).data.ownerUserId == request.auth.uid
-        )
-      );
+      allow get: if isAdmin() ||
+        (isSignedIn() && isValidId(subscriptionId) && isActiveBusinessMember(subscriptionId));
+      allow list: if isAdmin();
       allow write: if false;
     }
 
-    // Dynamic Plans: Admins can read all; signed-in POS users can read PUBLIC plans; all writes via Cloud Functions
+    // Plans & Accounts: strictly Admin read-only; regular POS clients retrieve
+    // authorized plan capabilities and limits via GET /client/entitlements.
     match /plans/{planId} {
-      allow read: if isAdmin() || (isSignedIn() && resource.data.visibility != 'EXCLUSIVE');
+      allow read: if isAdmin();
       allow write: if false;
     }
 
-    // User-wide admin broadcast notifications (popup announcements): signed-in users can read, admin writes via Cloud Functions
+    // Shared Admin controls: server-written, scoped client reads only.
     match /userBroadcastNotifications/{notificationId} {
       allow read: if isSignedIn();
+      allow write: if false;
+    }
+    match /platformConfig/clientPolicy {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+    match /businesses/{businessId}/devices/{deviceId} {
+      allow read: if isSignedIn() && isValidId(businessId) && isValidId(deviceId) && isActiveBusinessMember(businessId);
+      allow write: if false;
+    }
+
+    match /accounts/{accountId} {
+      allow read: if isAdmin();
       allow write: if false;
     }
 
@@ -93,10 +103,10 @@ service cloud.firestore {
       return request.auth != null &&
         request.auth.uid is string &&
         request.auth.uid.size() >= 1 &&
-        request.auth.uid.size() <= 128 &&
-        hasValidPosSession(request.auth.uid);
+        request.auth.uid.size() <= 128 && hasValidPosSession(request.auth.uid);
     }
 
+    // Retain Admin remote logout/disable controls in the canonical POS Rules.
     function hasValidPosSession(uid) {
       let path = /databases/$(database)/documents/posLoginControls/$(uid);
       let control = exists(path) ? get(path).data : {};
@@ -105,7 +115,7 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.matches('^[a-zA-Z0-9_\\-]{1,128}$');
     }
 
     function incoming() {
@@ -191,6 +201,10 @@ service cloud.firestore {
       return /databases/$(database)/documents/businessInvitations/$(invitationId);
     }
 
+    function invitationData(invitationId) {
+      return get(invitationDocPath(invitationId)).data;
+    }
+
     function businessData(businessId) {
       return get(businessDocPath(businessId)).data;
     }
@@ -203,37 +217,136 @@ service cloud.firestore {
       return get(outletDocPath(businessId, outletId)).data;
     }
 
+    function subscriptionDocPath(businessId) {
+      return /databases/$(database)/documents/subscriptions/$(businessId);
+    }
+
+    function accountDocPath(uid) {
+      return /databases/$(database)/documents/accounts/$(uid);
+    }
+
+    function isFutureOrUnsetTime(val) {
+      return val == null ||
+        (val is timestamp && val > request.time) ||
+        (val is int && val > request.time.toMillis());
+    }
+
+    function requiredCapForEntity(entityType) {
+      return entityType == 'SALE' ? 'pos.billing'
+        : entityType in ['STAFF', 'STAFF_ATTENDANCE', 'STAFF_PAYROLL'] ? 'pos.staff'
+        : entityType in ['CATEGORY', 'PRODUCT', 'PRODUCT_VARIANT', 'WHOLESALE_TIER', 'PRODUCT_PROMOTION'] ? 'pos.catalogue'
+        : entityType in ['PRODUCT_LOT', 'RAW_MATERIAL', 'INVENTORY_MOVEMENT'] ? 'pos.inventory'
+        : entityType == 'CUSTOMER' ? 'pos.customers'
+        : entityType in ['CASH_SESSION', 'CASH_MOVEMENT'] ? 'pos.cash_drawer'
+        : entityType == 'SETTINGS' ? 'pos.settings'
+        : entityType == 'CUSTOMER_PAYMENT' ? 'pos.credit'
+        : entityType in ['PURCHASE', 'EXPENSE_VENDOR', 'VENDOR_CREDIT', 'CREDIT_DEBIT_NOTE'] ? 'pos.purchases'
+        : entityType in ['EXPENSE', 'EXPENSE_PAYMENT', 'EXPENSE_SUBCATEGORY'] ? 'pos.expenses'
+        : entityType in ['SALES_RETURN', 'REFUND_RECORD'] ? 'pos.returns'
+        : entityType in ['LOYALTY_SETTINGS', 'LOYALTY_TRANSACTION'] ? 'pos.loyalty'
+        : 'pos.billing';
+    }
+
+    // Preserve legacy absent policies; an explicit policy must authorize the action.
+    // Boolean denials always win over broad grants, including for the owner.
+    function mapAllowsCapability(caps, reqCap) {
+      let values = [caps.get(reqCap, null), caps.get('*', null), caps.get('pos.*', null)];
+      return !(false in values) && caps.get('pos', null) != false && true in values;
+    }
+
+    function policyAllowsCapability(caps, reqCap) {
+      return reqCap == null || caps == null ||
+        (caps is list && (reqCap in caps || '*' in caps || 'pos.*' in caps)) ||
+        (caps is map && mapAllowsCapability(caps, reqCap));
+    }
+
+    function checkEnforcedSubWrite(biz, businessId, reqCap, deviceId) {
+      let subPath = subscriptionDocPath(businessId);
+      let hasSub = exists(subPath);
+      let sub = hasSub ? get(subPath).data : {};
+      let status = sub.get('status', biz.get('subscriptionStatus', 'ACTIVE'));
+      let mode = biz.get('entitlementAccessMode', 'FULL');
+      let caps = sub.get('capabilities', biz.get('entitlementCapabilities', null));
+      let devs = sub.get('authorizedDeviceIds', biz.get('authorizedDeviceIds', null));
+      return mode in ['FULL', 'EXPIRING_WARNING'] &&
+        !(status in ['FROZEN', 'EXPIRED', 'SUSPENDED', 'CANCELLED', 'REVOKED', 'BLOCKED', 'READ_ONLY']) &&
+        (hasSub || biz.get('subscriptionRequired', false) != true) &&
+        isFutureOrUnsetTime(sub.get('expiresAtMs', sub.get('expiresAt', biz.get('subscriptionExpiresAtMs', biz.get('subscriptionExpiresAt', null))))) &&
+        isFutureOrUnsetTime(sub.get('freezeAtMs', sub.get('freezeAt', biz.get('freezeAtMs', biz.get('freezeAt', null))))) &&
+        (status != 'TRIAL' || isFutureOrUnsetTime(sub.get('trialEndsAtMs', sub.get('trialEndsAt', null)))) &&
+        policyAllowsCapability(caps, reqCap) &&
+        (deviceId == null || !(devs is list) || deviceId in devs);
+    }
+
+    function canBusinessWriteEntity(biz, businessId, entityType, deviceId) {
+      return biz.get('subscriptionEnforcementEnabled', false) != true ||
+        checkEnforcedSubWrite(biz, businessId, requiredCapForEntity(entityType), deviceId);
+    }
+
+    // Read-only subscription states retain already-granted reads, but never
+    // override an explicit Admin capability denial.
+    function canBusinessReadEntity(businessId, entityType) {
+      let biz = businessData(businessId);
+      let subPath = subscriptionDocPath(businessId);
+      let sub = exists(subPath) ? get(subPath).data : {};
+      return biz.get('subscriptionEnforcementEnabled', false) != true ||
+        policyAllowsCapability(sub.get('capabilities', biz.get('entitlementCapabilities', null)), requiredCapForEntity(entityType));
+    }
+
+    function canReadStaffCompensation(mem) {
+      return mem.role == 'OWNER' || memberCustomPermsContainAny(mem, ['VIEW_SALARIES']) ||
+        (!isMemberCustomPermissions(mem) && mem.role in ['MANAGER', 'ACCOUNTANT']);
+    }
+
+    function canReadPrivateStaff(businessId, entityType) {
+      return !(entityType in ['STAFF', 'STAFF_PAYROLL', 'SALE']) ||
+        businessData(businessId).get('staffProjectionRequired', false) != true ||
+        canReadStaffCompensation(memberData(businessId));
+    }
+
+    function canBusinessOnboardStaff(businessId) {
+      let biz = businessData(businessId);
+      let subPath = subscriptionDocPath(businessId);
+      let sub = exists(subPath) ? get(subPath).data : {};
+      let limits = sub.get('limits', {});
+      let maxUsers = (limits is map && 'userLimit' in limits) ? limits.userLimit : biz.get('entitlementUserLimit', 0);
+      let curUsers = sub.get('activeMemberCount', biz.get('activeMemberCount', 0));
+      return biz.get('subscriptionEnforcementEnabled', false) != true || (
+        // Management remains OWNER-only at call sites; a verified invitee is joining, not managing staff.
+        checkEnforcedSubWrite(biz, businessId, null, null) &&
+        (!(maxUsers is int) || maxUsers <= 0 || !(curUsers is int) || curUsers < maxUsers)
+      );
+    }
+
+    function canBusinessCreateAdditionalOutlet(businessId) {
+      let biz = businessData(businessId);
+      let subPath = subscriptionDocPath(businessId);
+      let sub = exists(subPath) ? get(subPath).data : {};
+      let limits = sub.get('limits', {});
+      let maxOutlets = (limits is map && 'outletLimit' in limits) ? limits.outletLimit : biz.get('entitlementOutletLimit', 0);
+      let curOutlets = sub.get('activeOutletCount', biz.get('activeOutletCount', 0));
+      return biz.get('subscriptionEnforcementEnabled', false) != true || (
+        checkEnforcedSubWrite(biz, businessId, 'pos.multi_outlet', null) &&
+        (!(maxOutlets is int) || maxOutlets <= 0 || !(curOutlets is int) || curOutlets < maxOutlets)
+      );
+    }
+
+    function canAccountCreateBusiness(uid) {
+      let accPath = accountDocPath(uid);
+      let hasAcc = exists(accPath);
+      let acc = hasAcc ? get(accPath).data : {};
+      let limits = acc.get('limits', {});
+      let maxBiz = (limits is map && 'businessLimit' in limits) ? limits.businessLimit : acc.get('businessLimit', 0);
+      let curBiz = acc.get('activeBusinessCount', 0);
+      return !hasAcc || (
+        !(acc.get('status', 'ACTIVE') in ['DISABLED', 'SUSPENDED', 'BLOCKED', 'REVOKED']) &&
+        (!(maxBiz is int) || maxBiz <= 0 || !(curBiz is int) || curBiz < maxBiz)
+      );
+    }
+
     function isBusinessActive(businessId) {
       return exists(businessDocPath(businessId)) &&
         businessData(businessId).status == 'ACTIVE';
-    }
-
-    function subscriptionInstant(value) {
-      return value is timestamp ? value : value is int ? timestamp.value(value) :
-        value is string && value.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]{3})?Z')
-          ? isoSubscriptionInstant(value) : timestamp.value(0);
-    }
-
-    function isoSubscriptionInstant(value) {
-      let fields = value.split('[-T:.Z]');
-      return timestamp.date(int(fields[0]), int(fields[1]), int(fields[2])) +
-        duration.value(int(fields[3]), 'h') + duration.value(int(fields[4]), 'm') +
-        duration.value(int(fields[5]), 's') +
-        duration.value(value.size() == 24 ? int(fields[6]) : 0, 'ms');
-    }
-
-    // Preserve read access to historical transactions at expiry.
-    function subscriptionAllowsWrites(businessId) {
-      let path = /databases/$(database)/documents/subscriptions/$(businessId);
-      let sub = exists(path) ? get(path).data : {};
-      let starts = subscriptionInstant(sub.get('startsAt', sub.get('startsAtMs', null)));
-      let expires = subscriptionInstant(sub.get('expiresAt', sub.get('expiresAtMs', null)));
-      let created = subscriptionInstant(businessData(businessId).get('createdAt', null));
-      let trialActive = created.toMillis() == 0 || created + duration.value(7, 'd') > request.time;
-      return !(sub.get('adminOverride', '') == 'SUSPENDED') &&
-        !(sub.get('status', '') in ['FROZEN', 'EXPIRED', 'CANCELLED', 'SUSPENDED']) &&
-        (starts.toMillis() == 0 || starts <= request.time) &&
-        (sub.size() == 0 ? trialActive : expires > request.time);
     }
 
     function isBusinessArchived(businessId) {
@@ -262,15 +375,19 @@ service cloud.firestore {
         mem.role in allowedRoles;
     }
 
-    function hasOutletAccess(businessId, outletId) {
-      let memPath = memberDocPath(businessId, request.auth.uid);
-      let mem = get(memPath).data;
-      return isSignedIn() &&
-        exists(memPath) &&
+    function hasMemberOutletAccess(mem, outletId) {
+      return mem != null &&
         mem.status == 'ACTIVE' && (
           mem.outletScope == 'ALL_OUTLETS' ||
           (mem.outletScope == 'ASSIGNED_OUTLETS' && outletId in mem.assignedOutletIds)
         );
+    }
+
+    function hasOutletAccess(businessId, outletId) {
+      let memPath = memberDocPath(businessId, request.auth.uid);
+      return isSignedIn() &&
+        exists(memPath) &&
+        hasMemberOutletAccess(get(memPath).data, outletId);
     }
 
     // -------------------------------------------------------------------------
@@ -284,9 +401,8 @@ service cloud.firestore {
     }
 
     function memberCustomPermsContainAny(mem, requiredPerms) {
-      return 'permissions' in mem &&
-        mem.permissions is list &&
-        mem.permissions.hasAny(requiredPerms);
+      let permissions = mem.get('permissions', []);
+      return permissions is list && permissions.hasAny(requiredPerms);
     }
 
     function isValidRecordEntityType(entityType) {
@@ -365,6 +481,19 @@ service cloud.firestore {
         memberCustomPermsContainAny(mem, customReadPermsByEntity(entityType));
     }
 
+    // Additive rollout: the server enables this only after projection backfill
+    // and compatible client enrollment. Clients cannot mutate the policy field.
+    function canReadPrivateCatalogueWithMember(biz, mem, entityType) {
+      return biz.get('sellingCatalogueRequired', false) != true ||
+        !(entityType in ['CATEGORY', 'PRODUCT', 'PRODUCT_VARIANT', 'WHOLESALE_TIER', 'SALE', 'SALES_RETURN', 'PRODUCT_LOT', 'RAW_MATERIAL', 'INVENTORY_MOVEMENT']) ||
+        mem.role == 'OWNER' || memberCustomPermsContainAny(mem, ['VIEW_COST_PRICES']) ||
+        (!isMemberCustomPermissions(mem) && mem.role in ['MANAGER', 'ACCOUNTANT']);
+    }
+
+    function canReadPrivateCatalogue(businessId, entityType) {
+      return canReadPrivateCatalogueWithMember(businessData(businessId), memberData(businessId), entityType);
+    }
+
     function canLegacyRoleCreateRecordEntity(role, entityType) {
       return role == 'OWNER' ||
         (role == 'MANAGER' && !(entityType in ['SETTINGS', 'STAFF', 'STAFF_PAYROLL', 'LOYALTY_SETTINGS'])) ||
@@ -374,21 +503,19 @@ service cloud.firestore {
         ]);
     }
 
-    function canCustomMemberCreateRecordEntity(mem, entityType) {
-      let reqMap = {
-        'SETTINGS': ['EDIT_BUSINESS_PROFILE', 'EDIT_PRODUCT_GST_BILLING_SETTINGS'],
+    function canCustomMemberCreateRecordEntity(permissions, entityType) {
+      // Small, lazily selected maps keep all valid grants within the Rules budget.
+      let required = entityType in ['CATEGORY', 'PRODUCT', 'PRODUCT_VARIANT', 'WHOLESALE_TIER', 'PRODUCT_LOT', 'PRODUCT_PROMOTION', 'RAW_MATERIAL'] ? {
         'CATEGORY': ['MANAGE_CATEGORIES'],
         'PRODUCT': ['ADD_PRODUCTS'],
         'PRODUCT_VARIANT': ['ADD_PRODUCTS', 'MANAGE_VARIANTS'],
         'WHOLESALE_TIER': ['ADD_PRODUCTS', 'MANAGE_BULK_CUSTOMER_PRICING'],
         'PRODUCT_LOT': ['ADD_PRODUCTS', 'EDIT_PRODUCTS', 'MANAGE_STOCK', 'CREATE_PURCHASES'],
         'PRODUCT_PROMOTION': ['MANAGE_PROMOTIONS'],
-        'RAW_MATERIAL': ['MANAGE_RAW_MATERIALS'],
-        'CUSTOMER': ['ADD_CUSTOMERS', 'MANAGE_LOYALTY'],
+        'RAW_MATERIAL': ['MANAGE_RAW_MATERIALS']
+      }[entityType] : entityType in ['SALE', 'INVENTORY_MOVEMENT', 'PURCHASE', 'EXPENSE', 'EXPENSE_PAYMENT', 'VENDOR_CREDIT', 'CREDIT_DEBIT_NOTE', 'CUSTOMER_PAYMENT', 'SALES_RETURN', 'REFUND_RECORD'] ? {
         'SALE': ['CREATE_BILL'],
         'INVENTORY_MOVEMENT': ['CREATE_BILL', 'MANAGE_STOCK', 'MANAGE_RAW_MATERIALS', 'CREATE_PURCHASES', 'RESTOCK_RETURNED_ITEMS'],
-        'EXPENSE_VENDOR': ['MANAGE_SUPPLIERS', 'CREATE_PURCHASES', 'CREATE_EXPENSES'],
-        'EXPENSE_SUBCATEGORY': ['CREATE_EXPENSES', 'EDIT_EXPENSES'],
         'PURCHASE': ['CREATE_PURCHASES'],
         'EXPENSE': ['CREATE_EXPENSES'],
         'EXPENSE_PAYMENT': ['RECORD_EXPENSE_PAYMENTS', 'RECORD_SUPPLIER_PAYMENT'],
@@ -396,7 +523,12 @@ service cloud.firestore {
         'CREDIT_DEBIT_NOTE': ['MANAGE_VENDOR_CREDITS_NOTES'],
         'CUSTOMER_PAYMENT': ['RECORD_CUSTOMER_PAYMENT', 'CREATE_CREDIT_SALE'],
         'SALES_RETURN': ['CREATE_SALES_RETURN'],
-        'REFUND_RECORD': ['ISSUE_REFUND'],
+        'REFUND_RECORD': ['ISSUE_REFUND']
+      }[entityType] : {
+        'SETTINGS': ['EDIT_BUSINESS_PROFILE', 'EDIT_PRODUCT_GST_BILLING_SETTINGS'],
+        'CUSTOMER': ['ADD_CUSTOMERS', 'MANAGE_LOYALTY'],
+        'EXPENSE_VENDOR': ['MANAGE_SUPPLIERS', 'CREATE_PURCHASES', 'CREATE_EXPENSES'],
+        'EXPENSE_SUBCATEGORY': ['CREATE_EXPENSES', 'EDIT_EXPENSES'],
         'STAFF': ['ADD_EDIT_OPERATIONAL_STAFF'],
         'STAFF_ATTENDANCE': ['MARK_OWN_ATTENDANCE', 'MANAGE_STAFF_ATTENDANCE'],
         'STAFF_PAYROLL': ['RECORD_SALARY_PAYMENTS'],
@@ -404,21 +536,27 @@ service cloud.firestore {
         'CASH_MOVEMENT': ['RECORD_CASH_IN_OUT'],
         'LOYALTY_SETTINGS': ['EDIT_LOYALTY_SETTINGS'],
         'LOYALTY_TRANSACTION': ['MANAGE_LOYALTY', 'CREATE_BILL']
-      };
-      return entityType in reqMap && memberCustomPermsContainAny(mem, reqMap[entityType]);
+      }.get(entityType, []);
+      return permissions is list && permissions.hasAny(required);
     }
 
-    function canMemberCreateRecordEntity(businessId, entityType) {
-      let mem = memberData(businessId);
+    function canMemberCreateRecordEntityWithMem(mem, entityType) {
+      let permissions = mem.get('permissions', []);
+      let customized = mem.get('permissionsCustomized', false) == true ||
+        (permissions is list && permissions.size() > 0);
       return mem.role == 'OWNER' || (
-        isMemberCustomPermissions(mem)
-          ? canCustomMemberCreateRecordEntity(mem, entityType)
+        customized
+          ? canCustomMemberCreateRecordEntity(permissions, entityType)
           : canLegacyRoleCreateRecordEntity(mem.role, entityType)
       );
     }
 
+    function canMemberCreateRecordEntity(businessId, entityType) {
+      return canMemberCreateRecordEntityWithMem(memberData(businessId), entityType);
+    }
+
     function canCustomMemberSoftDeleteEntity(mem, entityType) {
-      let reqMap = {
+      return memberCustomPermsContainAny(mem, {
         'PRODUCT': ['DELETE_ARCHIVE_PRODUCTS'],
         'CATEGORY': ['MANAGE_CATEGORIES'],
         'PRODUCT_VARIANT': ['MANAGE_VARIANTS'],
@@ -426,12 +564,11 @@ service cloud.firestore {
         'PRODUCT_PROMOTION': ['MANAGE_PROMOTIONS'],
         'RAW_MATERIAL': ['MANAGE_RAW_MATERIALS'],
         'EXPENSE_SUBCATEGORY': ['DELETE_EXPENSES']
-      };
-      return entityType in reqMap && memberCustomPermsContainAny(mem, reqMap[entityType]);
+      }.get(entityType, []));
     }
 
     function canCustomMemberUpdateEntity(mem, entityType) {
-      let reqMap = {
+      return memberCustomPermsContainAny(mem, {
         'SETTINGS': ['EDIT_BUSINESS_PROFILE', 'EDIT_PRODUCT_GST_BILLING_SETTINGS'],
         'CATEGORY': ['MANAGE_CATEGORIES'],
         'PRODUCT': ['EDIT_PRODUCTS', 'MANAGE_STOCK'],
@@ -451,8 +588,7 @@ service cloud.firestore {
         'STAFF_ATTENDANCE': ['MARK_OWN_ATTENDANCE', 'MANAGE_STAFF_ATTENDANCE'],
         'CASH_SESSION': ['OPEN_CASH_SESSION', 'RECORD_CASH_IN_OUT', 'CLOSE_CASH_SESSION'],
         'LOYALTY_SETTINGS': ['EDIT_LOYALTY_SETTINGS']
-      };
-      return entityType in reqMap && memberCustomPermsContainAny(mem, reqMap[entityType]);
+      }.get(entityType, []));
     }
 
     function canMemberCreateStockLedger(businessId, movementType) {
@@ -513,7 +649,7 @@ service cloud.firestore {
         data.currencyCode is string && data.currencyCode.size() >= 3 && data.currencyCode.size() <= 6 &&
         data.countryCode is string && data.countryCode.size() >= 2 && data.countryCode.size() <= 4 &&
         data.status is string && data.status in ['ACTIVE', 'SUSPENDED', 'ARCHIVED'] &&
-        data.planTier is string && data.planTier in ['FREE', 'PRO', 'ENTERPRISE'] &&
+        data.planTier is string && data.planTier.size() >= 1 && data.planTier.size() <= 48 &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -577,16 +713,15 @@ service cloud.firestore {
     }
 
     function isValidOutletRecord(data, businessId, outletId) {
+      // Create additionally binds ownerUserId and authorizedMemberUids exactly
+      // to the already validated outlet, revision to 1, deletedFlag to false,
+      // and updatedByUserId to the authenticated UID. Revalidating these same
+      // values burns the Rules expression budget without adding a boundary.
       return data.businessId == businessId &&
         data.outletId == outletId &&
-        isValidId(data.ownerUserId) &&
-        isValidAuthorizedList(data.authorizedMemberUids, data.ownerUserId) &&
         data.entityType is string && isValidRecordEntityType(data.entityType) &&
         data.localRecordKey is string && data.localRecordKey.size() >= 1 && data.localRecordKey.size() <= 128 &&
         data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 1000 &&
-        data.revision is int && data.revision >= 1 &&
-        data.deletedFlag is bool &&
-        isValidId(data.updatedByUserId) &&
         data.deviceId is string && data.deviceId.size() >= 1 && data.deviceId.size() <= 128 &&
         (!('payloadJson' in data) || (
           data.payloadJson is string &&
@@ -680,7 +815,7 @@ service cloud.firestore {
       }
 
       match /dismissedNotifications/{notificationId} {
-        allow read, write: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+        allow read, write: if isSignedIn() && isValidId(userId) && isValidId(notificationId) && request.auth.uid == userId;
       }
 
       match /businessMemberships/{businessId} {
@@ -758,6 +893,7 @@ service cloud.firestore {
       // Atomic business bootstrap: requires founding OWNER member + user membership index in the same WriteBatch.
       allow create: if isSignedIn() &&
         isValidId(businessId) &&
+        canAccountCreateBusiness(request.auth.uid) &&
         incoming().keys().hasAll(['businessId', 'ownerUserId', 'displayName', 'currencyCode', 'countryCode', 'status', 'planTier', 'createdAt', 'updatedAt']) &&
         incoming().keys().hasOnly(['businessId', 'ownerUserId', 'displayName', 'legalName', 'gstin', 'businessType', 'businessPhone', 'businessEmail', 'businessAddress', 'currencyCode', 'countryCode', 'status', 'planTier', 'createdAt', 'updatedAt']) &&
         isValidBusiness(incoming(), businessId) &&
@@ -773,7 +909,8 @@ service cloud.firestore {
         getAfter(userMembershipIndexPath(request.auth.uid, businessId)).data.role == 'OWNER' &&
         getAfter(userMembershipIndexPath(request.auth.uid, businessId)).data.status == 'ACTIVE';
 
-      allow update: if isSignedIn() &&
+      allow update: if resource != null &&
+        isSignedIn() &&
         isValidId(businessId) &&
         isValidBusiness(incoming(), businessId) &&
         isNonRegressingTimestamp() &&
@@ -783,10 +920,11 @@ service cloud.firestore {
         incoming().planTier == existing().planTier &&
         incoming().createdAt == existing().createdAt &&
         hasBusinessRole(businessId, ['OWNER']) && (
-          // Action A: Update business profile details (only while business is ACTIVE)
+          // Action A: Update business profile details (only while business is ACTIVE and subscription allows writes)
           (
             existing().status == 'ACTIVE' &&
             incoming().status == 'ACTIVE' &&
+            canBusinessWriteEntity(existing(), businessId, 'SETTINGS', null) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'legalName', 'gstin', 'businessType', 'businessPhone', 'businessEmail', 'businessAddress', 'currencyCode', 'countryCode', 'updatedAt'])
           ) ||
           // Action B: Terminal owner self-archive (ACTIVE or SUSPENDED -> ARCHIVED).
@@ -856,6 +994,7 @@ service cloud.firestore {
             isMatchingInvitePermissions(inv, incoming()) &&
             incoming().status == 'ACTIVE' &&
             isBusinessActive(bizId) &&
+            canBusinessOnboardStaff(bizId) &&
             existsAfter(idxPath) &&
             idxAfter.role == incoming().role &&
             idxAfter.status == 'ACTIVE';
@@ -864,8 +1003,23 @@ service cloud.firestore {
         allow create: if isSignedIn() &&
           isValidId(businessId) &&
           isValidId(memberId) &&
-          incoming().keys().hasOnly(['businessId', 'userId', 'role', 'outletScope', 'assignedOutletIds', 'status', 'invitedByUserId', 'createdAt', 'updatedAt']) &&
-          isValidBusinessMember(incoming(), businessId, memberId) &&
+          (
+          (
+            memberId == request.auth.uid &&
+            isValidId(incoming().get('invitationId', '')) &&
+            incoming().keys().hasOnly(['businessId', 'userId', 'role', 'outletScope', 'assignedOutletIds', 'status', 'invitedByUserId', 'invitationId', 'permissions', 'permissionsCustomized', 'createdAt', 'updatedAt']) &&
+            incoming().businessId == businessId &&
+            incoming().userId == request.auth.uid &&
+            isValidPermissionsFields(incoming()) &&
+            isValidTimestamp(incoming().createdAt) &&
+            isValidTimestamp(incoming().updatedAt) &&
+            isValidInviteeMemberAcceptance(incoming().invitationId, businessId, request.auth.uid)
+          ) || (
+          incoming().keys().hasAll(['businessId', 'userId', 'role', 'outletScope', 'assignedOutletIds', 'status', 'invitedByUserId', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['businessId', 'userId', 'role', 'outletScope', 'assignedOutletIds', 'status', 'invitedByUserId', 'invitationId', 'permissions', 'permissionsCustomized', 'createdAt', 'updatedAt']) &&
+          isValidBusinessMember(incoming(), businessId, memberId) && (
+            // Action A: Founding owner atomic bootstrap (ONLY when business does not exist yet)
+            (
               incoming().invitedByUserId == request.auth.uid &&
               memberId == request.auth.uid &&
               incoming().role == 'OWNER' &&
@@ -876,8 +1030,29 @@ service cloud.firestore {
               existsAfter(businessDocPath(businessId)) &&
               getAfter(businessDocPath(businessId)).data.ownerUserId == request.auth.uid &&
               getAfter(businessDocPath(businessId)).data.status == 'ACTIVE' &&
-              existsAfter(userMembershipIndexPath(request.auth.uid, businessId));
-        allow update: if isSignedIn() &&
+              existsAfter(userMembershipIndexPath(request.auth.uid, businessId))
+            ) ||
+            // Action B: Verified active OWNER adds non-owner staff on an ACTIVE business
+            (
+              incoming().invitedByUserId == request.auth.uid &&
+              memberId != request.auth.uid &&
+              incoming().role != 'OWNER' &&
+              isBusinessActive(businessId) &&
+              canBusinessOnboardStaff(businessId) &&
+              hasBusinessRole(businessId, ['OWNER'])
+            ) ||
+            // Action C: Verified invitee atomically accepts phone-bound PENDING invitation
+            (
+              memberId == request.auth.uid &&
+              'invitationId' in incoming() &&
+              incoming().invitationId is string &&
+              isValidInviteeMemberAcceptance(incoming().invitationId, businessId, request.auth.uid)
+            )
+          )
+          ));
+
+        allow update: if resource != null &&
+          isSignedIn() &&
           isValidId(businessId) &&
           isValidId(memberId) &&
           isValidBusinessMember(incoming(), businessId, memberId) &&
@@ -887,9 +1062,7 @@ service cloud.firestore {
           incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
           existing().role != 'OWNER' &&
-          existing().get('adminRevoked', false) != true &&
-          incoming().role != 'OWNER' &&
-          (existing().status == 'ACTIVE' || incoming().status != 'ACTIVE') && (
+          incoming().role != 'OWNER' && (
             (
               memberId != request.auth.uid &&
               incoming().invitedByUserId == existing().invitedByUserId &&
@@ -897,6 +1070,12 @@ service cloud.firestore {
                 // Action A: Full staff role/outlet/status/granular permissions management by OWNER while business is ACTIVE
                 (
                   isBusinessActive(businessId) &&
+                  (
+                    incoming().status == 'REVOKED' ||
+                    (existing().status == 'ACTIVE'
+                      ? canBusinessWriteEntity(businessData(businessId), businessId, 'STAFF', null)
+                      : canBusinessOnboardStaff(businessId))
+                  ) &&
                   incoming().diff(existing()).affectedKeys().hasOnly(['role', 'outletScope', 'assignedOutletIds', 'status', 'permissions', 'permissionsCustomized', 'updatedAt'])
                 ) ||
                 // Action B: Administrative security revocation allowed even while business is SUSPENDED
@@ -928,7 +1107,6 @@ service cloud.firestore {
           !isBusinessArchived(businessId) &&
           memberId != request.auth.uid &&
           existing().role != 'OWNER' &&
-          existing().get('adminRevoked', false) != true &&
           hasBusinessRole(businessId, ['OWNER']);
       }
 
@@ -973,17 +1151,20 @@ service cloud.firestore {
             // Action B: Verified active OWNER adds a subsequent outlet to an ACTIVE business
             (
               isBusinessActive(businessId) &&
+              canBusinessCreateAdditionalOutlet(businessId) &&
               hasBusinessRole(businessId, ['OWNER']) &&
               businessData(businessId).ownerUserId == incoming().ownerUserId
             )
           );
 
-        allow update: if isSignedIn() &&
+        allow update: if resource != null &&
+          isSignedIn() &&
           isValidId(businessId) &&
           isValidId(outletId) &&
           isValidOutlet(incoming(), businessId, outletId) &&
           isNonRegressingTimestamp() &&
           isBusinessActive(businessId) &&
+          canBusinessWriteEntity(businessData(businessId), businessId, 'SETTINGS', null) &&
           existing().status != 'ARCHIVED' &&
           incoming().businessId == existing().businessId &&
           incoming().outletId == existing().outletId &&
@@ -1012,171 +1193,234 @@ service cloud.firestore {
         // ---------------------------------------------------------------------
         // Authorized Outlet Business Records (Granular Member Permission Enforced)
         // ---------------------------------------------------------------------
+        function legacyAllowedForType(entityType, out) {
+          return out.get('atomicFinanceRequired', false) != true || !(isFinancialEntity(entityType) || entityType in [
+            'PRODUCT', 'PRODUCT_VARIANT', 'RAW_MATERIAL', 'PRODUCT_LOT', 'CUSTOMER'
+          ]);
+        }
+
+        function legacyStockLedgerAllowed(movementType) {
+          let outlet = outletData(businessId, outletId);
+          return outlet.get('atomicFinanceRequired', false) != true &&
+            (movementType != 'SALE' || outlet.get('atomicCheckoutRequired', false) != true);
+        }
+
+        // Server-only, allowlisted selling fields. Expired plans retain read access.
+        match /invoiceCostRecords/{recordId} {
+          allow read: if isSignedIn() && isValidId(businessId) && isValidId(outletId) &&
+            isBusinessActive(businessId) && isOutletActive(businessId, outletId) && hasOutletAccess(businessId, outletId) &&
+            resource.data.entityType in ['SALE', 'SALES_RETURN'] &&
+            canMemberReadRecordEntity(businessId, resource.data.entityType) &&
+            canBusinessReadEntity(businessId, resource.data.entityType) &&
+            (memberData(businessId).role == 'OWNER' ||
+              memberCustomPermsContainAny(memberData(businessId), ['VIEW_COST_PRICES']) ||
+              (!isMemberCustomPermissions(memberData(businessId)) && memberData(businessId).role in ['MANAGER', 'ACCOUNTANT']));
+          allow write: if false;
+        }
+
+        match /catalogueRecords/{recordId} {
+          allow read: if isSignedIn() && isValidId(businessId) && isValidId(outletId) &&
+            isBusinessActive(businessId) && isOutletActive(businessId, outletId) &&
+            hasOutletAccess(businessId, outletId) &&
+            resource.data.entityType in ['CATEGORY', 'PRODUCT', 'PRODUCT_VARIANT', 'WHOLESALE_TIER', 'SALE', 'SALES_RETURN', 'PRODUCT_LOT', 'RAW_MATERIAL', 'INVENTORY_MOVEMENT', 'STAFF'] &&
+            canBusinessReadEntity(businessId, resource.data.entityType) &&
+            canMemberReadRecordEntity(businessId, resource.data.entityType);
+          allow get: if isSignedIn() && isValidId(businessId) && isValidId(outletId) && isValidId(recordId) &&
+            isBusinessActive(businessId) && isOutletActive(businessId, outletId) && hasOutletAccess(businessId, outletId) &&
+            !exists(/databases/$(database)/documents/businesses/$(businessId)/outlets/$(outletId)/catalogueRecords/$(recordId));
+          allow write: if false;
+        }
+
         match /records/{recordId} {
           allow get: if isSignedIn() &&
             isValidId(businessId) &&
             isValidId(outletId) &&
             isValidId(recordId) &&
             hasOutletAccess(businessId, outletId) &&
-            canMemberReadRecordEntity(businessId, existing().entityType);
+            canMemberReadRecordEntity(businessId, existing().entityType) &&
+            canBusinessReadEntity(businessId, existing().entityType) &&
+            canReadPrivateStaff(businessId, existing().entityType) &&
+            canReadPrivateCatalogue(businessId, existing().entityType);
 
           allow list: if isSignedIn() &&
             isValidId(businessId) &&
             isValidId(outletId) &&
             hasOutletAccess(businessId, outletId) &&
-            canMemberReadRecordEntity(businessId, existing().entityType);
+            canMemberReadRecordEntity(businessId, existing().entityType) &&
+            canBusinessReadEntity(businessId, existing().entityType) &&
+            canReadPrivateStaff(businessId, existing().entityType) &&
+            canReadPrivateCatalogue(businessId, existing().entityType);
+
+          function canCreateOutletRecord(bizId, outId, recId) {
+            let inc = request.resource.data;
+            let biz = businessData(bizId);
+            let out = outletData(bizId, outId);
+            let mem = memberData(bizId);
+            let reqKeys = ['businessId', 'outletId', 'ownerUserId', 'authorizedMemberUids', 'entityType', 'localRecordKey', 'schemaVersion', 'revision', 'deletedFlag', 'updatedByUserId', 'deviceId', 'createdAt', 'updatedAt'];
+            return !recId.matches('^TX_[a-f0-9]{64}.*$') &&
+              (inc.entityType != 'STAFF' || biz.get('staffProjectionRequired', false) != true || mem.role == 'OWNER') &&
+              canReadPrivateCatalogueWithMember(biz, mem, inc.entityType) &&
+              legacyAllowedForType(inc.entityType, out) &&
+              (inc.entityType != 'SALE' || out.get('atomicCheckoutRequired', false) != true) &&
+              inc.keys().hasAll(reqKeys) &&
+              inc.keys().hasOnly(reqKeys.concat(['payloadJson', 'payloadHash', 'clientUpdatedAtMs', 'stockLedgerOperationId'])) &&
+              isValidOutletRecord(inc, bizId, outId) &&
+              biz.status == 'ACTIVE' &&
+              canBusinessWriteEntity(biz, bizId, inc.entityType, inc.deviceId) &&
+              out.status == 'ACTIVE' &&
+              hasMemberOutletAccess(mem, outId) &&
+              canMemberCreateRecordEntityWithMem(mem, inc.entityType) &&
+              inc.revision == 1 &&
+              inc.deletedFlag == false &&
+              inc.updatedByUserId == request.auth.uid &&
+              inc.ownerUserId == out.ownerUserId &&
+              inc.authorizedMemberUids == out.authorizedMemberUids;
+          }
 
           allow create: if isSignedIn() &&
             isValidId(businessId) &&
             isValidId(outletId) &&
             isValidId(recordId) &&
-            incoming().keys().hasAll(['businessId', 'outletId', 'ownerUserId', 'authorizedMemberUids', 'entityType', 'localRecordKey', 'schemaVersion', 'revision', 'deletedFlag', 'updatedByUserId', 'deviceId', 'createdAt', 'updatedAt']) &&
-            incoming().keys().hasOnly(['businessId', 'outletId', 'ownerUserId', 'authorizedMemberUids', 'entityType', 'localRecordKey', 'schemaVersion', 'revision', 'deletedFlag', 'updatedByUserId', 'deviceId', 'payloadJson', 'payloadHash', 'clientUpdatedAtMs', 'stockLedgerOperationId', 'createdAt', 'updatedAt']) &&
-            isValidOutletRecord(incoming(), businessId, outletId) &&
-            isBusinessActive(businessId) &&
-            subscriptionAllowsWrites(businessId) &&
-            isOutletActive(businessId, outletId) &&
-            hasOutletAccess(businessId, outletId) &&
-            canMemberCreateRecordEntity(businessId, incoming().entityType) &&
-            incoming().revision == 1 &&
-            incoming().deletedFlag == false &&
-            incoming().updatedByUserId == request.auth.uid &&
-            incoming().ownerUserId == outletData(businessId, outletId).ownerUserId &&
-            incoming().authorizedMemberUids == outletData(businessId, outletId).authorizedMemberUids;
+            canCreateOutletRecord(businessId, outletId, recordId);
 
           function stockLedgerDocPath(bizId, outId, opId) {
             return /databases/$(database)/documents/businesses/$(bizId)/outlets/$(outId)/stockLedger/$(opId);
           }
 
-          function isCashierAtomicStockDelta(inc, ex, bizId, outId) {
-            return ex.entityType in ['PRODUCT', 'PRODUCT_VARIANT', 'RAW_MATERIAL', 'PRODUCT_LOT'] &&
-              'stockLedgerOperationId' in inc &&
-              isValidId(inc.stockLedgerOperationId) &&
-              checkCashierStockLedgerAfter(bizId, outId, inc.stockLedgerOperationId);
-          }
-
-          function checkCashierStockLedgerAfter(bizId, outId, opId) {
+          function checkStockLedgerAfter(bizId, outId, opId, entityType, mem, isCustom) {
             let opPath = stockLedgerDocPath(bizId, outId, opId);
             let ledgerAfter = getAfter(opPath).data;
+            let isSaleOrReturn = ledgerAfter.movementType in ['SALE', 'RETURN'];
             return !exists(opPath) &&
-              existsAfter(opPath) &&
               ledgerAfter.actorUserId == request.auth.uid &&
-              ledgerAfter.movementType in ['SALE', 'RETURN'];
-          }
-
-          function isCustomMemberAtomicStockDelta(inc, ex, bizId, outId, mem) {
-            return ex.entityType in ['PRODUCT', 'PRODUCT_VARIANT', 'RAW_MATERIAL', 'PRODUCT_LOT'] &&
-              'stockLedgerOperationId' in inc &&
-              isValidId(inc.stockLedgerOperationId) &&
-              checkCustomStockLedgerAfter(bizId, outId, inc.stockLedgerOperationId, mem);
-          }
-
-          function checkCustomStockLedgerAfter(bizId, outId, opId, mem) {
-            let opPath = stockLedgerDocPath(bizId, outId, opId);
-            let ledgerAfter = getAfter(opPath).data;
-            return !exists(opPath) &&
-              existsAfter(opPath) &&
-              ledgerAfter.actorUserId == request.auth.uid && (
-                (ledgerAfter.movementType in ['SALE', 'RETURN'] &&
-                  memberCustomPermsContainAny(mem, ['CREATE_BILL', 'RESTOCK_RETURNED_ITEMS', 'MANAGE_STOCK', 'EDIT_PRODUCTS'])) ||
-                (!(ledgerAfter.movementType in ['SALE', 'RETURN']) &&
-                  memberCustomPermsContainAny(mem, ['MANAGE_STOCK', 'EDIT_PRODUCTS', 'CREATE_PURCHASES', 'MANAGE_RAW_MATERIALS']))
+              ledgerAfter.targetRecordId == recordId &&
+              ledgerAfter.targetEntityType == entityType && (
+                !isCustom
+                  ? isSaleOrReturn
+                  : (
+                      (isSaleOrReturn && memberCustomPermsContainAny(mem, ['CREATE_BILL', 'RESTOCK_RETURNED_ITEMS', 'MANAGE_STOCK', 'EDIT_PRODUCTS'])) ||
+                      (!isSaleOrReturn && memberCustomPermsContainAny(mem, ['MANAGE_STOCK', 'EDIT_PRODUCTS', 'CREATE_PURCHASES', 'MANAGE_RAW_MATERIALS']))
+                    )
               );
           }
 
-          function canRoleUpdateOutletRecord(inc, ex, bizId, outId) {
-            let mem = memberData(bizId);
+          function canRoleUpdateOutletRecord(inc, ex, bizId, outId, mem, out) {
             let role = mem.role;
             let changedKeys = inc.diff(ex).affectedKeys();
             let isCustom = isMemberCustomPermissions(mem);
+            let stdKeys = ['schemaVersion', 'revision', 'deletedFlag', 'updatedByUserId', 'deviceId', 'payloadJson', 'payloadHash', 'clientUpdatedAtMs', 'stockLedgerOperationId', 'updatedAt'];
+            let stockKeys = ['revision', 'updatedByUserId', 'deviceId', 'payloadJson', 'payloadHash', 'clientUpdatedAtMs', 'stockLedgerOperationId', 'updatedAt'];
             return role == 'OWNER'
               ? (
-                  changedKeys.hasOnly(['ownerUserId', 'authorizedMemberUids', 'schemaVersion', 'revision', 'deletedFlag', 'updatedByUserId', 'deviceId', 'payloadJson', 'payloadHash', 'clientUpdatedAtMs', 'stockLedgerOperationId', 'updatedAt']) &&
-                  (inc.authorizedMemberUids == ex.authorizedMemberUids || inc.authorizedMemberUids == outletData(bizId, outId).authorizedMemberUids) &&
+                  changedKeys.hasOnly(stdKeys.concat(['authorizedMemberUids'])) &&
+                  (inc.authorizedMemberUids == ex.authorizedMemberUids || inc.authorizedMemberUids == out.authorizedMemberUids) &&
                   (inc.deletedFlag == ex.deletedFlag || isSoftDeletableByOwner(ex.entityType))
                 )
-              : isCustom
-                ? (
-                    inc.authorizedMemberUids == ex.authorizedMemberUids &&
-                    changedKeys.hasOnly(['ownerUserId', 'schemaVersion', 'revision', 'deletedFlag', 'updatedByUserId', 'deviceId', 'payloadJson', 'payloadHash', 'clientUpdatedAtMs', 'stockLedgerOperationId', 'updatedAt']) &&
+              : (
+                  inc.authorizedMemberUids == ex.authorizedMemberUids && (
                     (
-                      inc.deletedFlag != ex.deletedFlag
+                      isCustom &&
+                      changedKeys.hasOnly(stdKeys) &&
+                      (inc.deletedFlag != ex.deletedFlag
                         ? canCustomMemberSoftDeleteEntity(mem, ex.entityType)
-                        : (
-                            canCustomMemberUpdateEntity(mem, ex.entityType) ||
-                            (
-                              changedKeys.hasOnly(['revision', 'updatedByUserId', 'deviceId', 'payloadJson', 'payloadHash', 'clientUpdatedAtMs', 'stockLedgerOperationId', 'updatedAt']) &&
-                              isCustomMemberAtomicStockDelta(inc, ex, bizId, outId, mem)
-                            )
-                          )
-                    )
-                  )
-                : (
+                        : canCustomMemberUpdateEntity(mem, ex.entityType))
+                    ) ||
                     (
+                      !isCustom &&
                       role == 'MANAGER' &&
                       !(ex.entityType in ['SETTINGS', 'STAFF', 'STAFF_PAYROLL', 'LOYALTY_SETTINGS']) &&
-                      inc.authorizedMemberUids == ex.authorizedMemberUids &&
-                      changedKeys.hasOnly(['ownerUserId', 'schemaVersion', 'revision', 'deletedFlag', 'updatedByUserId', 'deviceId', 'payloadJson', 'payloadHash', 'clientUpdatedAtMs', 'stockLedgerOperationId', 'updatedAt']) &&
+                      changedKeys.hasOnly(stdKeys) &&
                       (inc.deletedFlag == ex.deletedFlag || isSoftDeletableByManager(ex.entityType))
                     ) ||
                     (
+                      !isCustom &&
                       role == 'CASHIER' &&
                       inc.deletedFlag == ex.deletedFlag &&
                       inc.schemaVersion == ex.schemaVersion &&
-                      inc.authorizedMemberUids == ex.authorizedMemberUids && (
-                        (
-                          ex.entityType in ['CUSTOMER', 'CASH_SESSION'] &&
-                          changedKeys.hasOnly(['revision', 'updatedByUserId', 'deviceId', 'payloadJson', 'payloadHash', 'clientUpdatedAtMs', 'updatedAt'])
-                        ) ||
-                        (
-                          changedKeys.hasOnly(['revision', 'updatedByUserId', 'deviceId', 'payloadJson', 'payloadHash', 'clientUpdatedAtMs', 'stockLedgerOperationId', 'updatedAt']) &&
-                          isCashierAtomicStockDelta(inc, ex, bizId, outId)
-                        )
-                      )
+                      ex.entityType in ['CUSTOMER', 'CASH_SESSION'] &&
+                      changedKeys.hasOnly(['revision', 'updatedByUserId', 'deviceId', 'payloadJson', 'payloadHash', 'clientUpdatedAtMs', 'updatedAt'])
+                    ) ||
+                    (
+                      (isCustom || role == 'CASHIER') &&
+                      inc.deletedFlag == ex.deletedFlag &&
+                      (isCustom || inc.schemaVersion == ex.schemaVersion) &&
+                      changedKeys.hasOnly(stockKeys) &&
+                      checkStockLedgerAfter(bizId, outId, inc.stockLedgerOperationId, ex.entityType, mem, isCustom)
                     )
-                  );
+                  )
+                );
+          }
+
+          function isValidUpdatedRecordFields(data) {
+            return isValidAuthorizedList(data.authorizedMemberUids, data.ownerUserId) &&
+              data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 1000 &&
+              data.revision is int && data.revision >= 1 &&
+              data.deletedFlag is bool &&
+              data.deviceId is string && data.deviceId.size() >= 1 && data.deviceId.size() <= 128 &&
+              (!('payloadJson' in data) || (
+                data.payloadJson is string &&
+                data.payloadJson.size() <= 131072 &&
+                !data.payloadJson.matches('.*data:image/.*')
+              )) &&
+              (!('payloadHash' in data) || (data.payloadHash is string && data.payloadHash.size() <= 128)) &&
+              (!('clientUpdatedAtMs' in data) || (data.clientUpdatedAtMs is int && data.clientUpdatedAtMs >= 0)) &&
+              (!('stockLedgerOperationId' in data) || data.stockLedgerOperationId == null || isValidId(data.stockLedgerOperationId));
           }
 
           function canUpdateOutletRecord(bizId, outId) {
             let inc = request.resource.data;
             let ex = resource.data;
-            return isValidOutletRecord(inc, bizId, outId) &&
-              inc.updatedAt is timestamp &&
-              inc.updatedAt <= request.time &&
-              inc.updatedAt >= ex.updatedAt &&
-              isBusinessActive(bizId) &&
-              subscriptionAllowsWrites(bizId) &&
-              isOutletActive(bizId, outId) &&
-              hasOutletAccess(bizId, outId) &&
-              inc.businessId == ex.businessId &&
-              inc.outletId == ex.outletId &&
-              (inc.ownerUserId == ex.ownerUserId || inc.ownerUserId == outletData(bizId, outId).ownerUserId) &&
-              inc.entityType == ex.entityType &&
-              inc.localRecordKey == ex.localRecordKey &&
-              inc.createdAt == ex.createdAt &&
-              inc.updatedByUserId == request.auth.uid &&
-              inc.schemaVersion >= ex.schemaVersion &&
-              // Financial records can NEVER be soft-deleted.
-              (!isFinancialEntity(ex.entityType) || inc.deletedFlag == false) &&
-              (
-                inc.revision == ex.revision + 1 ||
-                (
-                  inc.revision == ex.revision &&
-                  inc.deviceId == ex.deviceId &&
-                  ex.updatedByUserId == request.auth.uid &&
-                  inc.deletedFlag == ex.deletedFlag &&
-                  inc.schemaVersion == ex.schemaVersion &&
-                  inc.authorizedMemberUids == ex.authorizedMemberUids
+            let biz = businessData(bizId);
+            let out = outletData(bizId, outId);
+            let mem = memberData(bizId);
+            let isFin = isFinancialEntity(ex.entityType);
+            return !(isFin || ex.entityType in ['PRODUCT', 'PRODUCT_VARIANT', 'RAW_MATERIAL', 'PRODUCT_LOT', 'CUSTOMER']) || out.get('atomicFinanceRequired', false) != true
+              ? (
+                  isValidUpdatedRecordFields(inc) &&
+                  inc.updatedAt is timestamp &&
+                  inc.updatedAt <= request.time &&
+                  inc.updatedAt >= ex.updatedAt &&
+                  biz.status == 'ACTIVE' &&
+                  (ex.entityType != 'STAFF' || biz.get('staffProjectionRequired', false) != true || mem.role == 'OWNER') &&
+                  canReadPrivateCatalogueWithMember(biz, mem, ex.entityType) &&
+                  canBusinessWriteEntity(biz, bizId, ex.entityType, inc.deviceId) &&
+                  out.status == 'ACTIVE' &&
+                  hasMemberOutletAccess(mem, outId) &&
+                  inc.businessId == ex.businessId &&
+                  inc.outletId == ex.outletId &&
+                  inc.ownerUserId == ex.ownerUserId &&
+                  inc.entityType == ex.entityType &&
+                  inc.localRecordKey == ex.localRecordKey &&
+                  inc.createdAt == ex.createdAt &&
+                  inc.updatedByUserId == request.auth.uid &&
+                  inc.schemaVersion >= ex.schemaVersion &&
+                  (!isFin || inc.deletedFlag == false) &&
+                  (
+                    inc.revision == ex.revision + 1 ||
+                    (
+                      inc.revision == ex.revision &&
+                      inc.deviceId == ex.deviceId &&
+                      ex.updatedByUserId == request.auth.uid &&
+                      inc.deletedFlag == ex.deletedFlag &&
+                      inc.schemaVersion == ex.schemaVersion &&
+                      inc.authorizedMemberUids == ex.authorizedMemberUids
+                    )
+                  ) &&
+                  canRoleUpdateOutletRecord(inc, ex, bizId, outId, mem, out)
                 )
-              ) &&
-              canRoleUpdateOutletRecord(inc, ex, bizId, outId);
+              : false;
           }
 
-          allow update: if isSignedIn() &&
+          // A missing resource is undefined during create validation, not null.
+          // A defined existence guard avoids evaluating the update branch then.
+          allow update: if exists(/databases/$(database)/documents/businesses/$(businessId)/outlets/$(outletId)/records/$(recordId)) ? (
+            isSignedIn() &&
             isValidId(businessId) &&
             isValidId(outletId) &&
             isValidId(recordId) &&
-            canUpdateOutletRecord(businessId, outletId);
+            !recordId.matches('^TX_[a-f0-9]{64}.*$') &&
+            canUpdateOutletRecord(businessId, outletId)
+          ) : false;
 
           // Permanent deletion of business & financial records is strictly forbidden for all client roles.
           allow delete: if false;
@@ -1190,22 +1434,30 @@ service cloud.firestore {
             isValidId(businessId) &&
             isValidId(outletId) &&
             isValidId(operationId) &&
-            hasOutletAccess(businessId, outletId);
+            hasOutletAccess(businessId, outletId) &&
+            canBusinessReadEntity(businessId, 'INVENTORY_MOVEMENT') &&
+            (canReadPrivateCatalogue(businessId, 'PRODUCT') ||
+              resource == null ||
+              (resource.data.actorUserId == request.auth.uid && resource.data.get('unitCost', 0) == 0));
 
           allow list: if isSignedIn() &&
             isValidId(businessId) &&
             isValidId(outletId) &&
-            hasOutletAccess(businessId, outletId);
+            hasOutletAccess(businessId, outletId) &&
+            canBusinessReadEntity(businessId, 'INVENTORY_MOVEMENT') &&
+            canReadPrivateCatalogue(businessId, 'PRODUCT');
 
           allow create: if isSignedIn() &&
             isValidId(businessId) &&
             isValidId(outletId) &&
             isValidId(operationId) &&
+            !operationId.matches('^TX_[a-f0-9]{64}.*$') &&
+            legacyStockLedgerAllowed(incoming().movementType) &&
             incoming().keys().hasAll(['businessId', 'outletId', 'ownerUserId', 'operationId', 'targetEntityType', 'targetRecordId', 'targetLocalKey', 'movementType', 'delta', 'referenceId', 'actorUserId', 'deviceId', 'createdAt']) &&
             incoming().keys().hasOnly(['businessId', 'outletId', 'ownerUserId', 'operationId', 'targetEntityType', 'targetRecordId', 'targetLocalKey', 'movementType', 'delta', 'unitCost', 'referenceId', 'actorUserId', 'deviceId', 'createdAt']) &&
             isValidStockLedgerEntry(incoming(), businessId, outletId, operationId) &&
             isBusinessActive(businessId) &&
-            subscriptionAllowsWrites(businessId) &&
+            canBusinessWriteEntity(businessData(businessId), businessId, 'INVENTORY_MOVEMENT', incoming().deviceId) &&
             isOutletActive(businessId, outletId) &&
             hasOutletAccess(businessId, outletId) &&
             canMemberCreateStockLedger(businessId, incoming().movementType) &&
@@ -1219,6 +1471,14 @@ service cloud.firestore {
         // ---------------------------------------------------------------------
         // Per-Device Incremental Sync Checkpoints
         // ---------------------------------------------------------------------
+        match /checkoutConflicts/{operationId} {
+          allow get: if isSignedIn() && hasOutletAccess(businessId, outletId) &&
+            (resource.data.actorUid == request.auth.uid || hasBusinessRole(businessId, ['OWNER']));
+          allow list: if isSignedIn() && hasOutletAccess(businessId, outletId) &&
+            hasBusinessRole(businessId, ['OWNER']) && request.query.limit <= 50;
+          allow write: if false;
+        }
+
         match /syncCheckpoints/{deviceId} {
           allow get: if isSignedIn() &&
             isValidId(businessId) &&
@@ -1239,7 +1499,6 @@ service cloud.firestore {
             incoming().keys().hasOnly(['businessId', 'outletId', 'ownerUserId', 'authorizedMemberUids', 'deviceId', 'lastActorUserId', 'lastSyncedRevision', 'appVersion', 'createdAt', 'updatedAt']) &&
             isValidSyncCheckpoint(incoming(), businessId, outletId, deviceId) &&
             isBusinessActive(businessId) &&
-            subscriptionAllowsWrites(businessId) &&
             isOutletActive(businessId, outletId) &&
             hasOutletAccess(businessId, outletId) &&
             hasBusinessRole(businessId, ['OWNER', 'MANAGER', 'CASHIER']) &&
@@ -1254,13 +1513,11 @@ service cloud.firestore {
             isValidSyncCheckpoint(incoming(), businessId, outletId, deviceId) &&
             isNonRegressingTimestamp() &&
             isBusinessActive(businessId) &&
-            subscriptionAllowsWrites(businessId) &&
             isOutletActive(businessId, outletId) &&
             hasOutletAccess(businessId, outletId) &&
             incoming().businessId == existing().businessId &&
             incoming().outletId == existing().outletId &&
-            (incoming().ownerUserId == existing().ownerUserId ||
-              incoming().ownerUserId == outletData(businessId, outletId).ownerUserId) &&
+            incoming().ownerUserId == existing().ownerUserId &&
             incoming().deviceId == existing().deviceId &&
             incoming().createdAt == existing().createdAt &&
             incoming().lastActorUserId == request.auth.uid &&
@@ -1268,7 +1525,7 @@ service cloud.firestore {
               // Tier 1: OWNER may advance checkpoint and optionally resync authorizedMemberUids to outlet's current list
               (
                 hasBusinessRole(businessId, ['OWNER']) &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['ownerUserId', 'authorizedMemberUids', 'lastActorUserId', 'lastSyncedRevision', 'appVersion', 'updatedAt']) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['authorizedMemberUids', 'lastActorUserId', 'lastSyncedRevision', 'appVersion', 'updatedAt']) &&
                 (
                   incoming().authorizedMemberUids == existing().authorizedMemberUids ||
                   incoming().authorizedMemberUids == outletData(businessId, outletId).authorizedMemberUids
@@ -1278,7 +1535,7 @@ service cloud.firestore {
               (
                 hasBusinessRole(businessId, ['MANAGER', 'CASHIER']) &&
                 incoming().authorizedMemberUids == existing().authorizedMemberUids &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['ownerUserId', 'lastActorUserId', 'lastSyncedRevision', 'appVersion', 'updatedAt'])
+                incoming().diff(existing()).affectedKeys().hasOnly(['lastActorUserId', 'lastSyncedRevision', 'appVersion', 'updatedAt'])
               )
             );
 
@@ -1288,7 +1545,6 @@ service cloud.firestore {
             isValidId(outletId) &&
             isValidId(deviceId) &&
             isBusinessActive(businessId) &&
-            subscriptionAllowsWrites(businessId) &&
             hasBusinessRole(businessId, ['OWNER']);
         }
       }
@@ -1331,12 +1587,30 @@ service cloud.firestore {
         (!('acceptedByUid' in incoming()) || incoming().acceptedByUid == null) &&
         incoming().invitedByUserId == request.auth.uid &&
         isBusinessActive(incoming().businessId) &&
+        canBusinessOnboardStaff(incoming().businessId) &&
         hasBusinessRole(incoming().businessId, ['OWNER']) &&
         incoming().ownerUserId == businessData(incoming().businessId).ownerUserId &&
         incoming().businessDisplayName == businessData(incoming().businessId).displayName;
 
-      allow update: if isSignedIn() &&
+      // Acceptance changes only three fields on an already owner-validated invitation.
+      // Avoid revalidating every immutable field in the atomic three-document batch:
+      // subscription enforcement otherwise exceeds Firestore's expression budget.
+      function isVerifiedInviteAcceptance() {
+        return existing().status == 'PENDING' &&
+          incoming().status == 'ACCEPTED' &&
+          incoming().acceptedByUid == request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedByUid', 'updatedAt']) &&
+          isNonRegressingTimestamp() &&
+          isValidTimestamp(incoming().updatedAt) &&
+          hasVerifiedTokenPhone(existing().invitedPhoneE164) &&
+          isBusinessActive(existing().businessId) &&
+          canVerifyInviteeMemberCreated(existing().businessId, request.auth.uid, existing().role, existing().outletScope, existing().assignedOutletIds);
+      }
+
+      allow update: if resource != null &&
+        isSignedIn() &&
         isValidId(invitationId) &&
+        (isVerifiedInviteAcceptance() || (
         isValidBusinessInvitation(incoming(), invitationId) &&
         isNonRegressingTimestamp() &&
         incoming().invitationId == existing().invitationId &&
@@ -1360,6 +1634,7 @@ service cloud.firestore {
               ) ||
               (
                 isBusinessActive(existing().businessId) &&
+                canBusinessOnboardStaff(existing().businessId) &&
                 incoming().status == 'PENDING' &&
                 incoming().diff(existing()).affectedKeys().hasOnly(['role', 'outletScope', 'assignedOutletIds', 'invitedName', 'permissions', 'permissionsCustomized', 'updatedAt'])
               )
@@ -1380,33 +1655,13 @@ service cloud.firestore {
             isBusinessActive(existing().businessId) &&
             canVerifyInviteeMemberCreated(existing().businessId, request.auth.uid, existing().role, existing().outletScope, existing().assignedOutletIds)
           )
-        );
+        )
+        ));
 
       allow delete: if isSignedIn() &&
         isValidId(invitationId) &&
         !isBusinessArchived(existing().businessId) &&
         hasBusinessRole(existing().businessId, ['OWNER']);
-    }
-
-    // POS Client Crash & Sync Error Telemetry (written/read strictly via backend APIs)
-    match /businessErrors/{errorId} {
-      allow read, write: if false;
-    }
-
-    // Registered POS Devices per business (active members read-only; backend manages revocations)
-    match /businesses/{businessId}/devices/{deviceId} {
-      allow read: if isSignedIn() && isValidId(businessId) && isValidId(deviceId) && isActiveBusinessMember(businessId);
-      allow write: if false;
-    }
-
-    // Platform client policy (version gate / maintenance notice) & distributed rate-limit counters
-    match /platformConfig/clientPolicy {
-      allow read: if isSignedIn();
-      allow write: if false;
-    }
-
-    match /rateLimitBuckets/{bucketId} {
-      allow read, write: if false;
     }
   }
 }
