@@ -49,7 +49,15 @@ export const reportLabels: Record<string, string> = {
 type Capabilities = Record<string, boolean | number | string>;
 export function resolveReports(plan: Capabilities, overrides: Capabilities = {}) {
   const result: Record<string, { allowed: boolean; reason: string }> = {};
+  const policy = { ...plan, ...overrides };
   for (const [key, label] of Object.entries(reportLabels)) {
+    const deniedAncestor = Object.entries(policy).find(([scope, allowed]) => allowed === false &&
+      (scope === '*' || scope === key || key.startsWith(`${scope}.`) ||
+        (scope.endsWith('.*') && key.startsWith(scope.slice(0, -1)))));
+    if (deniedAncestor) {
+      result[key] = { allowed: false, reason: `Blocked by ${deniedAncestor[0]} policy` };
+      continue;
+    }
     const parent = result[key.slice(0, key.lastIndexOf('.'))];
     if (parent && !parent.allowed) {
       result[key] = { allowed: false, reason: parent.reason };

@@ -16,16 +16,15 @@ import { invalidateStatsCache } from './stats-cache';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from './firebase-admin';
 import { sendBusinessSyncPush } from './broadcast-push-service';
-import { subscriptionRuleFields } from './subscription-rule-fields';
+import { subscriptionRuleFields, subscriptionRuleCapabilities } from './subscription-rule-fields';
 
 export async function ruleReadySubscription(value: SubscriptionDoc): Promise<Record<string, unknown>> {
   const plan = value.planId ? (await db.collection('plans').doc(value.planId).get()).data() : null;
   const version = plan?.versions?.find((item: any) => item.version === value.planVersion);
   const capabilities = version?.capabilities ?? plan?.capabilities;
   const fields: Record<string, unknown> = subscriptionRuleFields(value);
-  if (capabilities && typeof capabilities === 'object') {
-    fields.capabilities = Array.isArray(capabilities) ? capabilities : Object.keys(capabilities).filter(key => capabilities[key] === true);
-  }
+  const policy = subscriptionRuleCapabilities(capabilities);
+  if (policy !== undefined) fields.capabilities = policy;
   if (version?.limits || plan?.limits) fields.limits = version?.limits || plan?.limits;
   return fields;
 }
