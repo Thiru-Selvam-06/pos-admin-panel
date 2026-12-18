@@ -396,13 +396,40 @@ service cloud.firestore {
     function isMemberCustomPermissions(mem) {
       return mem.role != 'OWNER' && (
         ('permissionsCustomized' in mem && mem.permissionsCustomized == true) ||
-        ('permissions' in mem && mem.permissions is list && mem.permissions.size() > 0)
+        ('permissions' in mem && (mem.permissions is list ? mem.permissions.size() > 0 : mem.permissions != null))
+      );
+    }
+
+    // Boolean maps from older Admin/import workflows are explicit policies,
+    // including all-false maps. New client writes retain the list wire format.
+    function permissionValuesContainAny(permissions, required) {
+      return permissions is list ? permissions.hasAny(required) : permissions is map && (
+        (required.size() > 0 && permissions.get(required[0], false) == true) ||
+        (required.size() > 1 && permissions.get(required[1], false) == true) ||
+        (required.size() > 2 && permissions.get(required[2], false) == true) ||
+        (required.size() > 3 && permissions.get(required[3], false) == true) ||
+        (required.size() > 4 && permissions.get(required[4], false) == true) ||
+        (required.size() > 5 && permissions.get(required[5], false) == true) ||
+        (required.size() > 6 && permissions.get(required[6], false) == true) ||
+        (required.size() > 7 && permissions.get(required[7], false) == true) ||
+        (required.size() > 8 && permissions.get(required[8], false) == true) ||
+        (required.size() > 9 && permissions.get(required[9], false) == true) ||
+        (required.size() > 10 && permissions.get(required[10], false) == true) ||
+        (required.size() > 11 && permissions.get(required[11], false) == true) ||
+        (required.size() > 12 && permissions.get(required[12], false) == true) ||
+        (required.size() > 13 && permissions.get(required[13], false) == true) ||
+        (required.size() > 14 && permissions.get(required[14], false) == true) ||
+        (required.size() > 15 && permissions.get(required[15], false) == true) ||
+        (required.size() > 16 && permissions.get(required[16], false) == true) ||
+        (required.size() > 17 && permissions.get(required[17], false) == true) ||
+        (required.size() > 18 && permissions.get(required[18], false) == true) ||
+        (required.size() > 19 && permissions.get(required[19], false) == true)
       );
     }
 
     function memberCustomPermsContainAny(mem, requiredPerms) {
       let permissions = mem.get('permissions', []);
-      return permissions is list && permissions.hasAny(requiredPerms);
+      return permissions is list ? permissions.hasAny(requiredPerms) : permissionValuesContainAny(permissions, requiredPerms);
     }
 
     function isValidRecordEntityType(entityType) {
@@ -537,13 +564,13 @@ service cloud.firestore {
         'LOYALTY_SETTINGS': ['EDIT_LOYALTY_SETTINGS'],
         'LOYALTY_TRANSACTION': ['MANAGE_LOYALTY', 'CREATE_BILL']
       }.get(entityType, []);
-      return permissions is list && permissions.hasAny(required);
+      return permissions is list ? permissions.hasAny(required) : permissionValuesContainAny(permissions, required);
     }
 
     function canMemberCreateRecordEntityWithMem(mem, entityType) {
       let permissions = mem.get('permissions', []);
       let customized = mem.get('permissionsCustomized', false) == true ||
-        (permissions is list && permissions.size() > 0);
+        (permissions is list ? permissions.size() > 0 : permissions != null);
       return mem.role == 'OWNER' || (
         customized
           ? canCustomMemberCreateRecordEntity(permissions, entityType)
