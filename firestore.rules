@@ -1285,7 +1285,7 @@ service cloud.firestore {
             let mem = memberData(bizId);
             let reqKeys = ['businessId', 'outletId', 'ownerUserId', 'authorizedMemberUids', 'entityType', 'localRecordKey', 'schemaVersion', 'revision', 'deletedFlag', 'updatedByUserId', 'deviceId', 'createdAt', 'updatedAt'];
             return !recId.matches('^TX_[a-f0-9]{64}.*$') &&
-              (inc.entityType != 'STAFF' || biz.get('staffProjectionRequired', false) != true || mem.role == 'OWNER') &&
+              (inc.entityType != 'STAFF' || mem.role == 'OWNER') &&
               canReadPrivateCatalogueWithMember(biz, mem, inc.entityType) &&
               legacyAllowedForType(inc.entityType, out) &&
               (inc.entityType != 'SALE' || out.get('atomicCheckoutRequired', false) != true) &&
@@ -1408,7 +1408,7 @@ service cloud.firestore {
                   inc.updatedAt <= request.time &&
                   inc.updatedAt >= ex.updatedAt &&
                   biz.status == 'ACTIVE' &&
-                  (ex.entityType != 'STAFF' || biz.get('staffProjectionRequired', false) != true || mem.role == 'OWNER') &&
+                  (ex.entityType != 'STAFF' || mem.role == 'OWNER') &&
                   canReadPrivateCatalogueWithMember(biz, mem, ex.entityType) &&
                   canBusinessWriteEntity(biz, bizId, ex.entityType, inc.deviceId) &&
                   out.status == 'ACTIVE' &&
