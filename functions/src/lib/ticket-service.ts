@@ -5,7 +5,7 @@ import * as functions from 'firebase-functions';
 import { OfflineTicketPayload, OfflineTicketResponse, PlanDoc } from '../types';
 import { writeAuditLog } from './audit-service';
 import { db } from './firebase-admin';
-import { computeStatus } from './subscription-service';
+import { computeStatus, buildUnassignedTrialSubscription } from './subscription-service';
 
 const MAX_OFFLINE_MS = 72 * 60 * 60 * 1000; // 72 hours per Blueprint V3.2
 
@@ -141,6 +141,7 @@ export async function buildSignedTicketForBusiness(
   };
   let subExpiryIso: string | null = null;
   let hasPlanReportRules = false;
+  let hasExplicitPlanPolicy = false;
 
   const DEFAULT_POS_CAPABILITY_KEYS = [
     'pos.billing',
@@ -162,13 +163,13 @@ export async function buildSignedTicketForBusiness(
     const isAllowed = !isBusinessBlocked && state !== 'FROZEN';
     capabilities = Object.fromEntries(DEFAULT_POS_CAPABILITY_KEYS.map((k) => [k, isAllowed]));
 
+    let rawPolicy = subData.capabilities ?? bizData.entitlementCapabilities;
     if (subData.planId) {
       const planDoc = await db.collection('plans').doc(String(subData.planId)).get();
       if (planDoc.exists) {
         const plan = planDoc.data() as PlanDoc;
-        const versionObj =
-          (plan.versions || []).find((v) => v.version === subData.planVersion) ||
-          (plan.versions || [])[0];
+        const versionObj = (plan.versions || []).find((v) => v.version === planVersion);
+        rawPolicy ??= versionObj?.capabilities ?? (plan as any).capabilities;
         if (versionObj) {
           hasPlanReportRules = Object.keys(versionObj.capabilities || {}).some((key) =>
             Object.prototype.hasOwnProperty.call(reportLabels, key),
@@ -182,20 +183,24 @@ export async function buildSignedTicketForBusiness(
         }
       }
     }
+    // An absent legacy policy retains its existing defaults. An explicit policy,
+    // including an empty one, is the plan ceiling for owners and staff alike.
+    if (rawPolicy != null) {
+      hasExplicitPlanPolicy = true;
+      const policy: Record<string, boolean> = Array.isArray(rawPolicy)
+        ? Object.fromEntries(rawPolicy.filter((key: unknown) => typeof key === 'string').map((key: string) => [key, true]))
+        : Object.fromEntries(Object.entries(rawPolicy).filter(([, value]) => typeof value === 'boolean')) as Record<string, boolean>;
+      capabilities = Object.fromEntries(Object.entries(policy).map(([key, value]) => [key, isAllowed && value]));
+      for (const key of DEFAULT_POS_CAPABILITY_KEYS) {
+        capabilities[key] = isAllowed && policy[key] !== false && policy['pos.*'] !== false && policy['*'] !== false &&
+          (policy[key] === true || policy['pos.*'] === true || policy['*'] === true);
+      }
+    }
   } else {
     // Unassigned Android business starts in default 7-day trial
-    const createdIso =
-      typeof bizData?.createdAt === 'string'
-        ? bizData.createdAt
-        : typeof bizData?.createdAt?._seconds === 'number'
-          ? new Date(bizData.createdAt._seconds * 1000).toISOString()
-          : typeof bizData?.createdAt?.toDate === 'function'
-            ? bizData.createdAt.toDate().toISOString()
-            : new Date(nowMs).toISOString();
-    const createdMs = new Date(createdIso).getTime();
-    const safeStartMs = Number.isFinite(createdMs) && createdMs > 0 ? createdMs : nowMs;
-    subExpiryIso = new Date(safeStartMs + 7 * 24 * 60 * 60 * 1000).toISOString();
-    state = isBusinessBlocked || new Date(subExpiryIso).getTime() <= nowMs ? 'FROZEN' : 'TRIAL';
+    const trial = buildUnassignedTrialSubscription(trimmedId, bizData);
+    subExpiryIso = trial.expiresAt;
+    state = isBusinessBlocked || trial.status !== 'TRIAL' ? 'FROZEN' : 'TRIAL';
     const isAllowed = state !== 'FROZEN';
     capabilities = {
       ...Object.fromEntries(DEFAULT_POS_CAPABILITY_KEYS.map((k) => [k, isAllowed])),
@@ -255,7 +260,7 @@ export async function buildSignedTicketForBusiness(
   // Allow all features by default for both Owner and Staff until Admin blocks something;
   // when anything is blocked, omit pos.* so non-blocked features stay true while blocked
   // features/reports remain false across the entire business.
-  if (!isBusinessBlocked && state !== 'FROZEN' && capabilities['pos.*'] !== false) {
+  if (!hasExplicitPlanPolicy && !isBusinessBlocked && state !== 'FROZEN' && capabilities['pos.*'] !== false) {
     if (hasExplicitFalseRestriction) {
       delete capabilities['pos.*'];
       for (const key of DEFAULT_POS_CAPABILITY_KEYS) {

@@ -10,3 +10,10 @@ export function subscriptionRuleFields(value: any): Record<string, number | null
   }
   return result;
 }
+
+/** Keep explicit denials: flattening a map to positive keys lets wildcards restore denied features. */
+export function subscriptionRuleCapabilities(value: unknown): string[] | Record<string, boolean> | undefined {
+  if (Array.isArray(value)) return value.filter((key): key is string => typeof key === 'string');
+  if (!value || typeof value !== 'object') return undefined;
+  return Object.fromEntries(Object.entries(value).filter(([, allowed]) => typeof allowed === 'boolean'));
+}

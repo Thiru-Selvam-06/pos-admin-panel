@@ -10,6 +10,7 @@ import {
   SubscriptionStatus,
 } from '../types';
 import { compareSemver } from '../middleware/sanitize';
+import { appUpdateRequiredMessage, isAppBelowMinimum } from './client-app-policy';
 import { auth, db } from './firebase-admin';
 import { getClientAppPolicy, listBusinessControls, toIsoString } from './business-service';
 import { getSubscription } from './subscription-service';
@@ -139,11 +140,10 @@ export function evaluateBusinessDiagnostics(
     typeof lastSync?.appVersion === 'string' && /^\d+\.\d+\.\d+/.test(lastSync.appVersion.trim())
       ? lastSync.appVersion.trim()
       : '';
-  const policyBlocked =
-    input.appPolicy.maintenanceMode ||
-    (input.appPolicy.forceUpdate &&
-      Boolean(lastVersion) &&
-      compareSemver(lastVersion, input.appPolicy.minSupportedAppVersion) < 0);
+  const lastBuild = lastSync?.appVersionCode;
+  const versionBlocked = input.appPolicy.forceUpdate && Boolean(lastVersion)
+    && isAppBelowMinimum(input.appPolicy, lastVersion, lastBuild);
+  const policyBlocked = input.appPolicy.maintenanceMode || versionBlocked;
 
   if (input.appPolicy.maintenanceMode) {
     checks.push({
@@ -154,18 +154,14 @@ export function evaluateBusinessDiagnostics(
       detail: 'Global Maintenance Mode is enabled — blocking POS client access.',
       actionHint: 'Disable Maintenance Mode in Dashboard -> Client App Policy when ready.',
     });
-  } else if (
-    input.appPolicy.forceUpdate &&
-    lastVersion &&
-    compareSemver(lastVersion, input.appPolicy.minSupportedAppVersion) < 0
-  ) {
+  } else if (versionBlocked) {
     checks.push({
       id: 'app_policy_gate',
       pillar: 'ADMIN_BACKEND',
       label: 'Client App Policy & Version Gate',
       status: 'BROKEN',
-      detail: `Last synced POS app v${lastVersion} is below forced minimum v${input.appPolicy.minSupportedAppVersion}.`,
-      actionHint: 'Update the Android app on the customer device or adjust minSupportedAppVersion.',
+      detail: `Last synced POS app v${lastVersion}${lastBuild ? ` (build ${lastBuild})` : ''}. ${appUpdateRequiredMessage(input.appPolicy)}.`,
+      actionHint: 'Update MarkOS on the device or adjust the minimum version in Client App Policy.',
     });
   } else if (lastVersion && compareSemver(lastVersion, input.appPolicy.latestAppVersion) < 0) {
     checks.push({
